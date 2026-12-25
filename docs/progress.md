@@ -6011,3 +6011,201 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   1.87 -> 1.77 ms, so nothing is dearer than that. The mask of a 1024 m map takes 173 ms on up to 8 threads. Tile memory 17.2 -> 22.4 MB.
 * **Gaps, the next small package.** The slow fields do not fade out under ore yet; they are not baked into the wear map; the ore has no `min_roughness` of its own. The vermilion
   stripe on `ore1_tile` in the shade of `clear_day` is at 30.05 of 30. Rules and pictures: `docs/rules/terrain.md`, `docs/screenshots/wp11.18c3/`.
+
+### WP0.118 note: ground plan, hand-over up to #323, two rules for skinned units (24-12-2026, `wp/0.118-docs-ground-plan`, #324)
+
+* **Done.** Docs only, no code, no test run. `docs/conventions.md` got two rules that describe what #315 built (the text was older than the code): the click box, selection ring, health bar, contact
+  shadow and level of detail go by the rest pose (`ModelBounds::rest_min`, `rest_max`) while culling goes by `ModelBounds::reach` over all clips; a unit that stands still holds its aim until
+  `fire_hold_seconds` (1.2) after the shot and one that walks does not (`a_standing_unit_keeps_its_aim_for_the_hold_and_a_walking_one_does_not`).
+* **Also.** A hand-over of the merged work up to #323 and two ways of working (progress notes in the PR text; write first, build when a slot is free), and the plan of the ground packages
+  (`buildplan-11.18c-ground.md`).
+
+### WP11.13b-1 note: rocket trooper, engineer and scout of both sides move (24-12-2026, `wp/11.13b-1-roles`, #325)
+
+* **Done.** Six stiff figures of set v3 became painted, skinned soldiers with the clips of the riflemen (idle, jog, fire, fall); all eight painted men have a 512 image. Roles are data
+  (`assets/design/infantry_v6.ron`: clothes, hands, hold, where the shot leaves), so the next roles need no new code path. A tone per man (`tones` in `anim_look.ron`) lights cloth and pack only; the mark rides in the
+  unused fourth joint of a vertex, so no new vertex data. The eight build cards are redrawn (recipe version 5); `sf_model_gen --set v6 --check` is clean and no `.glb` but the eight soldiers differs from `main`.
+* **Measured.** Triangles at levels 0/1/2 stay in the budget 1500/320/60 (rocket trooper 1483/309/59 at most). Files are 590 to 652 kB (445/437 kB for the riflemen on `main`); image memory 1.33 MiB a model, 10.7 MiB for the
+  eight (computed, not measured). Team share from the game camera 76 to 119 per mille (limit 70 to 120). Frame cost on a busy laptop, release, about 200 infantry in a fight, alternating: frame mean 4.40 to 4.47 ms
+  against 4.48 to 4.50, p99 9.9 to 10.0 against 10.3 ms, no difference that can be told; the three last runs got slower for both sets and were left out.
+* **Readability.** Meridian men in the shade on empty cracked ore earth: the worst case is 9.95 (light engineer, `day`), never under the old worst of 8.90; two lines of the shade list got longer (`day` on `ore0_tile` 8 -> 18,
+  `clear_day` 15 -> 20) while the whole list got shorter (260 -> 209 cases) and no limit moved. Clip limits are wider by role (`room(stem)` in `infantry_rig.rs`), each named in the PR; open ends in the fall at level 0 are held at 1.3
+  (Meridian) and 1.8 (Veyran) per mille (1 on `main`) because the shape of the men changed.
+* **Review.** The muzzle of the Veyran rocket trooper is the joint `warhead_tip` and no longer inside the warhead; the rule of the fourth joint is in `docs/conventions.md`.
+* **Known.** The engineer has no weapon, so no fire clip; level 2 leaves the scout's pistol open at the back; the engineer's case passes through his thigh for a moment in the fall; `mask_steps` stays 16.
+  Rules and pictures: `docs/rules/infantry_v6.md`, `docs/screenshots/wp11.13b-1/`.
+
+### WP11.18c2 note: ground that shows it is used (24-12-2026, `wp/11.18c2-ground-in-use`, #326)
+
+* **Done.** Presentation only (`sf_sim`, `sf_math`, `sf_ai` untouched). Skirts round structures, paths between them, the way of the harvesters and the dock write the wear map from what the player sees (`sf_game::wear_feed`, numbers
+  in `decal_look.ron`); everything stops at 0.42 (under mud), only walls, harvester lanes and the dock go on to 0.54 in torn patches. Road: dark ruts and mud dragged in; water and puddles; seams of earth and moss in the rock
+  (`terrain_look.ron`). The slow noises are baked into the second channel of the wear map. Aprons are half as strong (0.90 -> 0.50 opacity).
+* **Found on the way.** In a replay viewer another player's sight, or going back in time, kept the wear seen before and so showed where the other had been; it starts fresh now.
+* **Measured** (GTX 1650, 1920 x 1080, 4 samples, release, alternating, another builder on the processor). Full screen of ore at zoom 0.30 `day`/`clear_day` 1.67/1.83 -> 1.46/1.71 ms (hoped for 1.29); grass of `m1` 1.77/1.99 -> 1.90/2.13;
+  upload at most 16 KiB a frame. **Fight bench GPU p99 7.9 -> 8.9 ms**, over the 0.3 allowed and the plan's cap of 8 ms; each part off gives 0.1 to 0.3, all together 0.8; the frame p99 did not rise. Left as a decision between look and
+  cost (#329 below brought it to 7.45). Nearest two ground types 15.2 dE (held to 15).
+* **Deviations.** A 16 m window at walls and dock moves by up to 17.8 dE (held to 18); the vermilion stripe of the ore under `dusk` is at 28.4 of 30 (older than this package, never measured before, held to 28.3).
+* **Known.** Puddles are still modest at zoom 0.12. Rules and pictures: `docs/rules/terrain.md`, `docs/screenshots/wp11.18c2/`.
+
+### WP11.17m-5 note: signs and command buttons (24-12-2026, `wp/11.17m-5-commands`, #327)
+
+* **Done.** Package G6 of the HUD plan. Thirteen new signs in `sf_ui::signs` (repair, sell, loop, ten commands), drawn in code. Command buttons: units get Attack, Stop, Hold, Guard, Scatter, Fire at; a factory gets Rally, Add, Next kind, Cancel; each shows
+  the player's own key, one that cannot be used is flat and its tooltip says why. A button has no order of its own: it goes to the handler of its key; Attack, Guard, Fire at and Rally wait for the next click on the field, which gives the order the
+  right click with that key gives (a rally point too when a factory is among the units). Out again: right click, Esc, the same button, another selection and so on; Shift keeps the button waiting. No new keys, nothing in `sf_sim`.
+* **Measured** (`origin/main` against here). Building the HUD, a factory with its queue: 119.3 to 124.4 -> 129.0 to 133.4 us with buttons; draw calls 1 -> 1; quads of a full HUD 868 -> 882. Dearest case beside the dearest deck 1136 quads (guard 1160); a unit
+  with buttons and tooltip 881, a factory with units 987 (guard 1000). The guard failed on the real code first (1022, then 1001) and was met by writing names and keys once, without a shadow.
+* **Fix round.** An aimed click with a factory among the units sends the rally point as the key does; the old paint of a button under the pointer read 3.90 : 1 and was lightened; the key letter has the ink of the name; an aim ends when its button goes off.
+* **Deviations.** The hints name Esc only; at 1366 x 768 a factory with a long queue has no room for "Rally point set" (the tooltip has it); in the compact layout key letter and name are both 12 px.
+  Rules: `docs/rules/hud.md` ("The commands", "The signs"), `cursor.md`, `menus.md`; pictures: `docs/screenshots/wp11.17m-5/`.
+
+### WP11.13b-2 note: the last seven soldiers move (24-12-2026, `wp/11.13b-2-roles`, #328)
+
+* **Done.** Sniper, medic, combat engineer, demolition pair, heavy gun team, civilian and technician are painted, skinned figures with idle, jog, fire and fall: every soldier of the game moves. `sf_sim`, `sf_math`, `sf_ai` untouched.
+  New in the generator (data in `infantry_v6.ron`, `infantry_clips_v6.ron`): a second man in one file (`mate`, own skeleton, a delay per clip), a gun that `stands` (does not move with the gunner, wheels roll with the ground, barrel back only after the flash),
+  `swap` (a man of no side has no team paint), `pleats` and `ragged_mm`. Ankles are thinner (54/52 mm at -95 mm), so the eight older files change too. Build cards: recipe **version 6**; the thirteen soldier cards are redrawn, no other picture moved.
+* **Measured.** Triangles L0/L1/L2 in the budget 1500/320/60 a man (sniper 1343/310/57 to combat engineer 1429/316/58; the two-man files 2562/582/115 and 2946/638/116); files 548 to 1098 kB; image memory about 20 MiB for all fifteen files (computed).
+  Team share 72 to 105 per mille (limit 70 to 120).
+* **Readability.** The shade list (`terrain_readability`) grew 209 -> 233 cases of 4080 a light, five men more in the test; water carries 21 -> 44 of them (the pale medic, 10.05 at the worst, where nobody walks). Floor 8.90 and every limit stay; with the three
+  tones the worst is 9.97. The civilian on the dev-only `bridge_photo` is 11.97 in `overcast` (under 12 in the sun, pinned case by case); in the sun and under the occlusion's floor every man of a side keeps 12 on the default grounds.
+* **Known.** The gun goes away with its fallen crew; `deploys` has no look of its own; the gunner turns with the whole unit; the civilian's coat is a little stiff in the jog. Pictures: `docs/screenshots/wp11.13b-2/`.
+
+### WP11.18c6 note: the ground cheaper on the graphics card (24-12-2026, `wp/11.18c6-ground-cost`, #329)
+
+* **Done.** `terrain.wgsl` has no local arrays any more and calls its large functions from one place (the compiler held two to nine copies of them); a uniform stretch of ground leaves the blend by its own branch; photo tiles are compiled in only when
+  on (`override PHOTO`). Rock seams: a slab stays whole where two patches meet, the sides are torn by two noises, earth lies under the rock. Closes points of the review of #326: a runner test of a load over a running game
+  (`a_loaded_game_has_the_ground_of_its_own_structures_only`) and `the_wheel_bands_follow_the_road` asks "more than" instead of 1.5 times.
+* **Measured** (GTX 1650, 1920 x 1080, 4 samples, `main` 5dc04f3d against here, alternating, other builds on the processor). Fight bench GPU p99, median of 4 runs a side: **8.87 -> 7.45 ms** (this lowers the 8.9 of #326); scene pass mean/p99 3.71/7.23 -> 3.21/5.79;
+  frame p99 14.1 -> 12.1 (spread by the other builds: read as "did not rise"). A screen of nothing but road, rock or ore is 0.1 to 0.3 ms dearer (road 1.82 -> 2.00, rock 1.64 -> 1.90, ore 1.47 -> 1.62 on `day`); grass, soil and mud within 0.04.
+* **Picture.** Old against new, four scenes: grass, soil, mud, ore, water, shore and bridge differ by at most 1 of 255; road in single pixels up to 18 where a uniform stretch begins (436 of 480,000, not visible); rock differs on purpose
+  (`terrain_splat_close_320.png` set again, tolerance unchanged).
+* **Not run here.** The whole pick (206 of 314 targets). Rules and cost tables: `docs/rules/terrain.md`; pictures: `docs/screenshots/wp11.18c6/`.
+
+### WP15.1b-1 note: three skirmish maps m3, m4 and m5 (24-12-2026, `wp/15.1b-1-three-maps`, #330)
+
+* **Done.** Three original maps for two players, each with `mN_ai` and `mN_duel`: `m3` open (96 x 96, half turn, ring road round a large field), `m4` ridges (96 x 96, mirrored north to south, three passes), `m5` delta (112 x 112, half turn, river round an island, three
+  crossings, a sea shore). One generator for all (`tools/sf_headless/examples/gen_skirmish_maps/`), `tools/plot_map.py`, rules and method in `docs/rules/maps.md`.
+* **Measured** (release, 200 mirrored games a row, `normal` against `normal`, target 45 to 55 % of decided and under 10 % undecided; the search never used seed 1001). Site 0 share on seed 1001: `m3` 52.2 % (16 undecided), `m4` 54.3 % (3), `m5` **44.5 %**
+  (18). `m5` is accepted just outside the target (decision 24-12-2026). 200 games are good to about 7 points either way. First layouts failed seed 999 (60.0, 44.7, 42.0 %) and were replaced. (#339 below changed these maps and their numbers.)
+* **Tests.** `skirmish_maps` 12: files equal the generator, symmetry of every cell, layouts pinned, every crossing alone reaches, ore in reach, no dead corner; 11 mutations on `m5`, each caught.
+* **Known gaps.** Results are very sensitive to single cells; the computer builds no shipyard, so the water of `m5` is untested in play; on `m5` Meridian won 38 % and Veyran 55 % of the games between the factions (not looked into); no in-game picture, the PNGs are plots.
+  Not done: map choice in the menu, props, GPU tests.
+
+### WP11.14g note: trees, hedges, fences, rocks and houses on the skirmish maps (24-12-2026, `wp/11.14g-props-on-maps`, #331)
+
+* **Done.** `m1` and `m2` have props (705 and 1,012), scattered by `tools/sf_headless/examples/gen_map_props.rs` from `assets/design/map_props.ron` (seeded, integers only, symmetry a field of the map, groups by seed or by hand); a new map is a new entry, no code.
+  `assets/maps/m1/props.ron`, `m2/props.ron` and the `props` line of the three match files. Fix: `sf_headless` built the world of a recorded game without the props of its match; a record now carries the number of its match's props and a record of other props is
+  refused by name (`a_record_of_other_props_is_refused_by_name`). Saves of the three matches made before are refused by their rules digest. Look: trees, rocks off-centre and scaled by a hash of the cell (render side only), woods with clearings, ploughed fields as furrows in the wear map. `sf_sim` unchanged.
+* **Balance** (computer against itself, normal, mirrored seats, 100 games a row). The first layout of `m1` gave 64 : 18 (18 undecided); one wood stood on the straight line before the south-west base, the rule `clear.front` keeps that ground free now; a layout is played before it is kept (`props.md`).
+  `m1` bare 55 : 43, with these props 51 : 44 (seed of the file) and 55 : 43 (seed 90210). **`m2` does not meet 40 to 60: 71 : 24** with props, 64 : 26 without, although it is point symmetric; not solved here.
+* **Cost** (m2, two pine woods in view, 1920 x 1080, release, medians of three alternating runs, other builds on the machine, so the frame times are rough). At zoom 0.30 GPU mean 3.78 -> 6.10 ms (p99 3.90 -> 6.63), draw calls 19 -> 37; zoom 0.55 2.88 -> 3.70; zoom 0.82 0.86 -> 0.97.
+  A fight in or beside a wood was not measured. `sf_game --gpu-times` is new.
+* **Known.** The woods are dear (172 of 190 models at their finest level; a follow-up for levels, leaf cards and the shadow pass); rock ground is rectangular, hedges are straight bars, furrows read as worn stripes at zoom 0.3. The overlap with #333 (wear map, `wear::PUDDLE_RIM` 2.01)
+  was settled in that PR. Rules: `docs/rules/props.md`; pictures: `docs/screenshots/wp11.14g/`.
+
+### WP15.1b-2 note: the player chooses a map in the menu (24-12-2026, `wp/15.1b-2-map-choice`, #332)
+
+* **Done.** "Match against the computer" opens a setup screen (`Screen::Skirmish`): computer level, one row per map (name, size and players from the match file, Choose), the picture of the chosen map, Start and Back. The list is data, `assets/skirmish/*.ron`: Lakeside Ridges (m1),
+  Two Bridges (m2), Ring Road Fields (m3), Three Passes (m4), River Island (m5); no test or duel match is listed (`no_unlisted_match_shows`). A broken listing is a row "This map cannot be played" (the reason goes to stderr). The picture is the radar's own painted image (one quad, a texture of its own
+  while the screen is open), start places in the colours of the radar dots, the word "You" below the human's start. Start gives `Outcome::StartSkirmish`, the same options as `--match <file> --ai <level>`; the last map is remembered (`Settings::skirmish_map`).
+* **Tested.** `starting_a_listed_map_is_the_same_match_as_the_command_line` goes through all five maps at easy and unfair and compares options and the checksum at tick 40; `the_setup_screen_by_clicks_starts_the_chosen_map`; the GPU test draws five windows, one of them at scale 2.0 (the panel stays inside the window at all five, the
+  picture only where there is room, not at 800 x 480). 314 passed in the filtered tier on the first build, before the review.
+* **Review round 1.** Colours from `hud::dot_color`, the radar image as a texture, props file checked, `the_word_covers_no_ore_on_the_shipped_maps`, `origin/main` merged.
+* **Not run / left out.** `scripts/menus_e2e.py` (needs Linux/Xvfb); credits, keyboard focus, backdrop, motion and sound of `11.17c-menu-flow`. The pictures in `docs/screenshots/wp15.1b-2/` show the outlines before #339.
+
+### WP11.18c4 note: bridge deck, shore, uneven skirts, ruts and puddles (24-12-2026, `wp/11.18c4-bridge-shore`, #333)
+
+* **Done.** Presentation only. A bridge is planks across whichever way it runs, a crisp edge over water, torn earth at its ends, a worn beam with posts (`sf_terrain_gen` `deck.rs`, `terrain.wgsl` `deck_at`/`lay_deck`, `terrain_look.ron` `deck`). Shore: wet dark bank, shallows, thin foam in pieces (the light rim is gone).
+  Skirts of each side have their own reach, the way out the widest. Ruts are kept in two more channels of the wear map (the commonest way wins); puddles are two pools with a torn outline and the sky on the side of the sun.
+* **Measured** (GTX 1650, 1920 x 1080, 4 samples, `main` 5264df5f against here by turns, other builds on the processor). Fight bench GPU p99, limit 8 ms: `main` 7.49; first head **8.72**; shore and deck in a pipeline of their own 7.95; now **7.91** (7.82 to 7.96). A screen of grass of `m1` at zoom 0.12 was 2.183 ms before, 2.507 with
+  everything in one shader, 2.212 with the second pipeline: **code that is present costs, not only code that runs** (rule in `docs/rules/terrain.md`). A bridge was one flat sample and is two tiles now, so a screen full of bridge is 0.5 to 0.8 ms dearer (zoom 0.12: 1.496 -> 2.319). Memory on a 256 m map 22.85 -> 25.78 MB.
+  **Loading the first map takes longer:** `set_terrain` for the first map 4.4 to 10.7 s on `main`, 14.9 to 16.4 s here (cause not measured; later maps 0.3 to 0.5 s on both).
+* **Readability.** The technician (neutral, no weapon) is 8.16 on the deck in a structure's shadow and has a floor of his own of 8.0 (`TECHNICIAN_ON_DECK_IN_SHADE_DE`); everybody else stays at 8.90; soldiers 9.67 at the worst. Deck against rock is 8.8 dE, the one ground pair held to 8 instead of 15 (no colour found that keeps the men in shadow apart from both road and rock).
+  The skirt reaches 3.2 m (was 3.4) and its tongue 3.0 m (was 4.0). Two limits moved that the first text did not name: mud round a barracks at least 6 texels (was 14), memory of the generated tiles 24 MiB (was 22, now exactly full). Six goldens set again, compared by eye and difference.
+* **Follow-ups.** The 0.2 ms of the ruts in the fight; the driver time of the first map; ruts over grass; rings and loose foam in the water (WP11.19a). Merged after #331: ground kept dry under props has no puddles. Rules and pictures: `docs/rules/terrain.md`, `docs/screenshots/wp11.18c4/`.
+
+### WP12.8-2 note: teams in the mission triggers, the simulation half (24-12-2026, `wp/12.8-2-teams-core`, #334)
+
+* **Done.** `SpawnTeam { team, zone }`, `DisbandTeam`, `TeamAlive`, the event `TeamDestroyed`; orders `MoveTo`, `AttackMove`, `Guard(ticks)`, `Wait(ticks)`, `Loop(step)`, `SetVariable`. Members come in rings round the middle cell of the zone out to 16 cells; who finds no cell is left out, a team that finds none tries again
+  every 20 ticks. A march is over when nobody is on its way (a member that still fights and will resume is on its way) or after 6000 ticks. Rules: `docs/rules/triggers.md`, "Teams". Until #340 a world with teams refused to save and the bridge refused missions with teams.
+* **Review.** Return fire is keyed by id, not slot (`a_member_in_the_slot_of_a_dead_one_does_not_fire_back_for_it`); equivalent mutations were replaced by tests that tell them apart; `TeamDestroyed` also fires for a life shorter than a tick; retries take turns (at most four teams a tick).
+* **Measured** (release, three runs, other builds running; a tick lasts 50 ms). Teams cost per tick: 4 patrols of 5 among 1,000 units 0.8 to 2.0 us; 64 teams of 256 (the most allowed) 183 to 196 us, and 13 to 17 ms once in the tick they come; 64 teams that never find room 504 to 530 us. The trigger stage without teams 13.6 to 14.1 us.
+  The largest teams stand still in this test; marching or fighting they were not measured.
+* **Tests.** 63 mutations, each caught by at least one team test.
+* **Known.** No check that a way leads out of the cells a team comes on; a computer player that owns a team also commands its units; the owner is not checked in a world without match rules; `AllDestroyed` does not fire again for an owner whose whole new team dies before the next look (use `TeamDestroyed`).
+
+### WP11.17m-6 note: portraits of the selection, and a HUD that moves (24-12-2026, `wp/11.17m-6-portraits`, #335)
+
+* **Done.** Packages G7 and G8 of the HUD plan and two loose points of the review of #327. The plate of the selection shows an upright portrait made with a lower camera (a soldier's face, a vehicle's front), cut by rule from what is drawn; a group has the portrait of its most numerous kind and a pip for each unit on its cards (up to eight, over that one bar).
+  Motion (`sf_ui::motion`, table in `docs/rules/hud.md` "Motion"): light under the pointer, pressed buttons, tooltips, the plate, progress, health, credits, alerts; the setting "Reduce motion" takes all of it away, and the first frame stands still. Rally works while any selected factory stands, and the key G sets the point on every selected factory (it ordered the first only).
+* **Pictures** (recipe version 9): 47 portraits of 225 x 303 (not 300 x 404: about 9.6 MB would be three times the cards; measured 5,370,191 bytes); two Meridian structures are turned for the portrait alone (radar by 100 degrees, refinery by 145; team area 163 -> 374 px, floor 250). The 47 cards are unchanged by a pixel (`the_cards_are_the_accepted_ones`).
+* **Cost.** Repository +5.4 MB; VRAM +0.35 MiB (one texture for the one portrait on the screen); memory +12.8 MB (all 47 stay loaded); UI atlas 0; draw calls 1; quads a group +3 for the portrait and at most +2 a card; guards 1000 and 1160 not raised (measured 987 and 1136).
+* **Known.** A missing portrait is no error: the card stands in its place and it is said once. `the_portrait_of_a_group_covers_its_well` was red at 2560 x 1440 at scale 1.5 (that layout is the one of 1280 x 720 and the plate is too narrow for a portrait, a card and the buttons); see the PR text for the answer. Pictures: `docs/screenshots/wp11.17m-6/`.
+
+### WP12.8-6 note: the campaign in the menu, progress and the result of a mission (24-12-2026, `wp/12.8-6-campaign-menu`, #336)
+
+* **Done.** First half of WP10.5b. **Campaign** is the first button of the start menu: the ten missions of `assets/campaigns/f1.ron` in order with name, place, state (Open, Done, Locked, Not built yet, Cannot be played) and Choose, the line the chosen mission is about, Start and Back. After a mission the banner stays away and two seconds later a result screen opens
+  (won or lost, the closing message, time, own and enemy losses; Continue, Try again, Main menu / Missions). A win is kept in `campaign.ron` beside the settings file (`write_atomic`; a broken or newer file is copied first; an unreadable file is never written over or copied and is said on the screen). `CampaignMission` has two new required fields, `place` and `about`.
+  Rules: `docs/rules/menus.md`, "The campaign". `sf_sim` untouched.
+* **Tested.** Compiled and tested in CI only (19 of 19 jobs green on 85b06049); the mutations of the PR are reasoned, not run, and the pictures were still to come. `every_mission_that_has_a_file_is_named_and_no_other` ties the list to the directory; the first mission starts from the list and is won with one test trigger in front (not a fought win).
+* **Known / not done.** The briefing, the roster per mission (`roster_for`; the roster of #346 is applied since), the variables a mission sets (`evidence_*`, F1-M01 sets its one in the trigger that wins it), a second campaign. There is no lock: two games that win in the same moment can lose one win. Starting the campaign over means deleting `campaign.ron` while the game is closed.
+
+### WP12.8-1 note: campaign mission F1-M01, map and version 0 (24-12-2026, `wp/12.8-1-mission-f1-m01`, #337)
+
+* **Done.** "Ashes at First Light" is playable from start to win: `sf_game --match assets/missions/f1_m01.ron`. Map `f1_m01` (64 x 64, from the new example `gen_campaign_maps`: integer noise outlines, 25 ore cells = 3000 credits, a walled camp with two gaps and a fence gate, a farm, copses, hedgerows, four tank traps; 326 props), the mission file
+  (TR_01 to TR_04, TR_06 without the patrol, the loss with MSG_08, light `low_dusk`), the scenario `f1_m01_win` on frozen definitions, and `docs/rules/mission_f1_m01.md` with every difference from the mission document. `sf_sim` untouched.
+* **Found while testing.** The outpost (player 1) had no victory goal, so the fall of the player's base defeated him and decided nothing; it has `LastInMatch` now (shipped and frozen mission), and the pinned checksum moved for this reason only (0x8b2fda2b5f374971 -> 0xc4eced0de82b81f9, same win tick).
+* **Pins.** Terrain hash 0xd1b261bf06de5c9d, height hash 0x568ccca8cb8019d0; the scripted win at tick 2929 with 4 units lost; a play-through that builds and attacks wins at tick 2613; twelve idle minutes decide nothing. `mission_f1_m01` has 21 tests; mutations were run on a slot and each failed the named test.
+  (The win tick and checksum changed with the patrol of #342 below.)
+* **Not done.** No patrol (WP10.3b, then #342); no release scenario run with `--expect` and no full picker run (CI). Pictures: `docs/screenshots/wp12.8-1/`.
+
+### WP11.17n note: the HUD and the menus in dark steel (25-12-2026, `wp/11.17n-hud-steel`, #338)
+
+* **Done.** A change of dress, presentation only: places, sizes, hit rectangles and keys are the same (two exceptions: the columns of the map list, and the padding of a list row that moves text in the campaign, map choice and mission result). Panels are dark blue-grey steel with a thin bevel, one shader box a plate (no quad for the edge);
+  the riveted frame and its wear are gone. The player's side is one thin line along the top of the three blocks; gold, but for the credits, only for what is active or chosen (new: a control group in use); line signs of one stroke width; credits as plain figures; power green, amber from 90 %, red when short. Menus: the four generated materials and the nine-slice code are replaced by plates
+  of the HUD's kind (`ui_theme.ron`, `plates`); Start is the primary button, every list row has a band, text 12 px off its band (`row.pad_px`). Rules: `docs/rules/hud.md`, `menus.md`.
+* **Measured** (software adapter, 1920 x 1080, scale 1.0). Quads at rest 872 (guard 1000), dearest 1134 (guard 1160); coverage 17.06 % (limit 17.5 %), 14.57 % at 1536 x 864; least sign ink 0.130 (the limit of `every_sign_is_a_shape_of_its_own` went 0.15 -> 0.12 for the thin lines); least text contrast 7.57 : 1. Hardware against software pictures: largest mean difference 0.63 of 255.
+* **Rounds.** A selected name shrinks from `name_px` to `name_min_px` (19 / 15 px, RON) before its portrait gives way; credits are tested up to 20 figures at every scale; menu headings are 125 % of the body size. After many window or scale changes the atlas may grow once from 1024 to 2048 rows (RGBA8, 4 -> 8 MiB).
+* **Pins moved**, each for a stated cause: `hud_material::tests` hash (new file), `hud_look::tests`, `theme::tests`, `menu_look::tests`. Pictures with the HUD or a menu move, none of the world alone: `docs/screenshots/wp11.17n/`.
+
+### WP15.1c note: natural outlines for m3 to m5, mirrors in gen_map_props (24-12-2026, `wp/15.1c-natural-outlines`, #339)
+
+* **Done.** Ridges, loose rocks, coasts, river banks, the island and ore rims of `m3` to `m5` are drawn from fixed integer noise (`gen_skirmish_maps`); the roads of `m3` bend lightly, those of `m4` and `m5` stay straight (protected cells). Crossing rectangles, bridges, bridge heads and start sites are unchanged cell for cell, held by a new test; every shipyard place of `m5` is still one (215, each tried).
+  `gen_map_props` learns `MirrorNorthSouth` and `MirrorWestEast`; the props of `m1` and `m2` stay byte for byte; `m3` to `m5` have no props.
+* **Measured** (release, 200 mirrored games a row, fresh seeds never used by the search). Site 0 share: `m3` 48.2 % (4.5 % undecided), `m4` 54.3 % (1.5 %): both meet 45 to 55 % and under 10 %. **`m5` does not**: 61.2 % on seed 2003 (11.0 % undecided) and 53.3 % on 2002 (10.0 %), together 57.3 % [52.1, 62.3] and 10.5 % undecided; all four runs 55.5 %. Accepted as it stands; evening it out is a package of its own.
+  Before the outlines the other start led (44.5 %, #330). An earlier `m5` outline also failed (58.8 % on seed 2001); the search stopped after three confirmations rather than pick the kindest seed.
+* **Tests.** `skirmish_maps` 14, `map_props` 18; mutations (facing not mirrored, a bridge head unprotected, sliver filling off, noise off, a coast that loses six shipyard places) each caught. No limit of an existing test moved; counts and digests of the three layouts are pinned anew on purpose.
+* **Known.** `Canvas::ragged` is used only by a test; the pictures in `docs/screenshots/wp15.1b-2/` show the old outlines; no GPU run, the pictures are plots. Numbers and method: `docs/rules/maps.md`.
+
+### WP12.8-4 note: teams in the save, the mission file and a pinned scenario (25-12-2026, `wp/12.8-4-teams-save`, #340)
+
+* **Done.** Second half of the teams of the triggers (after #334). Save **format 9**: section `T` ends with the state of every team (all eight fields the checksum covers) only when the rules have teams, so a world without teams writes the bytes of format 8 but for the version word; formats 6 and 7 go through three and two steps; the refusal `Unsupported("teams")` is gone.
+  Eleven new restore checks, each with its own message and a case at and past its bound. Mission file: the words `TeamDestroyed(team: ..)` and `Wait(ticks: ..)`; `mission_triggers` compiles teams and refuses with the place and the wrong name. Mission 1 is untouched.
+* **Pinned scenario `trigger_teams`** (in the Linux/Windows comparison, on frozen copies of the shipped definitions): a patrol of four comes at tick 40, is at the corner at 312, attacks a post of five light tanks and is destroyed at 858; `TeamDestroyed` brings a reserve of five, destroyed at 1937, and player 0 wins; checksum `0x7a95_3db9_bca7_c363`. A runner test saves at tick 100, loads, plays to the win with equal checksums and replays to `Proven`.
+* **Docs.** `triggers.md` has the two warnings (`TeamDestroyed` and `AllDestroyed` in one pass; large groups over several ticks); `mission.md`, `save.md`. The retry test in `run_teams` takes the remainder of the tick first (the old sum could overflow in a world restored at the last ticks of `u64`).
+* **Not done.** The mutations of the PR are reasoned, not run (they needed a laptop slot). A computer player that owns a team also commands its units; the count of one member line stays 64 in the file while the simulation allows 256.
+
+### WP12.8-5 note: campaign mission 1, the patrol (25-12-2026, `wp/12.8-5-mission1-patrol`, #342)
+
+* **Done.** F1-M01 version 1. The camp has 14 riflemen and 2 light tanks (was 6 and 1); a patrol of 4 riflemen and 1 light tank comes at 5:00 to the junction, guards 90 s, then goes round the base; later groups of 5 and 1 at 10:00 and then every 5:00 unless the last still lives, straight to the base. The win needs the base, the camp, the patrol (`patrol_down`)
+  and the group of 10:00 (`raid_down`). The mission can be lost and nobody gets stuck: `hold_reminder` and `base_reminder` (objectives, not spoken lines, so not in `voiceover.csv`); MSG_10 only when a group comes.
+* **Measured** (scripted games on the head; the ticks and losses of `f1_m01_win` and `f1_m01_idle` are pinned, for the others the tests hold who wins and that the early groups do not win before the group of 10:00 has fallen; their times and losses were measured once). Ordinary player (`f1_m01_win`) wins at tick 12594 (10:29) with 14 lost (the tick 2929 of #337 no longer holds); no refinery wins at 10:36; one early group of 20 or 27 wins at 10:24 / 10:21, never before the group of 10:00 has fallen; 20 early with a refinery wins at 13:07 (31 lost); careless play (everybody alone to the camp) loses at 10:24;
+  doing nothing (`f1_m01_idle`) loses at tick 11774 (9:48). A stronger camp alone does not lengthen the mission: 20 riflemen sent at once took every camp tried and had won at 5:30, so the win waits for the group of 10:00.
+* **Review.** Reminders while the player waits, MSG_10 only when a group comes, `patrol_down` has its own test, the camp eased from 14 + 3 and groups from 4 + 2 to 14 + 2 and 5 + 1; two mutations found gaps, closed by `each_of_the_camp_is_counted_once` and `the_last_word_of_a_win_by_the_camp_is_the_missions_own`.
+* **Not in this package.** Objectives panel and build restriction (#346), briefing, three levels, ruined barns. The recorded briefing still has the old words of MSG_02. Known: a reminder in the last two seconds before a defeat without MSG_08 becomes the closing line of the result screen.
+
+### WP11.19b note: the bridge kit, models of a wooden pontoon bridge (25-12-2026, `wp/11.19b-bridge-kit`, #345)
+
+* **Done.** A category `bridge` of art set v6 (`sf_model_gen --set v6 --only bridge`): painted models in `assets/set_v6` (`neutral_bridge_side` with its looks `_gap`, `_patched`, `_slack`, `_side_corner_outer`, `_side_corner_inner`, `_float_end`, `_ramp_cheek`, and after the review `_side_end`), three levels each, a painter of their own (boards, iron, rope, mud); sizes and colours in `assets/design/bridge_v6.ron`. Axes, origin, sizes, joins, budgets
+  and look: `docs/rules/bridge_kit.md`; checker role `bridge_*`. The package only makes the files: placing them on a map, the water and the ground shader are other packages.
+* **Round 2.** New part `side_end` (two squared timbers with iron straps and the rope wound round the outer one; one more 512 image, about 32.0 MiB if all are loaded, was 30.7); nothing of the cheek rises over 0.05 m (the generator panics over it, a test pins it); all geometry numbers and the 15 colours are literals in the fast test; the rules page names float origin, turn-only and the three files with an `origin` warning.
+* **Tested.** `fast::bridge_kit` 20, `pins::bridge_kit` 3, `gpu::bridge_kit_pictures`; `sf_asset_check` on the nine files: 6 pass, 3 warnings (`origin`, on purpose), 0 fail. The picker's full selection was left to CI.
+* **Known.** The rope breaks into dashes at zoom 0.30; a hard edge where the cheek's mud meets the road; the same cheek repeats; the deck's own painted beam (`beam_m` 0.33 m in the ground shader) shows beside the kerb; about a metre of bare ground lies between the deck's torn end and the cheek; no shadow of the kit on the water; the kit is not dimmed in fog. List for the placement package in the PR text. Pictures: `docs/screenshots/wp11.19b/`.
+
+### WP12.8-8 note: objectives on screen and the build list of a mission (25-12-2026, `wp/12.8-8-objectives`, #346)
+
+* **Done.** Mission files get two optional lists, read by the game alone. `objectives` (id, text, trigger variable; state 0 hidden, 1 open, 2 done, 3 failed): a plate in the upper right corner, folded by the key M (`ToggleObjectives`) or a click on its head, open at the start and after a load; an open objective shows as failed after any lost match (display only).
+  `roster`: the roles the build deck, the build key, the command buttons and the announcer offer; a role outside it is not shown and not startable, an empty tab says "Not in this mission"; the save does not store it (a load and a replay read the mission file again); units already queued go on. F1-M01 uses both (the harvester comes with the refinery) and has a new trigger `camp_reminder`.
+  Rules: `docs/rules/mission.md`, `mission_f1_m01.md`, `hud.md`, `sidebar.md`, `menus.md` (43 key actions now). Pictures: `docs/screenshots/wp12.8-8/`.
+* **Proof the two pinned games play the same.** A throw-away test (not committed) hashed every live entity after every tick of `f1_m01_win` and `f1_m01_idle` for 14000 ticks on the merge base and on this branch, release: the 14001 lines of each are byte-identical (win by player 0 at tick 12594, losses 14 and 27; idle: player 1 wins at 11774, losses 6 and 1).
+  So only the new variables and trigger explain the moved checksums (`f1_m01_win.expected` 0x4f650b25b96f7c99 -> 0x2623501fc6a2bf0d, `f1_m01_idle.expected` 0x0d01768a964f426c -> 0x03687d59447acee5); earlier pins (`golden.rs`, `wander_5000`, `command_mix`, `terrain_256`, `units_spawn`) did not move.
+* **Tests.** The picker found one failure, fixed: the key list of the menu pins the number of key actions (42 -> 43). Two tests were added from mutations (`the_objectives_stand_clear_of_the_notices`, `the_key_folds_the_objectives_and_opens_them_again`) and `a_camp_that_falls_in_the_step_of_its_reminder_leaves_the_last_word_to_the_win`.
