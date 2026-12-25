@@ -26,16 +26,53 @@ const FIRST_SWITCH: [(&str, [f32; 4]); 4] = [
     ("hedge", [220.0, 220.0, 210.0, 210.0]),
 ];
 
-/// The smallest size a map gives a tree of each kind (`loose` in `prop_looks.ron`, per mille).
-const SMALLEST: [(&str, u32); 3] = [("pine", 850), ("broadleaf", 850), ("sapling", 750)];
+/// The kinds of tree whose smallest size is read from `prop_looks.ron`.
+const TREES: [&str; 3] = ["pine", "broadleaf", "sapling"];
 
-/// The side of the map, metres: the largest shipped one (m2, m5). The start zoom stands farther off on a larger map.
+/// The side of the map, metres, for the tests that do not look at the far corner: the largest of the maps of the
+/// 112-cell-per-side era (m2, m5). The start zoom stands farther off on a larger map.
 const MAP: f32 = 448.0;
 
 const PICTURE: (u32, u32) = (1920, 1080);
 
 fn assets() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets")
+}
+
+/// The smallest size a map gives a tree of `kind`, per mille: the first number of `size` in the `loose` of the look
+/// in the shipped `prop_looks.ron`.
+fn smallest_size(kind: &str) -> u32 {
+    let text = std::fs::read_to_string(assets().join("config/prop_looks.ron")).unwrap();
+    let from = text.find(&format!("(id: \"{kind}\"")).expect("the look");
+    let rest = &text[from..];
+    let loose = rest.find("loose: Some((").expect("a loose size");
+    let rest = &rest[loose..];
+    let size = rest.find("size: (").expect("a size") + "size: (".len();
+    let digits: String = rest[size..]
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
+    digits.parse().unwrap()
+}
+
+/// The side in metres of the widest shipped map (`assets/maps/*/map.ron`, one cell a metre, width or height).
+fn widest_map() -> f32 {
+    let mut widest = 0;
+    for dir in std::fs::read_dir(assets().join("maps")).unwrap() {
+        let path = dir.unwrap().path().join("map.ron");
+        let Ok(text) = std::fs::read_to_string(path) else {
+            continue;
+        };
+        for key in ["width: ", "height: "] {
+            let at = text.find(key).expect("a map size") + key.len();
+            let digits: String = text[at..]
+                .chars()
+                .take_while(char::is_ascii_digit)
+                .collect();
+            widest = widest.max(digits.parse::<u32>().unwrap());
+        }
+    }
+    widest as f32
 }
 
 fn pack_file() -> PackFile {
@@ -53,7 +90,12 @@ fn plant(file: &PackFile, name: &str) -> ModelSet {
 
 /// The camera of a match on [`MAP`], looking at the middle of the map.
 fn camera(zoom: f64) -> Camera {
-    let size = DVec2::splat(f64::from(MAP));
+    camera_on(MAP, zoom)
+}
+
+/// The camera of a match on a map `side` metres wide.
+fn camera_on(side: f32, zoom: f64) -> Camera {
+    let size = DVec2::splat(f64::from(side));
     let cfg: CameraConfig = CameraSettings::embedded().camera_config(size);
     let mut camera = Camera::new(cfg, PICTURE.0, PICTURE.1);
     camera.set_zoom(zoom);
@@ -74,7 +116,12 @@ fn ground_at(camera: &Camera, (x, y): (f64, f64)) -> DVec2 {
 /// The levels the instancer draws a plant of `size` times its size at, standing at `at` on flat ground, in one frame
 /// after another through `cameras`. The plant keeps its level between the frames as in the game.
 fn levels(set: &ModelSet, size: f32, at: DVec2, cameras: &[&Camera]) -> Vec<usize> {
-    let mut units = Instancer::new(Style::embedded(), (MAP, MAP));
+    levels_on(MAP, set, size, at, cameras)
+}
+
+/// [`levels`] on a map `side` metres wide.
+fn levels_on(side: f32, set: &ModelSet, size: f32, at: DVec2, cameras: &[&Camera]) -> Vec<usize> {
+    let mut units = Instancer::new(Style::embedded(), (side, side));
     units.set_models(set.clone());
     let at = Vec2::new(metres_to_cells(at.x as f32), metres_to_cells(at.y as f32));
     units.update_tick([
@@ -96,16 +143,22 @@ fn levels(set: &ModelSet, size: f32, at: DVec2, cameras: &[&Camera]) -> Vec<usiz
 }
 
 /// The claim "at the start zoom every tree is on its finest level", where it is hardest: the smallest tree a map
-/// places, with its foot in the far corner of the picture, on the largest map, coming from level 1.
+/// places (read from `prop_looks.ron`), with its foot in the far corner of the picture, on the widest shipped map
+/// (read from `assets/maps`), coming from level 1.
 #[test]
 fn the_smallest_tree_in_the_far_corner_keeps_its_finest_level_at_the_start_zoom() {
     let file = pack_file();
-    let play = camera(0.30);
+    let side = widest_map();
+    assert!(
+        side >= MAP,
+        "the widest map is at least the 448 m of m2 and m5"
+    );
+    let play = camera_on(side, 0.30);
     assert_eq!(play.config().start_zoom, 0.30, "the zoom a match starts at");
-    let mut close = camera(0.12);
-    let mut far = camera(0.60);
-    for (kind, size) in SMALLEST {
-        let size = size as f32 / 1000.0;
+    let mut close = camera_on(side, 0.12);
+    let mut far = camera_on(side, 0.60);
+    for kind in TREES {
+        let size = smallest_size(kind) as f32 / 1000.0;
         for state in STATES {
             let name = format!("{kind}{state}");
             let set = plant(&file, &name);
@@ -115,11 +168,11 @@ fn the_smallest_tree_in_the_far_corner_keeps_its_finest_level_at_the_start_zoom(
                 far.set_focus(at);
                 // Coming from close up, on level 0, and from far off, on a coarser one.
                 assert_eq!(
-                    levels(&set, size, at, &[&close, &play]),
+                    levels_on(side, &set, size, at, &[&close, &play]),
                     [0, 0],
                     "{name} at {place:?}, zooming out"
                 );
-                let back = levels(&set, size, at, &[&far, &play]);
+                let back = levels_on(side, &set, size, at, &[&far, &play]);
                 assert_ne!(back[0], 0, "{name}: on a coarser level at 0.60");
                 assert_eq!(back[1], 0, "{name} at {place:?}, zooming back in");
             }

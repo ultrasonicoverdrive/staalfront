@@ -31,7 +31,7 @@ range-checked when parsed, compiled in).
 
 ## What a wood costs (WP11.20w-1)
 
-Two pine woods in view at the zoom a match starts at (0.30) cost 2.3 ms GPU before this package. Three cures, each a commit and a switch of its own (two more, skipping a fragment that alpha to coverage leaves uncovered and drawing the leaf lists near to far, were measured at under 0.05 ms and went out again); `sf_game --woods all|none|LIST` leaves only the named ones on, for a measurement.
+Two pine woods in view at the zoom a match starts at (0.30) cost about 2.9 ms GPU before this package (table below). Three cures, each a commit and a switch of its own (two more, skipping a fragment that alpha to coverage leaves uncovered and drawing the leaf lists near to far, were measured at under 0.05 ms and went out again); `sf_game --woods all|none|LIST` leaves only the named ones on, for a measurement.
 
 | Cure (`--woods` name) | Rule | Pinned by |
 |---|---|---|
@@ -56,18 +56,21 @@ The numbers are range-checked and pinned with the rest of `foliage_look.ron`. A 
 
 What the numbers say and what not: `none` is a fair stand-in for the game before this package for **pines** (level 0 has the same 1089 triangles); the oak has 1374 against 1180, so with oaks `none` is a little dearer than before. Both woods of the bench are pine: oaks and hedges were not measured, and "a wood" below is a pine wood.
 
-Measured **with the first switch sizes of before the review** (19 px per metre for every tree: at zoom 0.30 about a third of the visible ground was then beyond the change to level 1), at 1920x1080, `--reveal`, mean GPU ms (shadow / scene / frame). Before the merge of main (4 alternating rounds, the machine quiet, the means of the rounds within 0.1 ms of each other):
+Measured on a quiet GTX 1650, 1920x1080, `--reveal`, release build of this head (the shipped switch sizes), alternating rounds. GPU ms as shadow / scene / whole frame (medians over the rounds), and the worst p99 of the frame over the rounds:
 
-| View | `none` | `all` |
-|---|---|---|
-| bare, zoom 0.30 | 0.20 / 2.74 / 4.22 | 0.07 / 2.65 / 4.01 |
-| wood, zoom 0.30 | 0.76 / 4.96 / 7.09 | 0.22 / 4.07 / 5.62 |
-| wood, zoom 0.60 | 0.59 / 2.92 / 4.65 | 0.16 / 2.17 / 3.48 |
-| fight, zoom 0.30 | 1.05 / 5.83 / 8.34 (worst p99 9.12) | 0.33 / 4.87 / 6.61 (worst p99 7.34) |
+| View | Rounds | `none` | `all` (shipped) |
+|---|---|---|---|
+| bare, zoom 0.30 | 4 | 0.20 / 2.76 / 4.18, worst p99 4.34 | 0.07 / 2.70 / 3.99, worst p99 4.16 |
+| wood, zoom 0.30 | 4 | 0.77 / 4.98 / 7.07, worst p99 7.31 | 0.22 / 4.68 / 6.20, worst p99 6.40 |
+| wood, zoom 0.60 | 4 | 0.52 / 3.07 / 4.69, worst p99 4.92 | 0.16 / 2.32 / 3.56, worst p99 3.73 |
+| fight, zoom 0.30 | 4 | 0.92 / 5.84 / 8.15, worst p99 8.92 | 0.31 / 5.53 / 7.22, worst p99 8.13 |
+| fight, zoom 0.30, second set | 5 | 1.02 / 5.83 / 8.24, worst p99 9.07 | 0.33 / 5.53 / 7.24, worst p99 8.16 |
 
-After the merge of main (bridge and ruts), 3 alternating pairs, other builders compiling on the machine: bare 0.20 / 2.76 / 4.24 and 0.07 / 2.67 / 4.02; fight 1.12 / 5.90 / 8.51 and 0.33 / 5.13 / 6.90, the frame means of the rounds within 0.2 ms, **but the worst p99 of the fight was 11.61 (`all`) and 14.12 (`none`) in that run**, against 7.34 and 9.12 before the merge. That was not repeated on a quiet machine (the display went away), so it is **not shown** that the fight stays under 8.0 ms at p99 after the merge; the mean cost of the bridge is +0.3 ms. The wood at 0.30 and 0.60 after the merge scattered by more than 0.3 ms between rounds and is not quoted.
+A pine wood costs 6.20 - 3.99 = 2.2 ms at zoom 0.30 (2.9 ms with `none`, the game before this package) (7.07 - 4.18). At zoom 0.60 the whole frame of the wood is 1.13 ms under `none` (3.56 against 4.69); no bare view was measured at 0.60.
 
-So, at those sizes, a pine wood costs 1.6 ms at zoom 0.30 instead of 2.9 (aimed at 0.5). With the trees on level 1 at 0.30 it would be 0.9 ms less, but the crowns lose their single leaves and the pines their needle edges there: the look was chosen.
+**What was missed.** The aim was a worst p99 of at most 8.0 ms in the fight beside a wood. It is 8.13 and 8.16, so **just missed**; per round the worst p99 lies between 7.89 and 8.16. It is about 0.9 ms under the old woods (frame median 7.22 against 8.15). This is accepted because the cheaper first switch sizes (trees on level 1 at zoom 0.30: fight frame 6.72, worst p99 7.49) show holes in the oaks and smooth cones for the pines, and a size halfway (13 px per metre: 7.16, worst p99 8.02) saved no more than the noise. The shipped sizes stay.
+
+The picture `docs/screenshots/wp11.20w-1/wood_zoom_0.30.jpg` is the game at zoom 0.30 with the shipped sizes (1920x1080, a wood of pines and oaks, sun shadow): the trees are on their finest level.
 
 **A tree changing level while the camera zooms.** `foliage_gpu::a_tree_changes_level_between_zoom_030_and_060_without_a_jump_in_colour_or_cover` draws the shipped oak and pine through the instancer, in the light of `day` with its sun shadow, at six zoom steps round the zoom of their change (0.540 for both, in the middle of the picture; three steps on each level) and compares the crown's mean colour (per channel, of 255) and its cover (share of the square of its diameter). Measured (software adapter) across the change: oak 1.6 and 0.008, pine 1.3 and 0.002; between two steps on one level at most 0.7 and 0.002. The limits are 3 and 0.01. The colour and the cover do not jump; the shape does: level 1 has no visible trunk and its crown is made of clumps (strip in `docs/screenshots/wp11.20w-1/`).
 
