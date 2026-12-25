@@ -139,7 +139,7 @@ pub fn paint(canvas: &mut Canvas, layout: &Layout, seed: u32) {
             }
         }
     }
-    // Spurs of hills in each half and loose rocks: (x, y, cells).
+    // Loose rocks: (x, y, cells).
     let rocks: [(i64, i64, usize); 14] = [
         (22, 108, 60),
         (48, 72, 40),

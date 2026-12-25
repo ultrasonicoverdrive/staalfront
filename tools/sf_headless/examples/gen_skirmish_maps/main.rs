@@ -1,4 +1,4 @@
-//! The skirmish maps `m3`, `m4` and `m5` (WP15.1b-1, docs/rules/maps.md).
+//! The skirmish maps `m3` to `m7` (WP15.1b-1, WP15.1d, docs/rules/maps.md).
 //!
 //! `cargo run -p sf_headless --example gen_skirmish_maps -- <name> <map_dir>` writes one map, for example
 //! `-- m3 assets/maps/m3`; a number after it draws the outlines from another noise seed, to try them. The shared drawing is in `draw.rs`, each map in its own module with its layout as

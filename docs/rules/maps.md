@@ -22,7 +22,7 @@ construction. Start 0 is the site of player 0 in the match file.
 
 Plots (one square per cell, `python3 tools/plot_map.py <map_dir> <match.ron> <out.png>`): the current maps in
 `docs/screenshots/wp15.1c/` (`m3_after.png` and so on; `before_after.png` side by side with the first version,
-whose plots are in `docs/screenshots/wp15.1b-1/`).
+whose plots are in `docs/screenshots/wp15.1b-1/`); `m6` and `m7` in `docs/screenshots/wp15.1d/`.
 
 ## Outlines (WP15.1c)
 
@@ -107,8 +107,10 @@ that way.
 A river twenty rows wide across the middle (y 102..121), wider round two islands. Four crossings, eight cells wide: a
 bridge west of the western island, the route over that island (two bridges) and their half turns. From the river an
 arm runs down the west side of base A and east below it (its half turn serves base B), so each base has water for a
-shipyard. Each base has two ore fields on its north side (its half turn: south), a road over the rim of both, and
-there are eleven contested fields and their images (24 fields, one of them on each island). Roads run from base to
+shipyard. Each base has two ore fields on its north side (its half turn: south). The road is drawn after the ore: of
+the 49 cells of a field it leaves 44 of the one and 27 of the other, which it cuts in two (21 and 6 cells). So a base
+has 71 cells of own ore here, against 98 on `m6`. There are eleven contested fields and their images (24 fields, one
+of them on each island). Roads run from base to
 base over an island, with branches to the direct bridges.
 
 Terrain cells: grass 38504, road 2078, water 7006, rock 626, ore 1180, bridge 782.
@@ -200,22 +202,22 @@ props (trees, hedges, farms; WP11.14g) stand on them; `m3` to `m5` have none yet
 The method, the cap of 60,000 ticks and the targets are those above (45 to 55 % of the decided games and under 10 %
 undecided). The search seeds were 458758, 777 and 999; 3002 and 3003 are confirmations that no search saw.
 
-| map | seed | games | decided | site 0 : site 1 | site 0 share of decided | seat 0 won | undecided (stalemate, capped) | median / max ticks (decided) |
+| map | seed | games | decided | site 0 : site 1 | site 0 share of decided [95 %] | seat 0 won | undecided (stalemate, capped) | median / max ticks (decided) |
 |---|---|---|---|---|---|---|---|---|
-| m6 | 3002 | 200 | 189 | 100 : 89 | 52.9 % | 95 | 11 (6, 5) | 27,995 / 54,280 |
-| m6 | 458758 | 200 | 194 | 94 : 100 | 48.5 % | 105 | 6 (4, 2) | 18,647 / 56,043 |
-| m6 | 777 | 200 | 184 | 88 : 96 | 47.8 % | 92 | 16 (11, 5) | 18,083 / 59,468 |
-| m6 | 999 | 200 | 186 | 93 : 93 | 50.0 % | 95 | 14 (5, 9) | 27,538 / 57,878 |
-| m7 | 3002 | 200 | 196 | 109 : 87 | **55.6 %** | 108 | 4 (0, 4) | 18,711 / 59,396 |
-| m7 | 3003 | 200 | 198 | 103 : 95 | 52.0 % | 96 | 2 (0, 2) | 18,073 / 54,283 |
-| m7 | 458758 | 200 | 197 | 99 : 98 | 50.3 % | 100 | 3 (0, 3) | 18,003 / 59,354 |
-| m7 | 777 | 200 | 198 | 105 : 93 | 53.0 % | 105 | 2 (0, 2) | 18,340 / 57,128 |
-| m7 | 999 | 200 | 198 | 108 : 90 | 54.5 % | 114 | 2 (0, 2) | 18,695 / 56,233 |
+| m6 | 3002 | 200 | 189 | 100 : 89 | 52.9 % [45.8, 59.9] | 95 | 11 (6, 5) | 27,995 / 54,280 |
+| m6 | 458758 | 200 | 194 | 94 : 100 | 48.5 % [41.5, 55.4] | 105 | 6 (4, 2) | 18,647 / 56,043 |
+| m6 | 777 | 200 | 184 | 88 : 96 | 47.8 % [40.7, 55.0] | 92 | 16 (11, 5) | 18,083 / 59,468 |
+| m6 | 999 | 200 | 186 | 93 : 93 | 50.0 % [42.9, 57.1] | 95 | 14 (5, 9) | 27,538 / 57,878 |
+| m7 | 3002 | 200 | 196 | 109 : 87 | **55.6 %** [48.6, 62.4] | 108 | 4 (0, 4) | 18,711 / 59,396 |
+| m7 | 3003 | 200 | 198 | 103 : 95 | 52.0 % [45.1, 58.9] | 96 | 2 (0, 2) | 18,073 / 54,283 |
+| m7 | 458758 | 200 | 197 | 99 : 98 | 50.3 % [43.3, 57.2] | 100 | 3 (0, 3) | 18,003 / 59,354 |
+| m7 | 777 | 200 | 198 | 105 : 93 | 53.0 % [46.1, 59.9] | 105 | 2 (0, 2) | 18,340 / 57,128 |
+| m7 | 999 | 200 | 198 | 108 : 90 | 54.5 % [47.6, 61.3] | 114 | 2 (0, 2) | 18,695 / 56,233 |
 
 * **`m6`** meets the target on its first fresh seed: 52.9 %, 5.5 % undecided. Search seeds together 275 : 289 (48.8 %),
   36 of 600 undecided (6.0 %).
-* **`m7`** missed it by 0.6 points on its first fresh seed and met it on the second. Both fresh seeds together give
-  212 : 182 (53.8 %) with 6 of 400 undecided (1.5 %), inside the target. Search seeds together 312 : 281 (52.6 %), 7 of
+* **`m7`** missed it by 0.6 points on its first fresh seed (3002). Seed 3003 was played because of that miss, and met it.
+  Both fresh seeds together give 212 : 182 (53.8 % [48.9, 58.7], so a true share above 55 % is not excluded) with 6 of 400 undecided (1.5 %), inside the target. Search seeds together 312 : 281 (52.6 %), 7 of
   600 undecided (1.2 %). A small advantage for the south-west start is likely.
 
 **Games that do not end.** 40 games per map of seed 3002 with `--cap 150000`: on `m7` all ended (the longest after

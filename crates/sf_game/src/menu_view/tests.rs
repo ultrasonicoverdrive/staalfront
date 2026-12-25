@@ -1008,7 +1008,7 @@ fn the_word_at_the_own_start_stays_on_the_picture() {
     }
 }
 
-/// On the five shipped maps the word at the human's start covers no ore cell and stays inside the picture: the
+/// On the shipped maps the word at the human's start covers no ore cell and stays inside the picture: the
 /// nearest ore field is what the player looks for there.
 #[test]
 fn the_word_covers_no_ore_on_the_shipped_maps() {
