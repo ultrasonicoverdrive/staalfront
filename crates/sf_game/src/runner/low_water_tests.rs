@@ -35,9 +35,10 @@ fn lies_level(r: &Runner) {
     assert_eq!((r.bridges.motions().len(), parts_drawn(r)), (0, 0));
 }
 
+/// The sandbox on `m2`: no fog, so every part of both bridges is drawn.
 fn m2(more: &str) -> String {
-    let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/matches/m2_ai.ron");
-    format!("--match {} --reveal {more}", file.display())
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/maps/m2");
+    format!("--sandbox --map {} {more}", dir.display())
 }
 
 #[test]
@@ -61,7 +62,7 @@ fn the_runner_has_the_low_water_or_nothing_of_it() {
 fn without_the_tiles_the_low_water_is_taken_back() {
     let mut r = runner(&m2(""));
     step_to(&mut r, 2);
-    assert!(parts_drawn(&r) > 0);
+    assert_eq!(parts_drawn(&r), r.bridges.placed().len());
     r.terrain_water = None;
     r.fit_ground();
     lies_level(&r);

@@ -558,7 +558,7 @@ fn the_skirts_hang_from_the_edges_of_their_surface() {
         let seam = |side: Side, i: u32| match side {
             Side::North => i / m.grid.0 == 0,
             Side::South => i / m.grid.0 == last_z,
-            Side::West => i % m.grid.0 == 0,
+            Side::West => i.is_multiple_of(m.grid.0),
             Side::East => i % m.grid.0 == last_x,
         };
         let (wet, wet_skirt): (Vec<_>, Vec<_>) =
