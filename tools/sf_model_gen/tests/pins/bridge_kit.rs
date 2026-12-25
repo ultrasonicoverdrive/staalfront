@@ -1,13 +1,33 @@
 //! WP11.19b: the eight files of the bridge kit in `assets/set_v6` (`neutral_bridge_*.glb`, built by `src/v6/bridge/` from
 //! `assets/design/bridge_v6.ron`): every committed file is what a fresh run writes, the engine pack lists them, the checker
 //! finds nothing but known warnings, every file has its licence line, and the folder holds exactly these eight.
-//! The geometry rules are in `tests/fast/bridge_kit.rs`. The byte-for-byte pins (length and FNV-1a 64 per file) are added
-//! when the files are first generated (phase 2 of the work package: `PINS` below).
+//! The geometry rules are in `tests/fast/bridge_kit.rs`. Every file is also pinned by length and FNV-1a 64 (`PINS`;
+//! integer maths, the same bytes on Linux and Windows CI), so a changed look cannot pass as "equal to a fresh run".
 
 use std::path::PathBuf;
 
 use sf_asset_check::{Checker, Severity, Status};
 use sf_model_gen::v6::bridge::{self, STEMS};
+
+/// `(stem, length, FNV-1a 64)` of every file, from `cargo run -p sf_model_gen -- --set v6 --only bridge`.
+const PINS: [(&str, usize, u64); 8] = [
+    ("neutral_bridge_float_end", 375228, 0xa0281b5630209d0d),
+    ("neutral_bridge_ramp_cheek", 204128, 0x10478dbac302624d),
+    ("neutral_bridge_side", 395164, 0x48ec237173750e53),
+    ("neutral_bridge_side_corner_inner", 58964, 0x83b63d9f6234c55f),
+    ("neutral_bridge_side_corner_outer", 101688, 0x3cf9911cf79df2a7),
+    ("neutral_bridge_side_gap", 414924, 0x5f180ff39aba77b9),
+    ("neutral_bridge_side_patched", 419404, 0x8f630d0d68e35ec0),
+    ("neutral_bridge_side_slack", 391552, 0xf7d1253796472b5e),
+];
+
+fn fnv1a(bytes: &[u8]) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for b in bytes {
+        h = (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3);
+    }
+    h
+}
 
 fn assets() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets")
@@ -31,6 +51,14 @@ fn the_committed_files_are_what_a_fresh_run_writes() {
             &committed == bytes,
             "{name}: the committed file differs from a fresh run"
         );
+    }
+    let mut sorted: Vec<&str> = STEMS.to_vec();
+    sorted.sort_unstable();
+    assert_eq!(sorted, PINS.iter().map(|p| p.0).collect::<Vec<_>>());
+    for (name, bytes) in &fresh {
+        let (_, len, hash) = PINS.iter().find(|p| format!("{}.glb", p.0) == *name).unwrap();
+        assert_eq!(bytes.len(), *len, "{name}: length");
+        assert_eq!(fnv1a(bytes), *hash, "{name}: hash");
     }
     let on_disk = std::fs::read_dir(assets().join("set_v6"))
         .unwrap()

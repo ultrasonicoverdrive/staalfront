@@ -523,3 +523,39 @@ fn the_triangle_counts_are_the_ones_in_the_rules() {
         assert!(doc.contains(&row), "docs/rules/bridge_kit.md lacks {row}");
     }
 }
+
+/// `(min, max)` of the vertices of level 0 on x, y, z, in millimetres.
+fn extent(m: &Model) -> [(i32, i32); 3] {
+    let v = verts(m, 0);
+    let ax = |f: fn(&P) -> i32| {
+        (
+            v.iter().map(f).min().unwrap(),
+            v.iter().map(f).max().unwrap(),
+        )
+    };
+    [ax(|p| p[0]), ax(|p| p[1]), ax(|p| p[2])]
+}
+
+/// The size (level 0, millimetres, x then y then z) and the triangles of every part, as literals: a change of a recipe
+/// that moves a part or a count has to touch this table and the rules page.
+#[test]
+fn the_extents_and_triangles_are_pinned_as_literals() {
+    #[rustfmt::skip]
+    let want: [(&str, [(i32, i32); 3], [usize; 3]); 8] = [
+        ("neutral_bridge_float_end", [(-1013, 925), (-1150, 433), (0, 2532)], [250, 68, 18]),
+        ("neutral_bridge_ramp_cheek", [(-2000, 2000), (0, 168), (0, 1743)], [394, 80, 20]),
+        ("neutral_bridge_side", [(-2000, 2000), (-990, 708), (-120, 430)], [458, 106, 42]),
+        ("neutral_bridge_side_corner_inner", [(-415, -247), (241, 705), (247, 415)], [32, 12, 8]),
+        ("neutral_bridge_side_corner_outer", [(0, 400), (-990, 705), (0, 400)], [84, 38, 26]),
+        ("neutral_bridge_side_gap", [(-2000, 2000), (-990, 708), (-120, 430)], [464, 110, 42]),
+        ("neutral_bridge_side_patched", [(-2000, 2000), (-990, 708), (-120, 430)], [484, 116, 42]),
+        ("neutral_bridge_side_slack", [(-2000, 2000), (-990, 708), (-120, 430)], [458, 106, 42]),
+    ];
+    let all = bridge::all(&bridge::config());
+    assert_eq!(all.len(), want.len());
+    for (m, (stem, ext, tri)) in all.iter().zip(want) {
+        assert_eq!(m.stem, stem);
+        assert_eq!(extent(m), ext, "{stem}: extent");
+        assert_eq!(m.triangles(), tri, "{stem}: triangles");
+    }
+}
