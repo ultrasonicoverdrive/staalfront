@@ -252,7 +252,7 @@ room the three facts share a line. After a win: **Continue** (the next mission i
 from 800x480 to 3440x1440 at every offered scale), `runner/campaign_tests.rs` (the real F1-M01 started from the list; its win with one test trigger in front that gives the base and removes the camp; the whole way by clicks with two short test missions, a draw, saves, a replay, another match, a run without menus, a mission that does not start), `mission_notes.rs`
 (the closing line), `sf_data/tests/campaign.rs`; `gpu::menu_screenshot` draws both screens at five windows.
 
-**Known gaps.** The roster of a mission (`roster_for`) is not applied: what can be built is what the mission file and the unit definitions give. The variables a mission sets are not kept; `evidence_m01_schedule` needs no place of its own, because F1-M01 sets it in the trigger that wins it, so "F1-M01 done" implies it. One campaign only.
+**Known gaps.** What a mission offers to build stands in its own file (`roster`, WP12.8-8, `mission.md`); the list of the campaign (`roster_for`) is not applied. The variables a mission sets are not kept; `evidence_m01_schedule` needs no place of its own, because F1-M01 sets it in the trigger that wins it, so "F1-M01 done" implies it. One campaign only.
 At 800x480 and UI scale 2.0 the panel is higher than the window, as with the other lists.
 
 ## Restart and the choice of a scene
