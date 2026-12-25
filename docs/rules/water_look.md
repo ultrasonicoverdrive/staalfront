@@ -152,25 +152,32 @@ driver knows it; the rest (`water made`) about 0.02 s.
 
 ### Cost of the lower water and the kit (WP11.19c)
 
-GPU milliseconds of the whole frame on a GTX 1650 at 1920 x 1080, `m2`, by day, from the bridge, measured by hand with the ignored test `what_the_bridge_costs` while the first builder built the package (not re-run in the finishing round):
+GPU milliseconds of the whole frame on a GTX 1650 at 1920 x 1080, `m2`, by day, no units, the middle of five rounds (the ignored test `what_the_bridge_costs`):
 
 | View | Level water | Low water | Low water with the kit |
 |---|---|---|---|
-| zoom 0.30 | 4.40 | 4.71 | 4.82 |
-| zoom 0.12 | 4.25 | 4.64 | 5.02 |
+| the bridge, zoom 0.12 | 3.94 | 4.08 | 4.46 |
+| the bridge, zoom 0.30 | 4.40 | 4.38 | 4.50 |
+| the bridge, zoom 0.60 | 3.74 | 3.77 | 3.81 |
+| the bank, zoom 0.12 | 4.14 | 3.68 | 3.74 |
 
-Measured before the open water went first and the dry land went with the dry chunks, before the cut-off of the bed followed the view of the pixel, and before the merged ground was held to 0.03 m over the real one. Terrain triangles at zoom 0.30: 8580 to 2607. The numbers are from one machine; a second builder used the GPU at times, so read them as relative.
-
-The fight bench (`sf_demo --bench --fight`, the same card and size), GPU p99 with the mean in brackets, measured before the open water went first and the dry land went with the dry chunks; not measured again since:
+The fight bench (`sf_demo --bench --fight`, the same card and size), GPU p99 with the mean in brackets, four rounds turn about, the range of the p99:
 
 | | close_up | low_pass |
 |---|---|---|
-| before the moving water (WP11.19a) | 7.6 (6.9) | 8.2 (4.8) |
-| moving water, level | 8.2 (7.2) | 8.2 (4.9) |
-| low water with the kit | 9.4 (7.75) | 11.1 (5.1) |
-| the same with `--water off` | 8.3 (7.2) | 8.4 (4.8) |
+| level water without kit (`main` before this package) | 8.16 to 8.19 (7.25) | 8.38 to 8.46 (4.96) in three rounds |
+| low water with the kit | 8.63 to 8.66 (7.36) | 8.37 to 8.65 (4.80) |
 
-The other phases do not differ. The goal is at most 0.5 ms over the moving water alone in both.
+So 0.47 ms more close up and 0.1 in the low pass; the goal is at most 0.5. The other phases are not dearer. Rounds in which another program used the card are left out (two of six).
+
+What it was made of, p99 in the bench and, for the still camera low over the bridge of the bench, the whole frame (7.6 on `main`, 9.0 before the changes, 8.0 after):
+
+| Part | Costs |
+|---|---|
+| the ground worked out under the closed deck | 0.8, gone (`closed`) |
+| the bank: its mud, and a whole surface kept over a branch | 0.64, now 0.45 |
+| the kit | 0.5: 0.05 of it the sun's shadow |
+| the haze, switched on by the low bed of a river out of view (low pass) | 3.3 in the frames it ran in, gone: [`haze_look.md`](haze_look.md), "The frame skip" |
 
 ## Gaps
 

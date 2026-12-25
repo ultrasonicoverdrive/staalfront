@@ -1560,11 +1560,11 @@ fn the_frame_skip_measures_to_the_lowest_ground_of_the_map() {
     assert_eq!(frames(&pit).0, 1, "one vertex at 0");
 }
 
-/// WP11.19c: only ground in view counts. A valley at 0 on the other side of the map, in chunks (32 m) the camera does not see, leaves the frame
+/// WP11.19c: only ground in view counts. A valley at 0 beside the picture, in a chunk (32 m) the camera does not see, leaves the frame
 /// without haze, and the picture is that without it; with the valley in the chunk in view the haze is on.
 #[test]
 fn the_frame_skip_does_not_measure_to_ground_out_of_view() {
-    let vp = view(Vec3::new(48.0, 8.0, 50.0), 14.0, 46.0);
+    let vp = view(Vec3::new(54.0, 8.0, 50.0), 14.0, 46.0);
     let mut r = renderer_of(SIZE, SIZE);
     r.set_scene(&[]);
     r.set_view_proj(vp);
@@ -1577,7 +1577,7 @@ fn the_frame_skip_does_not_measure_to_ground_out_of_view() {
         let on = render_checked(&mut r);
         (r.draw_stats().haze_passes, differing(&off, &on))
     };
-    let valley_to = |end: u32| map_with(move |x, _| if x < end { 0.0 } else { 8.0 });
+    let valley_to = |end: u32| map_with(move |x, z| if x < end && z > 40 { 0.0 } else { 8.0 });
     assert_eq!(frames(&valley_to(24)), (0, 0), "a valley out of view");
     assert_eq!(frames(&valley_to(34)).0, 1, "a valley in the chunk in view");
 }

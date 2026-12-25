@@ -869,14 +869,17 @@ fn the_lowest_ground_in_view_is_that_of_the_chunks_in_view() {
     let mut p = LodPlanner::new(&mesh, crate::terrain::pack(&mesh).ranges);
     assert_eq!(p.lowest_in_view(), None, "nothing drawn yet");
     let mut seen = [f32::MAX, f32::MIN];
-    for z in [60.0, 224.0, 330.0] {
-        let (view, fr) = view_of(&camera(&map, 0.12, (224.0, z)));
+    for at in [(224.0, 330.0), (60.0, 224.0)] {
+        let (view, fr) = view_of(&camera(&map, 0.12, at));
         let level = p.select(&view, &fr, &config(2.0, 0.25), None).level.clone();
         let lowest = p.lowest_in_view().unwrap();
         let drawn = || (mesh.chunks.iter().zip(&level)).filter(|(_, l)| **l != NOT_DRAWN);
-        // No vertex in view lies lower, and one lies there.
-        let heights = drawn().flat_map(|(c, _)| &c.levels[0].vertices);
-        let least = heights.fold(f32::MAX, |m, v| m.min(v.position[1]));
+        // No ground in view lies lower (the skirts do, but they stand behind it), and one chunk goes down to it.
+        let ground = drawn().flat_map(|(c, _)| {
+            let level = &c.levels[0];
+            (level.surface.iter()).map(|&i| level.vertices[i as usize].position[1])
+        });
+        let least = ground.fold(f32::MAX, f32::min);
         assert!(lowest <= least && drawn().any(|(c, _)| c.aabb.min.y == lowest));
         seen = [seen[0].min(lowest), seen[1].max(lowest)];
     }

@@ -1740,6 +1740,19 @@ mod photo_tests {
         crate::terrain_photo::PhotoSet::load(&root).unwrap()
     }
 
+    /// WP11.19c: the ground under a deck is left out only where the deck covers all of the pixel. At its torn ends and its sides, where it covers a
+    /// part, the ground is seen between: too few pixels for the pictures to miss it, so the text is held.
+    #[test]
+    fn the_ground_is_left_out_only_under_the_whole_deck() {
+        let shader = EMBEDDED_TERRAIN_SHADER;
+        assert!(shader.contains("let closed = deck.cover >= 1.0;"));
+        assert_eq!(shader.matches("closed =").count(), 1);
+        // What lies on such a pixel is the deck alone.
+        let lay_deck = shader.split("fn lay_deck(").nth(1).unwrap();
+        let lay_deck = lay_deck.split("\n}").next().unwrap();
+        assert!(lay_deck.contains("deck.cover"));
+    }
+
     /// WP11.18c6: what made the ground dear (docs/rules/terrain.md, "What makes this shader dear"). A local array that is
     /// indexed at run time is kept in memory, and a function is copied to every place that calls it: both cost in every
     /// pixel of the ground, also where the code does not run. Measure `gpu::ground_cost` and the fight bench before

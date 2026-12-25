@@ -169,4 +169,4 @@ after every slot a prop can have (`BRIDGE_SLOT_BASE`, `the_slots_of_the_parts_ar
 * Not done in WP11.19c: vessels still pass through bridge cells in the sim; the deck is cleaner than the look planned for it (no mud, tracks or wear); no reeds; the one-cell creek stays because the 1 m limit of the shore line keeps it.
 * A boat that crosses a bridge cell steps up onto the deck.
 * The nine models are read where those of the units are: on the thread of the scene at the start of the game, on the main thread for a scene chosen later, which finds them decoded (`glb::cache`).
-* The fight bench has not been run with the kit and the low water (no game window available).
+* Cost: the kit takes about 0.5 ms of a GTX 1650 with the camera low over a bridge at 1920 x 1080, 0.04 to 0.4 from the height of the game; the fight bench is in [`water_look.md`](water_look.md) "Cost of the lower water and the kit".
