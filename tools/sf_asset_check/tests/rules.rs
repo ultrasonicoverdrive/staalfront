@@ -306,6 +306,21 @@ fn a_wreck_has_the_budget_of_a_vehicle_and_no_player_colour() {
     assert!(r.failed("team"), "{:#?}", r.findings);
 }
 
+/// A wreck with a team MASK in its texture (no `team` material) is refused too: it would show a player colour.
+#[test]
+fn a_team_mask_on_a_wreck_is_refused() {
+    let mut w = wreck("veyran_wreck_heavy_tank");
+    w.materials.truncate(1);
+    for lod in 0..3 {
+        for part in ["hull", "turret", "barrel"] {
+            w.part_mut(lod, part).mat = 0;
+        }
+    }
+    let bytes = w.masked_bytes(0, 128, 7, 1);
+    let r = Checker::embedded().check_bytes("veyran_wreck_heavy_tank.glb", &bytes);
+    assert!(r.failed("team"), "{:#?}", r.findings);
+}
+
 #[test]
 fn two_figures_get_twice_the_infantry_budget() {
     let mut m = infantry("veyran_demolition_team", 0.30);

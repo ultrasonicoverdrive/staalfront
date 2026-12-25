@@ -362,8 +362,8 @@ fn a_small_fight_leaves_wrecks_and_rubble_that_are_drawn_and_then_go() {
     assert!(ids.contains(&"wreck_light_vehicle"), "{ids:?}");
     assert_eq!(
         looks.len(),
-        3 + 7,
-        "three vehicle wrecks and rubble for the seven footprints: {ids:?}"
+        2 + 3 + 7,
+        "the heavy tank of each side, three vehicle classes and rubble for the seven footprints: {ids:?}"
     );
     for (_, look) in &looks {
         assert!(look.model, "{} is drawn with its glTF model", look.id);

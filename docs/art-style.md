@@ -435,7 +435,7 @@ band is a pale grey-green foam (linear (0.34, 0.42, 0.40) at 0.30; it was (0.80,
 Fourteen neutral files (`tools/sf_model_gen/src/decor.rs`): the four wrecks (`neutral_wreck_light_vehicle`,
 `_medium_vehicle`, `_heavy_vehicle`, `_vessel`), two rocks, a fence, a cliff edge, the four ore field
 stages and the broadleaf tree with its fallen twin. No player colour (third slot `paint3`); the decor
-budget (1500 / 500 / 150), the usual LOD, ground and checker rules.
+budget (1500 / 500 / 150; since WP11.12n-2 every wreck file, these four too, is checked against the vehicle budget 4000 / 1200 / 300), the usual LOD, ground and checker rules.
 
 - **Kept from set v3 (Tijmen):** the pine, the fallen and burnt pine, and the burnt broadleaf
   (`neutral_tree_pine*`, `neutral_tree_broadleaf_burnt`). The pines are dark green and already pass
