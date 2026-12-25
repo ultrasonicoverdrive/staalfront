@@ -339,6 +339,8 @@ pub fn pick_sales(mut eligible: Vec<(u64, usize, EntityId)>, need: u64) -> Vec<E
 /// The rescue (decision of 12-11-2026, replacing "the AI never sells"): once per match, when an emergency
 /// build has been stalled for lack of money on two economy turns in a row and no income can arrive (no
 /// harvester, or no complete dock), the AI sells structures to pay what is still owed on it. See `ai.md`.
+/// With `rescue_wide` (WP9.7b) the money paid into queued units counts too, and a lost harvester that cannot
+/// be paid is a stall of its own ([`harvester_starved`]); see `ai.md`, "The wider rescue".
 fn rescue(
     state: &mut AiState,
     obs: &Observation,
@@ -362,18 +364,77 @@ fn rescue(
             state.rescue_after = later;
         }
     }
+    let wide = state.profile.economy.rescue_wide;
     let stalled = stalled_structure(obs, lens);
-    state.stalled_turns = if stalled.is_some() {
+    let starved = wide && stalled.is_none() && harvester_starved(state, obs, lens);
+    state.stalled_turns = if stalled.is_some() || starved {
         state.stalled_turns + 1
     } else {
         0
     };
-    let Some(stalled) = stalled else {
-        return;
-    };
-    if state.rescue_used || state.stalled_turns < 2 || obs.tick < state.rescue_after {
+    if state.stalled_turns < 2 {
         return;
     }
+    // Whether the one rescue's sales may still go out. A cancellation is no sale.
+    let may_sell = !state.rescue_used && obs.tick >= state.rescue_after;
+    if let Some(stalled) = stalled {
+        structure_rescue(state, obs, lens, out, stalled, may_sell);
+    } else if starved {
+        harvester_rescue(state, obs, lens, out, may_sell);
+    }
+}
+
+/// The rescue of a stalled emergency build.
+fn structure_rescue(
+    state: &mut AiState,
+    obs: &Observation,
+    lens: &Lens<'_>,
+    out: &mut Vec<Command>,
+    stalled: &Own,
+    may_sell: bool,
+) {
+    // With the wider rescue, a stalled refinery gets the money paid into queued units back.
+    let cancelling = state.profile.economy.rescue_wide
+        && function_of(lens, stalled) == Some(BuildingFunction::HarvesterDock);
+    if !may_sell && !cancelling {
+        return;
+    }
+    if has_income(obs, lens) {
+        return;
+    }
+    // What is still owed on the stalled structure, as `budget::committed` counts it, less the credits.
+    let need = owed_on(stalled, lens).saturating_sub(obs.credits);
+    if need == 0 {
+        return;
+    }
+    let items = if cancelling {
+        queued_items(obs)
+    } else {
+        Vec::new()
+    };
+    let short = need.saturating_sub(items.iter().map(|i| i.paid).sum());
+    if short == 0 {
+        cancel(state, out, &items);
+        return;
+    }
+    if !may_sell {
+        return;
+    }
+    let needed = requires_closure(lens, stalled.kind);
+    let eligible = eligible(state, obs, lens, |o| {
+        o.id != stalled.id && needed.binary_search(&o.kind).is_err()
+    });
+    let chosen = pick_sales(eligible, short);
+    if chosen.is_empty() {
+        return;
+    }
+    // Every queued unit goes, the unpaid ones too: they would take the sale's money from the build.
+    cancel(state, out, &items);
+    sell(state, obs, out, &chosen);
+}
+
+/// Whether income can arrive: an own harvester and a complete dock.
+fn has_income(obs: &Observation, lens: &Lens<'_>) -> bool {
     let kinds = lens.harvester_kinds();
     let harvester = obs
         .own
@@ -383,38 +444,251 @@ fn rescue(
         .own
         .iter()
         .any(|o| complete(o) && function_of(lens, o) == Some(BuildingFunction::HarvesterDock));
-    if harvester && dock {
-        return;
-    }
-    // What is still owed on the stalled structure, as `budget::committed` counts it, less the credits.
-    let Some(c) = stalled.building else {
-        return;
+    harvester && dock
+}
+
+/// What is still owed on the structure `o`, as `budget::committed` counts it; 0 for a complete one.
+fn owed_on(o: &Own, lens: &Lens<'_>) -> u64 {
+    let (Some(c), Some(cost)) = (o.building, lens.building(o.kind).and_then(|b| b.cost)) else {
+        return 0;
     };
-    let Some(cost) = lens.building(stalled.kind).and_then(|b| b.cost) else {
-        return;
-    };
-    let owed = (u64::from(cost) * u64::from(c.left)).div_ceil(u64::from(c.total.max(1)));
-    let need = owed.saturating_sub(obs.credits);
-    if need == 0 {
-        return;
-    }
-    let needed = requires_closure(lens, stalled.kind);
-    let mut eligible = Vec::new();
-    for o in &obs.own {
-        if !complete(o) || o.id == stalled.id || needed.binary_search(&o.kind).is_ok() {
+    (u64::from(cost) * u64::from(c.left)).div_ceil(u64::from(c.total.max(1)))
+}
+
+/// A queued unit that was ordered (not the free one of a structure).
+#[derive(Clone, Copy)]
+struct Item {
+    factory: EntityId,
+    index: usize,
+    kind: Kind,
+    /// Credits paid for it, what cancelling it gives back: the front item's, 0 behind it.
+    paid: u64,
+}
+
+/// Every item of the own standing factories that can be cancelled, ascending by factory and place.
+fn queued_items(obs: &Observation) -> Vec<Item> {
+    let mut items = Vec::new();
+    for o in obs
+        .own
+        .iter()
+        .filter(|o| o.standing && o.building.is_none())
+    {
+        let Some(f) = &o.factory else {
             continue;
-        }
-        if !function_of(lens, o).is_some_and(sellable) {
-            continue;
-        }
-        if let Some(refund) = lens.sale_refund(o.kind, o.hp, o.max_hp) {
-            eligible.push((refund, goal_position(state, o.kind), o.id));
+        };
+        for (index, &(kind, free)) in f.queue.iter().enumerate() {
+            if !free {
+                items.push(Item {
+                    factory: o.id,
+                    index,
+                    kind,
+                    paid: if index == 0 { f.front_paid } else { 0 },
+                });
+            }
         }
     }
-    for id in pick_sales(eligible, need) {
+    items
+}
+
+/// Cancels `items` (ascending by factory and place), each factory from the back so that the places stay
+/// right. The order latch of a cancelled unit is dropped (production would read it as a refusal) and a
+/// cancelled scout is not counted as sent.
+fn cancel(state: &mut AiState, out: &mut Vec<Command>, items: &[Item]) {
+    for item in items.iter().rev() {
+        // A queue holds at most `queue_limit` (a `u8`) items.
+        let Ok(index) = u8::try_from(item.index) else {
+            continue;
+        };
+        out.push(Command::CancelUnit {
+            factory: item.factory,
+            index,
+        });
+        state
+            .units_sent
+            .retain(|u| (u.0, u.1) != (item.factory, item.kind));
+        if state.profile.scout == Some(item.kind) {
+            state.scouts_sent = state.scouts_sent.saturating_sub(1);
+        }
+    }
+}
+
+/// The structures of the rescue that may be sold and that `keep` lets through, as [`pick_sales`] takes them.
+fn eligible(
+    state: &AiState,
+    obs: &Observation,
+    lens: &Lens<'_>,
+    keep: impl Fn(&Own) -> bool,
+) -> Vec<(u64, usize, EntityId)> {
+    obs.own
+        .iter()
+        .filter(|o| complete(o) && keep(o) && function_of(lens, o).is_some_and(sellable))
+        .filter_map(|o| {
+            lens.sale_refund(o.kind, o.hp, o.max_hp)
+                .map(|refund| (refund, goal_position(state, o.kind), o.id))
+        })
+        .collect()
+}
+
+fn sell(state: &mut AiState, obs: &Observation, out: &mut Vec<Command>, structures: &[EntityId]) {
+    for &id in structures {
         out.push(Command::Sell { structure: id });
         state.sales.push((id, obs.tick));
         // WP9.1c-2 (decision 6 of 12-11-2026): a structure sold is no hit for the threat rule.
         state.hp_seen.remove(&id);
     }
+}
+
+/// The queued harvester the wider rescue keeps: the one with the most paid into it, the first of equals.
+fn queued_harvester(items: &[Item], lens: &Lens<'_>) -> Option<usize> {
+    let kinds = lens.harvester_kinds();
+    (0..items.len())
+        .filter(|&i| kinds.contains(&items[i].kind))
+        .min_by_key(|&i| (std::cmp::Reverse(items[i].paid), i))
+}
+
+/// The second money stall of the wider rescue (WP9.7b): a complete dock, no own harvester (and none coming
+/// free), and the harvester queued or wanted cannot be paid from the credits (with what is owed on structures
+/// going up, which the simulation pays first).
+fn harvester_starved(state: &AiState, obs: &Observation, lens: &Lens<'_>) -> bool {
+    let kinds = lens.harvester_kinds();
+    let dock = obs
+        .own
+        .iter()
+        .any(|o| complete(o) && function_of(lens, o) == Some(BuildingFunction::HarvesterDock));
+    let harvester = obs
+        .own
+        .iter()
+        .any(|o| o.footprint.is_none() && kinds.contains(&o.kind));
+    let free_coming = obs
+        .own
+        .iter()
+        .filter_map(|o| o.factory.as_ref())
+        .any(|f| f.queue.iter().any(|&(k, free)| free && kinds.contains(&k)));
+    if !dock || harvester || free_coming {
+        return false;
+    }
+    // A dock going up that can be paid brings a harvester.
+    let owed: u64 = obs.own.iter().map(|o| owed_on(o, lens)).sum();
+    let dock_coming = obs.own.iter().any(|o| {
+        o.building.is_some() && function_of(lens, o) == Some(BuildingFunction::HarvesterDock)
+    });
+    if dock_coming && owed <= obs.credits {
+        return false;
+    }
+    let items = queued_items(obs);
+    let rest = match queued_harvester(&items, lens) {
+        Some(i) => lens
+            .unit_cost(items[i].kind)
+            .map(|c| u64::from(c).saturating_sub(items[i].paid)),
+        None if harvester_wanted(state, obs, lens) => {
+            kinds.iter().find_map(|&k| lens.unit_cost(k)).map(u64::from)
+        }
+        None => None,
+    };
+    rest.is_some_and(|rest| rest + owed > obs.credits)
+}
+
+/// The rescue of a lost harvester ([`harvester_starved`]), once the harvester is in a queue (the economy turn
+/// orders a wanted one itself). First the other queued units are cancelled and structures that cover the rest of
+/// the harvester sold, never the factory that holds it; when that falls short, the harvester is cancelled too and
+/// the refinery sold for a new one, which brings a harvester ([`exchange_refinery`]).
+fn harvester_rescue(
+    state: &mut AiState,
+    obs: &Observation,
+    lens: &Lens<'_>,
+    out: &mut Vec<Command>,
+    may_sell: bool,
+) {
+    let mut others = queued_items(obs);
+    let Some(i) = queued_harvester(&others, lens) else {
+        return;
+    };
+    let item = others.remove(i);
+    let Some(price) = lens.unit_cost(item.kind) else {
+        return;
+    };
+    let owed: u64 = obs.own.iter().map(|o| owed_on(o, lens)).sum();
+    let money = obs.credits + others.iter().map(|i| i.paid).sum::<u64>();
+    let short = (u64::from(price).saturating_sub(item.paid) + owed).saturating_sub(money);
+    if short == 0 {
+        cancel(state, out, &others);
+        return;
+    }
+    if !may_sell {
+        return;
+    }
+    let mut needed: Vec<Kind> = Vec::new();
+    for &r in lens.unit_requires(item.kind) {
+        needed.push(r);
+        needed.extend(requires_closure(lens, r));
+    }
+    let eligible = eligible(state, obs, lens, |o| {
+        o.id != item.factory && !needed.contains(&o.kind)
+    });
+    let chosen = pick_sales(eligible, short);
+    if chosen.is_empty() {
+        exchange_refinery(state, obs, lens, out);
+        return;
+    }
+    cancel(state, out, &others);
+    sell(state, obs, out, &chosen);
+}
+
+/// Sells the only refinery (and what else is needed) and cancels every queued unit, so that the goal list
+/// orders a new refinery, which brings a free harvester. Only when that can work: one dock and nothing going up,
+/// a dock in the goal list whose requirements stand, an anchor to build from, and money for its full price.
+fn exchange_refinery(
+    state: &mut AiState,
+    obs: &Observation,
+    lens: &Lens<'_>,
+    out: &mut Vec<Command>,
+) {
+    let is = |o: &Own, f: BuildingFunction| function_of(lens, o) == Some(f);
+    let mut docks = obs
+        .own
+        .iter()
+        .filter(|o| is(o, BuildingFunction::HarvesterDock) && !o.selling);
+    let (Some(old), None) = (docks.next(), docks.next()) else {
+        return;
+    };
+    if !complete(old)
+        || obs.own.iter().any(|o| o.building.is_some())
+        || !obs
+            .own
+            .iter()
+            .any(|o| complete(o) && is(o, BuildingFunction::Anchor))
+    {
+        return;
+    }
+    let Some(new) = state.profile.build_order.iter().find_map(|&(k, n)| {
+        lens.building(k)
+            .filter(|b| n > 0 && b.function == BuildingFunction::HarvesterDock)
+    }) else {
+        return;
+    };
+    let needed = requires_closure(lens, new.kind);
+    if !needed
+        .iter()
+        .all(|&k| obs.own.iter().any(|o| o.kind == k && complete(o)))
+    {
+        return;
+    }
+    let (Some(cost), Some(refund)) = (new.cost, lens.sale_refund(old.kind, old.hp, old.max_hp))
+    else {
+        return;
+    };
+    let items = queued_items(obs);
+    let money = obs.credits + items.iter().map(|i| i.paid).sum::<u64>() + refund;
+    let short = u64::from(cost).saturating_sub(money);
+    let mut chosen = vec![old.id];
+    if short > 0 {
+        let eligible = eligible(state, obs, lens, |o| needed.binary_search(&o.kind).is_err());
+        let others = pick_sales(eligible, short);
+        if others.is_empty() {
+            return;
+        }
+        chosen.extend(others);
+    }
+    cancel(state, out, &items);
+    sell(state, obs, out, &chosen);
 }

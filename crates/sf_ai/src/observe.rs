@@ -326,6 +326,14 @@ impl<'w> Lens<'w> {
         open.then_some(build.factory)
     }
 
+    /// The structures the unit `kind` needs standing to be made (public rules); none for a kind no factory makes.
+    pub fn unit_requires(&self, kind: Kind) -> &'w [Kind] {
+        self.world
+            .production_table()
+            .and_then(|t| t.get(kind))
+            .map_or(&[][..], |u| &u.requires[..])
+    }
+
     /// Whether a structure may stand on the terrain of `cell` (the map; false off the map).
     pub fn buildable(&self, cell: Cell) -> bool {
         self.world

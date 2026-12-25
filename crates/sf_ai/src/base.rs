@@ -270,6 +270,21 @@ fn has_function(
     })
 }
 
+/// Whether a harvester dock stands or goes up, as the emergency rule counts it: with the wider rescue on
+/// (WP9.7b) a dock being sold does not count, so the refinery that replaces it is ordered at once and reserves the
+/// money (production would otherwise spend it while the sale runs).
+fn has_dock(state: &AiState, obs: &Observation, lens: &Lens<'_>) -> bool {
+    let wide = state.profile.economy.rescue_wide;
+    obs.own.iter().any(|o| {
+        o.footprint.is_some()
+            && (o.standing || o.building.is_some())
+            && !(wide && o.selling)
+            && lens
+                .building(o.kind)
+                .is_some_and(|b| b.function == BuildingFunction::HarvesterDock)
+    })
+}
+
 /// The money rule (step (5) of the turn).
 fn affordable(
     state: &AiState,
@@ -282,9 +297,7 @@ fn affordable(
         return false;
     };
     let emergency = match b.function {
-        BuildingFunction::HarvesterDock => {
-            !has_function(obs, lens, BuildingFunction::HarvesterDock, false)
-        }
+        BuildingFunction::HarvesterDock => !has_dock(state, obs, lens),
         BuildingFunction::PowerPlant => power.is_some_and(|(made, used)| made < used),
         _ => false,
     };

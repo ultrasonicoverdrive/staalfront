@@ -97,6 +97,11 @@ pub struct EconomyRules {
     /// north and west on every map. Left out: false, off (the order `(score, y, x)` as before).
     #[serde(default)]
     pub placement_facing: bool,
+    /// WP9.7b, the wider rescue (`docs/rules/ai.md`, "The wider rescue"): the rescue counts the credits paid into
+    /// queued units (it cancels them), rescues a lost harvester too, and lets the refinery it then sells be ordered
+    /// again at once. Left out: false, off (the rescue of WP9.1b-2).
+    #[serde(default)]
+    pub rescue_wide: bool,
 }
 
 /// The longest queue the AI may keep in one factory (the simulation's queue limit as shipped is 5).

@@ -165,6 +165,10 @@ impl Profile {
             h.write_u8(0x99);
             h.write_u32(a.patience_per_cell);
         }
+        // The wider rescue of WP9.7b, only when on (off keeps the digest).
+        if e.rescue_wide {
+            h.write_u8(0x9a);
+        }
         for list in [&self.build_order, &self.unit_mix] {
             h.write_u32(list.len() as u32);
             for (kind, n) in list {
