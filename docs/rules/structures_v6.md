@@ -27,8 +27,8 @@ One cell is 4000 mm.
 | finished | wear 0 | team candidates on until the record's aim |
 | foundation | no recipe body | a concrete slab with formwork and rebar, or a graded earth pad with pegs and string lines; setting-out stripes as team; anchors on the ground |
 | scaffolding | wear 0, bare | cut level at `scaffold_cut_permille` of the finished roof level, cut walls capped; poles (level 2 keeps the four corner poles, so the scaffold is as high at every level), one ledger (near only), planks; toe boards as team; no lamps |
-| damaged | wear 1 | soot round every scar (`scar_reach_permille` of its radius, char at the centre); team there burnt (`arch_dark`); debris round the hull; lamps kept |
-| heavily damaged | wear 2 | broken off jagged inside the volumes only (`states::break_cells`: every volume in `heavy_cells` cells, each at its own hashed height between the `heavy_jag_permille` shares of the roof level, the first cell of the first volume keeping its roof; the yard is not cut), capped; a soot band `break_band_mm` deep under each cell's break (`break_soot_permille`, inside the cell only); rubble inside; fallen team boards on the rubble; lamps dropped |
+| damaged | wear 1 | a front corner of the first volume blown out (`states::breach_cells`, not at level 2), a small heap of rubble under it, rafters where the roof is open; soot round every scar and under the break; team there burnt (`arch_dark`); lamps kept |
+| heavily damaged | wear 2 | broken off in slants inside the volumes only (`states::break_cells`), capped; the first cells of the first volume keep their roof, the yard is not cut; rafters, fallen or broken off; rubble inside, spilling `spill_mm` past the walls; no team boards on it; lamps dropped |
 | ruin (API only) | wear 2 | as heavily damaged, cut level at `ruin_cut_permille`; not written to the set (11.14l) |
 
 The roof level is the height under which half of the top-down area of the upward faces above 100 mm lies.
@@ -38,6 +38,14 @@ middle of a volume of the building: `Built::hearts`, one per hut or wing; the mi
 gives none; the outside of a wall) gets a strip `max(cap_mm, wall.thick)` (400 mm, the kit's wall) wide in the plane, towards the inside, in its own material, so a broken wall
 has a top. Faces within about 30 degrees of flat get none, and the inner face of a wall gets none (its outer face's
 cap covers it, so no two caps fight).
+
+**The damaged states (WP11.14l-4).** Numbers in `states.wreckage`. Along the longer side of a volume the break runs up and
+down from cell line to cell line between the `heavy_jag_permille` shares of its wall's height; across it falls by
+`lean_permille` towards the front, so the camera looks in. Each cell is one slanted plane in whole numbers, and neighbours
+meet on the cell line, so there is no step and no open wall end. Level 2 takes one slope per volume. A recipe says where its
+gable roofs stand (`Built::frames`): there the dark sheet under a roof hole is dropped and rafters stand where the roof is
+open, up to `rafter_proud_mm` over the break, or lie fallen from the wall top into the shell. The rubble is the mound, the
+shards, the lumps and the beams of `ruin_models.md` (`ruin::rubble_bed`), in the recipe's own materials when it names them.
 
 **Soot** is painted per texel. `states::spots` gives a state's soot: a ball round every scar (`char_permille` at the
 centre, none at the reach) and, for a break, a band (`char_permille` at the plane, none `break_band_mm` below). A

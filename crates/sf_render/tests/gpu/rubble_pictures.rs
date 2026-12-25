@@ -59,12 +59,7 @@ impl Stage {
     }
 
     /// With the models of `files`.
-    pub(super) fn with(
-        files: &[PathBuf],
-        w: u32,
-        h: u32,
-        options: &GpuOptions,
-    ) -> Option<Stage> {
+    pub(super) fn with(files: &[PathBuf], w: u32, h: u32, options: &GpuOptions) -> Option<Stage> {
         let map = Map::load(&assets().join("maps/m2")).unwrap();
         let mut r = Renderer::headless(w, h, options).ok()?;
         r.set_scene(&[]);

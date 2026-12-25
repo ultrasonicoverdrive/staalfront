@@ -1223,11 +1223,13 @@ fn heap(p: &Loose, seed: u32, peak_mm: i32, walls: Vec<ruin::Corner>) -> ruin::H
     }
 }
 
-/// Set a heap down at `at`: its rim stays on the earth, the rest stands on `ground`.
-fn set_down(mut m: Mesh, at: [i32; 2], ground: i32) -> Mesh {
+/// Set a heap down at `at`: its rim stays on the earth, the rest stands on `ground`, and nothing of it leaves the
+/// footprint of half sides `foot`.
+fn set_down(mut m: Mesh, at: [i32; 2], ground: i32, foot: (i32, i32)) -> Mesh {
     for v in m.tris.iter_mut().flat_map(|t| t.v.iter_mut()) {
         let y = if v[1] > 0 { v[1] + ground } else { 0 };
-        *v = [v[0] + at[0], y, v[2] + at[1]];
+        let (x, z) = (v[0] + at[0], v[2] + at[1]);
+        *v = [x.clamp(-foot.0, foot.0), y, z.clamp(-foot.1, foot.1)];
     }
     m
 }
@@ -1264,7 +1266,7 @@ fn rubble(set: &Setup, whole: &Built, vols: &[(P, P)], lod: Lod) -> Mesh {
             walls.to_vec(),
         );
         let pile = ruin::rubble_bed(&set.c.ruin, &h, set.pal, half, lod);
-        m.add(set_down(pile, mid, whole.ground));
+        m.add(set_down(pile, mid, whole.ground, foot));
         let y = whole.ground + floor + 40;
         let (x0, x1, z0, z1) = (lo[0] + 60, hi[0] - 60, lo[2] + 60, hi[2] - 60);
         m.face(
@@ -1292,7 +1294,11 @@ fn breach_heap(set: &Setup, whole: &Built, vols: &[(P, P)], lod: Lod) -> Mesh {
     c.lump.by_wall_permille = 0;
     let h = heap(&w.damaged, set.seed() ^ 0x99, w.damaged.peak_mm, Vec::new());
     let pile = ruin::rubble_bed(&c, &h, set.pal, half, lod);
-    in_own_materials(set, set_down(pile, corner, whole.ground), &whole.rubble)
+    in_own_materials(
+        set,
+        set_down(pile, corner, whole.ground, foot),
+        &whole.rubble,
+    )
 }
 
 /// Whether all of `c` lies more than `under` below the break.
