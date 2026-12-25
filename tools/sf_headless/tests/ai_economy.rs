@@ -2010,6 +2010,24 @@ fn rescue_scenario(name: &str, expected: &str, commands: &[(u64, Command)]) {
         "{:?}",
         (delivered[&7700], delivered[&12000])
     );
+
+    // The same script with the switch off: nothing is cancelled and no more ore arrives.
+    let mut s = load(name);
+    let old = s.ais[0].state().clone();
+    let mut profile = old.profile.clone();
+    profile.economy.rescue_wide = false;
+    s.ais[0] = sf_ai::Ai::new(old.player, profile, s.ai[0].seed, old.start_sites);
+    let mut delivered = BTreeMap::new();
+    let off = run_watched(&s, &RunOptions::for_scenario(&s), |w| {
+        delivered.insert(w.tick().0, w.ore_delivered(P0));
+    })
+    .unwrap();
+    assert!(
+        !rescue_commands(&off, 7650)
+            .iter()
+            .any(|(_, c)| matches!(c, Command::CancelUnit { .. }))
+    );
+    assert_eq!(delivered[&12000], delivered[&7700], "{name}");
 }
 
 #[test]
