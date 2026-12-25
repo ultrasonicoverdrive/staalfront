@@ -240,9 +240,9 @@ impl Clouds {
                     }
                 }
                 let far = (v.view_proj * Vec3::from_slice(&sprite.pos_scale[..3]).extend(1.0)).w;
-                self.drawn.push((far, sprite));
                 let grown = ease(l.age, l.life);
                 sprite.pos_scale[3] *= grown.sqrt();
+                self.drawn.push((far, sprite));
                 self.px += px * grown;
             }
         }

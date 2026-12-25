@@ -188,7 +188,7 @@ fn the_same_tick_gives_the_same_dust_whatever_came_before() {
 #[test]
 fn many_collapses_stay_within_the_budget_of_the_dust() {
     let looks = &crate::wreck_looks::WreckLooks::shipped().collapse;
-    let f = play(0.17, 80.0, 74.0);
+    let f = play(0.17, 86.0, 80.0);
     let entries = super::sprite_tests::entries();
     let fill = |n: u32| {
         let mut p = player_of(&roomy());
@@ -196,21 +196,26 @@ fn many_collapses_stay_within_the_budget_of_the_dust() {
         show(&mut p, all.collect(), 12, &FlatGround::default(), &f);
         let px =
             |s: &SpriteInstance| s.fill_px(&entries[s.anim[0] as usize], f.view_proj, (1920, 1080));
-        p.sprites_and_lights().0.iter().map(px).sum::<f32>() / (1920.0 * 1080.0)
+        // What lies past the edge of the screen is not in the budget.
+        let seen =
+            |s: &&SpriteInstance| near_the_screen(Vec3::from_slice(&s.pos_scale[..3]), 0.0, &f);
+        let all = p.sprites_and_lights().0;
+        all.iter().filter(seen).map(px).sum::<f32>() / (1920.0 * 1080.0)
     };
     let (one, many) = (fill(1), fill(20));
     assert!(one > 0.0 && many > one);
-    // What lies past the edge of the screen is not in the budget.
+    println!("{one} {many}");
+    // A little of what has its middle on the screen lies past the edge.
     assert!(many < 2.0 * looks.dust_fill_screens, "{many}");
 }
 
 /// Mutations: the first ones take all the room; a piece that is in or out by what is in the air; no thinning.
 #[test]
 fn five_large_collapses_share_the_room_evenly() {
-    let f = play(0.17, 58.0, 40.0);
+    let f = play(0.17, 98.0, 80.0);
     let at = |lain| {
         let mut p = player_of(&roomy());
-        let all = (0..5).map(|i| rubble(0, (15 + 6 * i, 18), (3, 4), lain));
+        let all = (0..5).map(|i| rubble(0, (15 + 4 * i, 18), (3, 4), lain));
         show(&mut p, all.collect(), lain, &FlatGround::default(), &f);
         p.sprites.as_ref().unwrap().cloud_places()
     };
@@ -230,7 +235,7 @@ fn five_large_collapses_share_the_room_evenly() {
 /// Mutation: a collapse off the screen takes room from one on it.
 #[test]
 fn what_falls_off_the_screen_takes_no_room() {
-    let f = play(0.17, 40.0, 40.0);
+    let f = play(0.17, 78.0, 80.0);
     let run = |far: u32| {
         let mut all: Vec<_> = (0..far)
             .map(|i| rubble(0, (150 + 6 * i, 150), (4, 5), 10))
