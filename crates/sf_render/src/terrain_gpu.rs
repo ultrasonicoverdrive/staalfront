@@ -149,12 +149,8 @@ const FLAG_LOD_TINT: u32 = 1;
 
 /// Everything `Renderer::set_terrain` creates.
 pub struct TerrainGpu {
-    /// Draws the chunks without a shore or a bridge.
-    pub pipeline: wgpu::RenderPipeline,
-    /// Draws the others ([`waterside`]); `None` on a map that has none.
-    pub waterside_pipeline: Option<wgpu::RenderPipeline>,
-    /// Kept so the pipeline can be made again for another sample count.
-    pipeline_layout: wgpu::PipelineLayout,
+    /// The map has a shore or a bridge, so some chunks need the code for them ([`waterside`]).
+    pub has_waterside: bool,
     /// The layout of `bind_group` (group 1 of the terrain pipeline), which the decal pipeline (WP11.11e)
     /// shares for the fog texture and parameters.
     pub(crate) layout: wgpu::BindGroupLayout,
@@ -192,27 +188,9 @@ pub struct TerrainGpu {
 }
 
 impl TerrainGpu {
-    /// Make the pipeline again for a scene pass with `samples` samples a pixel.
-    pub fn set_samples(
-        &mut self,
-        device: &wgpu::Device,
-        format: wgpu::TextureFormat,
-        depth_format: wgpu::TextureFormat,
-        samples: u32,
-    ) {
-        let pipeline = |code: ShaderCode| {
-            build_pipeline(
-                device,
-                &self.pipeline_layout,
-                format,
-                depth_format,
-                samples,
-                code,
-            )
-        };
-        let photo = self.base_params.photo_on != 0;
-        (self.pipeline, self.waterside_pipeline) =
-            build_both(photo, self.waterside_pipeline.is_some(), pipeline);
+    /// Whether the photo tiles of the dev switch are drawn: the pipelines have the code for them only then.
+    pub fn photo_on(&self) -> bool {
+        self.base_params.photo_on != 0
     }
 
     /// Draws every chunk with the code for shores and bridges (`all`), or only those that have one. The picture is the same.
@@ -374,7 +352,7 @@ impl TerrainGpu {
         self.base_params.shore_amount = 0.0;
         // The map of the distances is in steps of 6 cm.
         let least = 0.5 * self.base_params.index_meters - 0.1;
-        let hidden = self.waterside_pipeline.is_some() && hides_from_m <= least;
+        let hidden = self.has_waterside && hides_from_m <= least;
         self.base_params.bed_hidden = f32::from(u8::from(hidden));
         let chunks = self.waterside_chunks();
         self.planner.set_waterside(chunks);
@@ -704,29 +682,16 @@ fn waterside(index: &[u8], width: u32, cell_m: f32, deck: f32) -> Vec<bool> {
 
 /// Which parts of the shader a pipeline has: each costs in every pixel, also where it does not run.
 #[derive(Clone, Copy)]
-struct ShaderCode {
+pub(crate) struct ShaderCode {
     /// The photo tiles of the dev switch.
-    photo: bool,
+    pub photo: bool,
     /// Shores and bridges.
-    waterside: bool,
+    pub waterside: bool,
 }
 
-/// The pipeline of the plain chunks and, on a map `with_water` or a bridge, the one of the others. A driver takes seconds over
-/// this shader, so the two are made at the same time.
-fn build_both(
-    photo: bool,
-    with_water: bool,
-    build: impl Fn(ShaderCode) -> wgpu::RenderPipeline + Sync,
-) -> (wgpu::RenderPipeline, Option<wgpu::RenderPipeline>) {
-    let of = |waterside: bool| build(ShaderCode { photo, waterside });
-    std::thread::scope(|s| {
-        let other = with_water.then(|| s.spawn(|| of(true)));
-        (of(false), other.map(|t| t.join().expect("the pipeline")))
-    })
-}
-
-/// The terrain pipeline for a scene pass with `samples` samples a pixel (see `Renderer::set_msaa`).
-fn build_pipeline(
+/// A terrain pipeline for a scene pass with `samples` samples a pixel: seconds of work for the driver
+/// ([`crate::terrain_pipelines`]).
+pub(crate) fn build_pipeline(
     device: &wgpu::Device,
     pipeline_layout: &wgpu::PipelineLayout,
     format: wgpu::TextureFormat,
@@ -734,7 +699,11 @@ fn build_pipeline(
     samples: u32,
     code: ShaderCode,
 ) -> wgpu::RenderPipeline {
-    let _lap = crate::gpu::Lap::new("terrain build_pipeline");
+    let _lap = crate::gpu::Lap::new(if code.waterside {
+        "terrain pipeline (shores and bridges)"
+    } else {
+        "terrain pipeline (plain)"
+    });
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("terrain.wgsl"),
         source: wgpu::ShaderSource::Wgsl(EMBEDDED_TERRAIN_SHADER.into()),
@@ -797,14 +766,122 @@ fn build_pipeline(
     })
 }
 
-#[allow(clippy::too_many_arguments)] // the formats and the sample count of the scene pass travel together
+/// The layout of group 1 of the terrain pipelines.
+pub(crate) fn ground_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty,
+        count: None,
+    };
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("terrain layout"),
+        entries: &[
+            entry(
+                0,
+                wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2Array,
+                    multisampled: false,
+                },
+            ),
+            entry(
+                1,
+                wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+            ),
+            entry(
+                2,
+                wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Uint,
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+            ),
+            entry(
+                3,
+                wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+            ),
+            entry(
+                4,
+                wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+            ),
+            entry(
+                5,
+                wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+            ),
+            entry(
+                6,
+                wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2Array,
+                    multisampled: false,
+                },
+            ),
+            entry(
+                7,
+                wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2Array,
+                    multisampled: false,
+                },
+            ),
+            entry(
+                8,
+                wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2Array,
+                    multisampled: false,
+                },
+            ),
+            entry(
+                9,
+                wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+            ),
+            // The wear map: the tufts' vertex stage reads it too (WP11.11j2).
+            wgpu::BindGroupLayoutEntry {
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ..entry(
+                    10,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                )
+            },
+            entry(
+                11,
+                wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+            ),
+            entry(
+                12,
+                wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+            ),
+        ],
+    })
+}
+
+/// Everything of the ground but its pipelines ([`crate::terrain_pipelines`]); `layout` is [`ground_layout`].
 pub fn build(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
-    globals_layout: &wgpu::BindGroupLayout,
-    format: wgpu::TextureFormat,
-    depth_format: wgpu::TextureFormat,
-    samples: u32,
+    layout: &wgpu::BindGroupLayout,
     source: &TerrainSource<'_>,
     config: &TerrainConfig,
 ) -> TerrainGpu {
@@ -820,6 +897,8 @@ pub fn build(
         splat_weights,
     } = *source;
     // Chunk meshes of all levels in one vertex and one index buffer.
+    let lap = |what: &str| crate::gpu::Lap::new(&format!("terrain_gpu: {what}"));
+    let part = lap("mesh");
     let mesh = terrain::build_mesh_with(
         map,
         MeshOptions {
@@ -838,6 +917,8 @@ pub fn build(
         usage: wgpu::BufferUsages::INDEX,
     });
     let mut planner = LodPlanner::new(&mesh, packed.ranges);
+    drop(part);
+    let part = lap("materials");
 
     // Material texture array with a full mip chain: one layer per terrain
     // type (WP2.2), or per map material without a terrain layer.
@@ -887,6 +968,7 @@ pub fn build(
             );
         }
     }
+    drop(part);
     let array_view = array.create_view(&wgpu::TextureViewDescriptor {
         dimension: Some(wgpu::TextureViewDimension::D2Array),
         ..Default::default()
@@ -1089,6 +1171,7 @@ pub fn build(
         }
     }
     let lanes = road_ground.map(|(r, _)| r.lanes);
+    let part = lap("road map");
     let road_map = road_ground.zip(map.terrain()).and_then(|((r, id), layer)| {
         let joins: Vec<u8> = r.joins.iter().filter_map(|n| types.id_of(n)).collect();
         crate::road_map::build(layer, id, &joins, &r.lanes)
@@ -1120,6 +1203,7 @@ pub fn build(
             &road_map.rgba,
         )
         .create_view(&wgpu::TextureViewDescriptor::default());
+    drop(part);
     let splat_family_mask = grass_family_mask | ground_mask;
 
     let mut weights = None;
@@ -1149,6 +1233,7 @@ pub fn build(
                 "terrain splat nr",
                 wgpu::TextureFormat::Rgba8Unorm,
             ));
+            let part = lap("splat tiles");
             for (layer_idx, layer) in set.array_layers().enumerate() {
                 for (mip_idx, level) in layer.albedo.mip_chain().iter().enumerate() {
                     queue.write_texture(
@@ -1205,6 +1290,8 @@ pub fn build(
                 }
             }
 
+            drop(part);
+            let part = lap("splat weights");
             let mask = splat_weights.cloned().unwrap_or_else(|| {
                 sf_data::terrain_weights::generate(
                     map,
@@ -1252,6 +1339,8 @@ pub fn build(
                 );
             }
 
+            drop(part);
+            let part = lap("slow field and wear map");
             // The slow light and dark of every ground, worked out once here instead of in every pixel.
             let own: Vec<(u8, f32)> = [
                 ore_ground.map(|(r, l)| {
@@ -1271,6 +1360,7 @@ pub fn build(
                 &own,
             );
             let wear = crate::wear::WearMap::new(device, queue, mask.width(), mask.height(), &slow);
+            drop(part);
             let total = set.gpu_bytes() + weights_bytes + wear.gpu_bytes();
             let mask_size = (mask.width() as f32, mask.height() as f32);
             weights = Some(mask);
@@ -1441,116 +1531,9 @@ pub fn build(
         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
     });
 
-    let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility: wgpu::ShaderStages::FRAGMENT,
-        ty,
-        count: None,
-    };
-    let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("terrain layout"),
-        entries: &[
-            entry(
-                0,
-                wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2Array,
-                    multisampled: false,
-                },
-            ),
-            entry(
-                1,
-                wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-            ),
-            entry(
-                2,
-                wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Uint,
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-            ),
-            entry(
-                3,
-                wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-            ),
-            entry(
-                4,
-                wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-            ),
-            entry(
-                5,
-                wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-            ),
-            entry(
-                6,
-                wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2Array,
-                    multisampled: false,
-                },
-            ),
-            entry(
-                7,
-                wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2Array,
-                    multisampled: false,
-                },
-            ),
-            entry(
-                8,
-                wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2Array,
-                    multisampled: false,
-                },
-            ),
-            entry(
-                9,
-                wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-            ),
-            // The wear map: the tufts' vertex stage reads it too (WP11.11j2).
-            wgpu::BindGroupLayoutEntry {
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ..entry(
-                    10,
-                    wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                )
-            },
-            entry(
-                11,
-                wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-            ),
-            entry(
-                12,
-                wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-            ),
-        ],
-    });
     let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("terrain bind group"),
-        layout: &layout,
+        layout,
         entries: &[
             wgpu::BindGroupEntry {
                 binding: 0,
@@ -1607,34 +1590,17 @@ pub fn build(
         ],
     });
 
-    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("terrain pipeline layout"),
-        bind_group_layouts: &[Some(globals_layout), Some(&layout)],
-        immediate_size: 0,
-    });
     let by_water = waterside(
         &surface.index,
         surface.size.0,
         surface.index_meters,
         base_params.deck[0][0],
     );
-    let (pipeline, waterside_pipeline) =
-        build_both(photo_on, by_water.contains(&true), |code: ShaderCode| {
-            build_pipeline(
-                device,
-                &pipeline_layout,
-                format,
-                depth_format,
-                samples,
-                code,
-            )
-        });
+    let has_waterside = by_water.contains(&true);
     planner.set_waterside(by_water);
     TerrainGpu {
-        pipeline,
-        waterside_pipeline,
-        pipeline_layout,
-        layout,
+        has_waterside,
+        layout: layout.clone(),
         bind_group,
         vertices,
         indices,

@@ -230,6 +230,152 @@ impl CratersCfg {
     }
 }
 
+/// What a sprite of the atlas shows (WP11.12s).
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+pub enum SpriteKind {
+    Dot,
+    Fireball,
+    Flame,
+    Earth,
+    Wisp,
+    Dust,
+    Chunk,
+    Spark,
+    Ember,
+    MuzzleRifle,
+    MuzzleMachineGun,
+    MuzzleCannon,
+}
+
+impl SpriteKind {
+    /// True when the frames are moments of one thing, not variants to choose from.
+    pub fn is_book(self) -> bool {
+        matches!(
+            self,
+            Self::Fireball | Self::Flame | Self::Earth | Self::Wisp | Self::Dust
+        )
+    }
+}
+
+/// How the engine may turn a sprite.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+pub enum Turn {
+    /// Any way.
+    Free,
+    /// It stands up; only mirrored left and right.
+    Upright,
+    /// Its +x lies along a direction on the screen (the barrel, the velocity).
+    Along,
+}
+
+/// One entry of the sprite atlas.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct SpriteCfg {
+    pub name: String,
+    pub kind: SpriteKind,
+    /// The first cell (column, row), the cells of one frame, and the frames beside each other.
+    pub cell: (u32, u32),
+    pub span: (u32, u32),
+    pub columns: u32,
+    pub frames: u32,
+    /// Time a frame is shown, milliseconds; 0 = the frames are variants, not moments.
+    pub frame_ms: u32,
+    #[serde(default)]
+    pub loops: bool,
+    /// The size of a frame inside its gutter, millimetres.
+    pub world_mm: (u32, u32),
+    /// The point of the frame that lies on the place of the effect, percent from the left and from the top.
+    pub pivot_pct: (u32, u32),
+    pub turn: Turn,
+    /// True when sun and sky light it; false when it gives light itself.
+    pub lit: bool,
+    pub seed: u32,
+    /// The colour of its matter (sRGB): soot, soil, smoke.
+    pub colour: [u8; 3],
+    /// How thick a cloud is, percent.
+    #[serde(default)]
+    pub thick_pct: u32,
+}
+
+impl SpriteCfg {
+    pub fn thick(&self) -> f64 {
+        f64::from(self.thick_pct) / 100.0
+    }
+}
+
+/// The sprite atlas: premultiplied light, see `sprites`.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct SpritesCfg {
+    pub file: String,
+    pub size: (u32, u32),
+    pub cell_px: u32,
+    /// Clear texels inside every side of a frame.
+    pub gutter: u32,
+    pub entries: Vec<SpriteCfg>,
+}
+
+/// Largest sprite atlas, in texels.
+pub const MAX_SPRITES: (u32, u32) = (2048, 1024);
+
+impl SpritesCfg {
+    fn validate(&self) -> Result<(), String> {
+        let (w, h) = self.size;
+        if w > MAX_SPRITES.0
+            || h > MAX_SPRITES.1
+            || !(32..=512).contains(&self.cell_px)
+            || w % self.cell_px != 0
+            || h % self.cell_px != 0
+            || !(2..=8).contains(&self.gutter)
+        {
+            return Err("sprites: the atlas is out of range".into());
+        }
+        let (cols, rows) = (w / self.cell_px, h / self.cell_px);
+        let mut taken = BTreeSet::new();
+        let mut names = BTreeSet::new();
+        for e in &self.entries {
+            let n = &e.name;
+            if !names.insert(n) {
+                return Err(format!("sprite {n} twice"));
+            }
+            if !(1..=64).contains(&e.frames)
+                || !(1..=64).contains(&e.columns)
+                || !(1..=4).contains(&e.span.0)
+                || !(1..=4).contains(&e.span.1)
+                || !(1..=20_000).contains(&e.world_mm.0)
+                || !(1..=20_000).contains(&e.world_mm.1)
+                || e.pivot_pct.0 > 100
+                || e.pivot_pct.1 > 100
+                || e.frame_ms > 1000
+                || e.thick_pct > 5000
+            {
+                return Err(format!("sprite {n}: a value is out of range"));
+            }
+            let book = e.kind.is_book();
+            if book != (e.frame_ms > 0) || (book && e.frames < 2) || (e.loops && !book) {
+                return Err(format!(
+                    "sprite {n}: frames, frame_ms and kind do not agree"
+                ));
+            }
+            for i in 0..e.frames {
+                let x = e.cell.0 + i % e.columns * e.span.0;
+                let y = e.cell.1 + i / e.columns * e.span.1;
+                for c in 0..e.span.0 * e.span.1 {
+                    let at = (x + c % e.span.0, y + c / e.span.0);
+                    if at.0 >= cols || at.1 >= rows {
+                        return Err(format!("sprite {n}: outside the atlas"));
+                    }
+                    if !taken.insert(at) {
+                        return Err(format!("sprite {n}: a cell is taken"));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Only used by the preview pictures, never by the engine.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -256,6 +402,7 @@ pub struct PreviewCfg {
 pub struct Config {
     pub decals: DecalsCfg,
     pub craters: CratersCfg,
+    pub sprites: SpritesCfg,
     pub flipbooks: Vec<FlipbookCfg>,
     pub preview: PreviewCfg,
 }
@@ -355,6 +502,10 @@ impl Config {
         files.insert(nm.file.clone());
         if !files.insert(self.craters.file.clone()) {
             return Err("craters: file twice".into());
+        }
+        self.sprites.validate()?;
+        if !files.insert(self.sprites.file.clone()) {
+            return Err("sprites: file twice".into());
         }
         for f in &self.flipbooks {
             let n = &f.name;

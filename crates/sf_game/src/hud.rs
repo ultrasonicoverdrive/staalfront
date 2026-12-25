@@ -237,6 +237,19 @@ fn ui_input(ctx: &Context) -> UiInput {
     out
 }
 
+/// Makes the GPU side of a [`Hud`] for `renderer`, on any thread: the driver compiles its shader for a second, so the
+/// start does it beside the rest (WP11.11v).
+pub fn ui_renderer(renderer: &Renderer) -> impl FnOnce() -> UiRenderer + Send + use<> {
+    let (device, format) = (renderer.gpu().device.clone(), renderer.color_format());
+    move || {
+        let lap = sf_render::StartLap::new("UI pipeline");
+        let ui = UiRenderer::new(&device, format);
+        drop(lap);
+        sf_render::trace_start("the UI pipeline is made");
+        ui
+    }
+}
+
 impl Hud {
     pub fn new(assets: &Path) -> Self {
         let base_config = load_config(assets);
@@ -306,6 +319,7 @@ impl Hud {
         if self.pictures.is_some() || self.pictures_failed {
             return None;
         }
+        let _lap = sf_render::StartLap::new("build pictures of the HUD");
         match crate::sidebar_pictures::PictureSet::load(&assets(), &mut self.ui) {
             Ok(set) => {
                 if let Some(e) = set.missing_portrait() {
@@ -388,6 +402,7 @@ impl Hud {
     /// The minimap of another map (a new scene, WP11.5a). The next frame paints it.
     pub fn rebake_minimap(&mut self, renderer: &Renderer, map: &Map) {
         if self.gpu.is_some() {
+            let _lap = sf_render::StartLap::new("minimap picture");
             self.minimap = Some(Minimap::new(map, crate::radar_look::shipped()));
         } else {
             self.attach(renderer, map);
@@ -401,9 +416,13 @@ impl Hud {
 
     /// Create the GPU side and the minimap of `map`.
     pub fn attach(&mut self, renderer: &Renderer, map: &Map) {
-        let gpu = &renderer.gpu();
-        self.gpu = Some(UiRenderer::new(&gpu.device, renderer.color_format()));
-        self.minimap = Some(Minimap::new(map, crate::radar_look::shipped()));
+        self.attach_ui(ui_renderer(renderer)());
+        self.rebake_minimap(renderer, map);
+    }
+
+    /// The GPU side alone, made before: enough for a menu. The minimap comes with [`Hud::rebake_minimap`].
+    pub fn attach_ui(&mut self, ui: UiRenderer) {
+        self.gpu = Some(ui);
     }
 
     /// How much ore single cells of the minimap hold (WP7.1), `(x, y, 0 to 1)`.
@@ -978,6 +997,21 @@ impl Hud {
                 renderer.render_to_image_with(|target| gpu.render(target, ui))
             }
             None => renderer.render_to_image_with(|_| {}),
+        }
+    }
+
+    /// The UI on one colour, for a frame without a scene (WP11.11v).
+    pub fn draw_over_fill(
+        &mut self,
+        renderer: &mut Renderer,
+        fill: [u8; 3],
+    ) -> Result<(), RenderError> {
+        match &mut self.gpu {
+            Some(gpu) => {
+                let ui = &mut self.ui;
+                renderer.render_fill_with(fill, |target| gpu.render(target, ui))
+            }
+            None => renderer.render_fill_with(fill, |_| {}),
         }
     }
 

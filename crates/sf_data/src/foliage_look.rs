@@ -70,13 +70,32 @@ impl ZoomFade {
     }
 }
 
-/// The foliage look: the cutout rules, the wind and its zoom fade.
+/// What a wood may cost (WP11.20w-1): one field per cure.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Cost {
+    /// The finest level of detail a leaf model casts its sun shadow from, `0..=3`; 0 = the level it is drawn at.
+    pub shadow_level: u8,
+    /// Lookups in the sun shadow map per lit leaf fragment: 1, 4 or 9.
+    pub shadow_taps: u8,
+}
+
+impl Cost {
+    /// Every cure off: leaves as they were drawn before WP11.20w-1.
+    pub const NONE: Cost = Cost {
+        shadow_level: 0,
+        shadow_taps: 9,
+    };
+}
+
+/// The foliage look: the cutout rules, the wind, its zoom fade and what a wood may cost.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FoliageLook {
     pub cutout: Cutout,
     pub wind: Wind,
     pub zoom: ZoomFade,
+    pub cost: Cost,
 }
 
 impl FoliageLook {
@@ -110,6 +129,18 @@ impl FoliageLook {
         range("zoom.far_share", z.far_share, 0.0, 1.0)?;
         if z.full_until >= z.far_at {
             return Err("zoom.full_until must be below zoom.far_at".into());
+        }
+        if look.cost.shadow_level > 3 {
+            return Err(format!(
+                "cost.shadow_level must be 0 to 3, not {}",
+                look.cost.shadow_level
+            ));
+        }
+        if !matches!(look.cost.shadow_taps, 1 | 4 | 9) {
+            return Err(format!(
+                "cost.shadow_taps must be 1, 4 or 9, not {}",
+                look.cost.shadow_taps
+            ));
         }
         Ok(look)
     }
@@ -158,6 +189,13 @@ mod tests {
                 far_share: 0.1
             }
         );
+        assert_eq!(
+            look.cost,
+            Cost {
+                shadow_level: 1,
+                shadow_taps: 4
+            }
+        );
     }
 
     #[test]
@@ -184,6 +222,14 @@ mod tests {
         assert!(err(bad("far_share: 0.1", "far_share: 1.5")).contains("far_share"));
         assert!(err(bad("full_until: 0.35", "full_until: 0.95")).contains("full_until"));
         assert!(bad("strength_m: 0.14", "strength_m: nan").is_err());
+        assert!(err(bad("shadow_level: 1", "shadow_level: 4")).contains("shadow_level"));
+        for taps in ["0", "2", "5", "16"] {
+            let text = format!("shadow_taps: {taps}");
+            assert!(
+                err(bad("shadow_taps: 4", &text)).contains("shadow_taps"),
+                "{taps}"
+            );
+        }
         assert!(
             bad(
                 "enabled: true,\n        // Where",

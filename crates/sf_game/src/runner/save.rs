@@ -334,6 +334,7 @@ impl Runner {
         options.replay = None;
         options.match_file = None;
         options.ai_level = None;
+        options.waves = None;
         options.load = Some(path.to_path_buf());
         self.load_with(options)
     }
@@ -368,8 +369,13 @@ impl Runner {
         self.replace_scene(fresh, options);
         self.attach_scene();
         self.apply_look_settings();
-        self.sim.start();
         self.pristine = false;
+        if !self.play() {
+            return Err(crate::menu_look::MenuLook::embedded()
+                .loading
+                .failed
+                .clone());
+        }
         Ok(())
     }
 }

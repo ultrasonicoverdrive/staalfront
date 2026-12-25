@@ -192,13 +192,14 @@ pub mod unit_voice;
 pub mod vehicle_trial;
 pub mod vision_view;
 pub mod wear_feed;
+pub mod woods;
 pub mod wreck_looks;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use sf_engine::EngineConfig;
-use sf_render::TerrainConfig;
+use sf_render::{StartLap, TerrainConfig};
 
 pub use args::{Options, Preset};
 
@@ -221,10 +222,12 @@ pub fn ai_refusal(options: &Options, assets: &std::path::Path) -> Option<String>
 /// the map or the model pack are unusable, the renderer could not start, a
 /// frame failed or a requested file could not be written.
 pub fn run(preset: Preset) -> i32 {
+    sf_render::mark_start();
     let name = match preset {
         Preset::Game => "sf_game",
         Preset::Demo => "sf_demo",
     };
+    let lap = StartLap::new("options, settings and models");
     let mut options = Options::from_env(preset);
     for warning in &options.warnings {
         eprintln!("{name}: {warning}");
@@ -286,13 +289,7 @@ pub fn run(preset: Preset) -> i32 {
         eprintln!("{name}: {e}");
         return 1;
     }
-    let map = match runner::make_map(&options) {
-        Ok(map) => map,
-        Err(e) => {
-            eprintln!("{name}: {e}");
-            return 1;
-        }
-    };
+    drop(lap);
     let mut lod = TerrainConfig::embedded().lod;
     if let Some(px) = options.lod_px {
         lod.error_px = px;
@@ -307,15 +304,33 @@ pub fn run(preset: Preset) -> i32 {
         ..EngineConfig::default()
     };
     let failed = Arc::new(AtomicBool::new(false));
-    let mut app = match runner::Runner::new(options, map, lod, pack, failed.clone()) {
-        Ok(app) => app,
-        Err(e) => {
-            eprintln!("{name}: {e}");
-            return 1;
+    let opens_on_menu = runner::ground_start::opens_on_menu(&options);
+    let behind = runner::ground_start::behind_the_menu(&options, opens_on_menu);
+    let (window_options, saved_sound) = (options.clone(), loaded.settings.sound.clone());
+    let scene = {
+        let failed = failed.clone();
+        move || {
+            let map = runner::make_map(&options)?;
+            let mut app = runner::Runner::new(options, map, lod, pack, failed)?;
+            app.set_settings(loaded.settings, settings::Store::new(settings_path));
+            Ok(app)
         }
     };
-    app.set_settings(loaded.settings, settings::Store::new(settings_path));
-    if let Err(e) = sf_engine::run(config, app) {
+    let ran = if behind {
+        // The window first, the scene and the sound behind it (WP11.11v).
+        let boot =
+            runner::boot::Boot::new(name, window_options, saved_sound, failed.clone(), scene);
+        sf_engine::run(config, boot)
+    } else {
+        match scene() {
+            Ok(app) => sf_engine::run(config, app),
+            Err(e) => {
+                eprintln!("{name}: {e}");
+                return 1;
+            }
+        }
+    };
+    if let Err(e) = ran {
         eprintln!("{name}: {e}");
         return 1;
     }

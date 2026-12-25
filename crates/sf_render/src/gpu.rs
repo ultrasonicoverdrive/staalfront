@@ -1,8 +1,8 @@
 //! wgpu instance, adapter and device setup, with or without a window surface.
 
 use std::fmt;
-use std::sync::{Condvar, Mutex, PoisonError};
-use std::time::Duration;
+use std::sync::{Condvar, Mutex, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
 
 /// Errors from setting up or driving the renderer.
 #[derive(Debug)]
@@ -44,6 +44,9 @@ pub struct GpuOptions {
     /// benchmark leaves it off and measures the normal surface (ignored
     /// without a window; the offscreen target can always be captured).
     pub capture: bool,
+    /// Show this colour (sRGB) in the window as soon as there is a device, before any pipeline is made (WP11.11v), so the
+    /// window is not white for seconds. `None` = nothing until the first frame (ignored without a window).
+    pub first_fill: Option<[u8; 3]>,
 }
 
 /// How a window presents its frames.
@@ -93,6 +96,7 @@ impl Default for GpuOptions {
             force_fallback: false,
             present: Present::Vsync,
             capture: false,
+            first_fill: None,
         }
     }
 }
@@ -116,6 +120,7 @@ impl GpuOptions {
             force_fallback: false,
             present: Present::Vsync,
             capture: false,
+            first_fill: None,
         }
     }
 
@@ -202,6 +207,7 @@ impl GpuOptions {
             force_fallback: true,
             present: Present::Vsync,
             capture: false,
+            first_fill: None,
         }
     }
 
@@ -275,11 +281,25 @@ pub struct Gpu {
 }
 
 impl Gpu {
+    /// DX12 compiles with FXC, by name and not by wgpu's default: the goldens and every number of docs/rules/ are made with
+    /// it, and another compiler needs a file beside the game.
+    fn backend_options() -> wgpu::BackendOptions {
+        wgpu::BackendOptions {
+            dx12: wgpu::Dx12BackendOptions {
+                shader_compiler: wgpu::Dx12Compiler::Fxc,
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+
     /// Create an instance with the options' backends.
     pub fn instance(options: &GpuOptions) -> wgpu::Instance {
+        let _lap = Lap::new("GPU instance");
         trace(&format!("instance ({:?})", options.backends));
         wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: options.backends,
+            backend_options: Self::backend_options(),
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         })
     }
@@ -290,6 +310,7 @@ impl Gpu {
         options: &GpuOptions,
         surface: Option<&wgpu::Surface<'_>>,
     ) -> Result<Self, RenderError> {
+        let _lap = Lap::new("GPU adapter and device");
         trace(&format!("request adapter ({:?})", options.power_preference));
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: options.power_preference,
@@ -401,46 +422,78 @@ impl Drop for HeadlessSlot {
     }
 }
 
-/// Lap time of one setup step: prints `sf_render lap: <name> <ms> ms` on stderr when it is dropped,
-/// only while `SF_GPU_TRACE` is set (WP0.114c). Reads the clock, never the sim. Made after a step's early
-/// returns, so a step that builds nothing prints nothing and the lines count real builds.
-pub(crate) struct Lap {
-    name: &'static str,
-    start: Option<std::time::Instant>,
+/// The start of the program, for the time stamps of the trace: the first call of [`mark_start`].
+static START: OnceLock<Instant> = OnceLock::new();
+
+/// Takes this moment as the start of the program for the time stamps of `SF_GPU_TRACE`; only the first call counts.
+pub fn mark_start() {
+    START.get_or_init(Instant::now);
 }
 
+fn tracing() -> bool {
+    std::env::var_os("SF_GPU_TRACE").is_some()
+}
+
+/// Milliseconds since [`mark_start`] (since the first use, in a program that does not call it).
+fn since_start_ms() -> f64 {
+    START.get_or_init(Instant::now).elapsed().as_secs_f64() * 1000.0
+}
+
+/// Lap time of one setup step: prints `sf_render lap: <name> <ms> ms, done at <ms since the start> ms` on stderr when it
+/// is dropped, only while `SF_GPU_TRACE` is set (WP0.114c). Reads the clock, never the sim (the game uses it for the steps
+/// of its start, WP11.11v). Made after a step's early
+/// returns, so a step that builds nothing prints nothing and the lines count real builds.
+pub struct Lap(Option<(String, Instant)>);
+
 impl Lap {
-    pub(crate) fn new(name: &'static str) -> Self {
-        let on = std::env::var_os("SF_GPU_TRACE").is_some();
-        Self {
-            name,
-            start: on.then(std::time::Instant::now),
-        }
+    pub fn new(name: &str) -> Self {
+        Self(tracing().then(|| (name.to_owned(), Instant::now())))
     }
 }
 
 impl Drop for Lap {
     fn drop(&mut self) {
-        if let Some(start) = self.start {
-            eprintln!(
-                "sf_render lap: {} {:.1} ms",
-                self.name,
-                start.elapsed().as_secs_f64() * 1000.0
-            );
+        if let Some((name, start)) = &self.0 {
+            trace_lap(name, *start);
         }
+    }
+}
+
+/// The line of a [`Lap`] for a step that began at `start` and ends now.
+pub fn trace_lap(name: &str, start: Instant) {
+    if tracing() {
+        eprintln!(
+            "sf_render lap: {name} {:.1} ms, done at {:.0} ms",
+            start.elapsed().as_secs_f64() * 1000.0,
+            since_start_ms()
+        );
     }
 }
 
 /// Startup progress on stderr when the environment variable `SF_GPU_TRACE` is
 /// set: shows at which step a driver hangs (instance, adapter, device, surface).
 pub(crate) fn trace(step: &str) {
-    if std::env::var_os("SF_GPU_TRACE").is_some() {
+    if tracing() {
         eprintln!("sf_render gpu: {step}");
+    }
+}
+
+/// What the player sees of the start, on stderr with its time since [`mark_start`] while `SF_GPU_TRACE` is set
+/// (WP11.11v): the first frame, the menu, the ground, the match.
+pub fn trace_start(step: &str) {
+    if tracing() {
+        eprintln!("sf_render start: {step} at {:.0} ms", since_start_ms());
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn dx12_compiles_with_fxc() {
+        let o = super::Gpu::backend_options();
+        assert!(matches!(o.dx12.shader_compiler, wgpu::Dx12Compiler::Fxc));
+    }
+
     #[test]
     fn sf_test_gpu_choice() {
         use super::{TestGpuChoice as T, test_gpu_choice as c};

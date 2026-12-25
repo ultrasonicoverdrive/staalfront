@@ -11,7 +11,7 @@ measurement shows. The laptop run of 11-11-2026 showed nothing to fix and Tijmen
 | Flag | What it does |
 |---|---|
 | `--hitch-log FILE` | writes the hitch log (JSON, below) when the game ends. Works in every scene. |
-| `--gpu-times` | the exit summary also has `summary: GPU frame ms` (mean, p99, longest) of the play. With `--focus`, `--zoom` and `--exit-after` it says what one place on a map costs (WP11.14g). |
+| `--gpu-times` | the exit summary also has `summary: GPU frame ms`, `GPU shadow ms` (the sun shadow pass) and `GPU scene ms` (mean, p99, longest) of the play. With `--focus`, `--zoom` and `--exit-after` it says what one place on a map costs (WP11.14g). The seconds of `--exit-after` then count from the first frame, not from the start of the program (WP11.20w-1). |
 | `--record FILE` | with `--match`: writes every command of the play as an `sf_headless` scenario when the game ends. |
 | `--replay FILE` | with `--match`: plays a record (or a save file, `save.md` "WP13.2") from the match's start, tick-exact: the sim thread feeds the commands at the tick each arrived at, and holds at the record's last tick. |
 

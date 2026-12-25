@@ -285,6 +285,7 @@ fn build_pipeline(
     depth_format: wgpu::TextureFormat,
     samples: u32,
 ) -> wgpu::RenderPipeline {
+    let _lap = crate::gpu::Lap::new("cell overlay pipeline");
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("cell overlay pipeline"),
         layout: Some(pipeline_layout),

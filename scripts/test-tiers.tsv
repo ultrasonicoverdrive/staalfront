@@ -112,12 +112,14 @@ sf_render	gpu::foliage_cost	gpu	-	-
 sf_render	gpu::foliage_gpu	gpu	-	-
 sf_render	gpu::gear_gpu	gpu	-	-
 sf_render	gpu::gizmo_gpu	gpu	-	-
+sf_render	cpu::foliage_levels	fast	-	-
 sf_render	cpu::glb_color0	fast	-	-
 sf_render	gpu::glb_screenshot	gpu	-	-
 sf_render	gpu::glb_texture	gpu	-	-
 sf_render	gpu::grade_gpu	gpu	-	-
 sf_render	gpu::ground_cost	gpu	-	-
 sf_render	gpu::ground_in_use_gpu	gpu	-	-
+sf_render	gpu::ground_start_gpu	gpu	-	-
 sf_render	gpu::haze_gpu	gpu	-	-
 sf_render	gpu::icon_atlas_screenshot	gpu	-	-
 sf_render	icons_screenshot	gpu	timing	-
@@ -232,6 +234,7 @@ sf_game	logic::storage_snapshot	fast	-	-
 sf_game	logic::trigger_match	fast	-	-
 sf_game	logic::vehicle_body_sizes	fast	-	-
 sf_game	logic::vehicle_trial_look	fast	-	-
+sf_game	logic::wood_bench	fast	-	-
 sf_headless	ai_army	fast	-	-
 sf_headless	ai_base	fast	-	-
 sf_headless	ai_bonus	fast	-	-
@@ -348,6 +351,7 @@ sf_model_gen	fast::vehicle_kit	fast	-	-
 sf_model_gen	pins::vehicles	long	pin	ran >= 20 s on CI in the runs named above; pins what the generator writes
 sf_model_gen	fast::wheeled	fast	-	-
 sf_fx_gen	fx	fast	-	-
+sf_fx_gen	sprites	fast	-	-
 sf_model_gen	pins::structures_center	long	pin	ran 31 s on CI (workspace job of PR #255, run 50204241831); pins what the generator writes
 sf_model_gen	fast::structures_cloth	fast	-	-
 sf_model_gen	pins::structures_l3	long	pin	ran 32 s on CI (workspace job of PR #255, run 50204241831); pins what the generator writes
@@ -358,3 +362,6 @@ sf_render	gpu::structure_upload	gpu	-	-
 sf_terrain_gen	terrain	fast	-	-
 sf_terrain_gen	tufts	fast	-	-
 sf_render	gpu::bridge_kit_pictures	gpu	-	-
+sf_render	gpu::outcrop_kit_pictures	gpu	-	-
+sf_model_gen	fast::outcrop_kit	fast	-	-
+sf_model_gen	pins::outcrop_kit	long	pin	paints and compares 6 files; pins what the generator writes (WP11.20d-1)
