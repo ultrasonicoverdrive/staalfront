@@ -193,8 +193,8 @@ Measured with the props (`normal` against `normal`, release build, cap 60,000 ti
   not on the same places: seen from its own corner the first refinery stands on (18, 10) in the north-west and on (21, 14) in the south-east. The
   south-east then delivers less ore from the start (at tick 6,000: 1,913 against 2,171, 12 % less) and has the smaller army when the first attacks go
   out (at tick 8,000: 3.7 against 5.0 armed units). With the moved field the buildings stand where they stood, the gap in ore is 8 % and that in the army
-  is nearly closed (4.8 against 5.0). Which rule picks the other place was not taken apart: the exits of all buildings face east on both sites, but
-  turning them west did not make the map fair either (the rows below).
+  is nearly closed (4.8 against 5.0). *WP15.1g: the rule that picks the other place is named in "Why the bare map leans" below, and the ore alone
+  does not explain who wins.*
 * **The search.** Only the place of one of the two own ore fields was varied (187 places that leave at least 98 % of the props as they are): 24 games
   each, the 63 nearest to even 48 more, the best 12 with 200 on each search seed. Two were within 47 to 53 % and under 8 % undecided: the near field on
   (26, 18) (51.0 %, 47 of 600 undecided) and this one. This one was taken for its fewer undecided games, the smaller move and the untouched
@@ -203,6 +203,35 @@ Measured with the props (`normal` against `normal`, release build, cap 60,000 ti
   change of the computer player, the units, the ore or the props.
 * On the bare map (`m2_duel` as it stands) the same layout gives 214 : 162 on seeds 3002 and 3003 (56.9 %, 24 of 400 undecided). The game is played with
   the props, so the map was searched with them.
+
+**Why the bare map leans (WP15.1g, 25-12-2026; looked into only, nothing is changed).** `m2_duel` as shipped, without props, gives the north-west
+233 : 144 on seeds 4001 and 4002, 61.8 % [56.8, 66.6]. With the props the same seeds give 182 : 186, 49.5 %.
+
+* **The map is the same after a half turn; the way the computer builds on it is not.** Two rules see to that. The exits of the refinery and the factories face
+  east on both sites (`exit_side: PosX`), and a refinery goes where the cell at its exit is nearest to the ore; equal places are taken in the order of
+  row, then column (`placement.rs`, `search`). Seen from its own corner the north-west has its exits towards the enemy, the south-east towards the border of the map. So the
+  first refinery stands on (18, 10) in the north-west and on (21, 14) in the south-east, and the barracks and the vehicle factory differ too.
+* The south-east then delivers less ore: 26 % less at tick 3,000, 9 % at 6,000, 5 % at 8,000 (200 games, seed 4001). Refineries put on mirrored places by hand do not
+  repair that: at tick 8,000 it is 29 % less with both on (18, 10) and 32 % with both on (21, 14).
+* **The ore is not the whole story.** With all exits turned west the south-east delivers more (12 % at tick 8,000) and still loses 31 : 160. So the different way of
+  building is the root, but which of its results decides the games is not known.
+* **Why the props even it out.** Up to tick 8,000 the games with and without them are nearly the same. The 52 props within 26 cells of a base are enough:
+
+| `m2_duel` with | seeds | north-west : south-east | north-west share of decided [95 %] |
+|---|---|---|---|
+| nothing | 4001, 4002 | 233 : 144 | 61.8 % [56.8, 66.6] |
+| all 1,012 props | 4001, 4002 | 182 : 186 | 49.5 % [44.4, 54.5] |
+| the 52 props near the bases | 4001, 4002 | 195 : 176 | 52.6 % [47.5, 57.6] |
+| only the 26 at the north-west base | 4001, 4002 | 208 : 163 | 56.1 % [51.0, 61.0] |
+| only the 26 at the south-east base | 4001, 4002 | 207 : 166 | 55.5 % [50.4, 60.5] |
+| the other 960 | 4001 | 111 : 73 | 60.3 % [53.1, 67.1] |
+| nothing, all exits west | 4001 | 160 : 31 | 83.8 % [77.9, 88.3] |
+| nothing, only the refinery's exit west | 4001 | 170 : 17 | 90.9 % [85.9, 94.2] |
+
+* What they change that was seen: the second refinery of the north-west, around tick 12,500, stands on (6, 18) instead of (8, 19), and the south-east gets one less often.
+  That this evens the map is a counterweight found by the search of WP15.1f, not a repair of the cause: the ore was moved until the map with its props was even.
+* A repair of the cause would be exits and an order of places that turn with the site. The three direction-free switches of WP9.6a do part of that and made `m2` worse
+  (the rows below, older layout). Moving the ore for the bare map as well would only fit one more layout.
 
 To repeat it: copy `assets/` to a scratch directory, add `props: Some("props.ron"),` before the closing bracket of `matches/m2_duel.ron` there, and run
 `sf_headless tournament <scratch>/matches/m2_duel.ron --assets <scratch> --games 200 --profiles normal,normal --seed <seed>`.
