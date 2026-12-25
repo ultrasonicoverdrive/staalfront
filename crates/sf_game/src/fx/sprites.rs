@@ -19,11 +19,17 @@ use sf_sim::ProjectileId;
 
 use super::*;
 
+mod fires;
+use fires::Fires;
+pub(super) use fires::{Burn, On};
+
 /// The most lights that are alive before the budget chooses.
 const LIVE_LIGHTS: usize = 256;
 /// The part of its life at the end over which a flash fades out, and a book, whose last frames are thin already.
 const FLASH_TAIL: f32 = 0.6;
 const TAIL: f32 = 0.15;
+/// Smoke that grows thins out over this part of its life.
+const THINS_OVER: f32 = 0.3;
 /// A tracer burns this much brighter than the spark of a hit: it is a line of a few pixels.
 const TRACER_LIGHT: f32 = 4.0;
 /// The part at the start over which a cloud comes up.
@@ -122,6 +128,8 @@ struct Live {
     opacity: f32,
     /// A number of its own, `0..1`: its variant, its turn or its mirror.
     own: f32,
+    /// How many times its scale at the start it is at the end of its life.
+    grow: f32,
     dead: bool,
 }
 
@@ -226,11 +234,18 @@ pub struct SpriteBook {
     newest: Vec<FxLight>,
     lit: Vec<FxLight>,
     dropped: u64,
+    /// What burns while it stands.
+    pub(super) fires: Fires,
 }
 
 /// A number from an event: its tick and its place in the tick, which a replay repeats.
 pub(super) fn event_seed(tick: u64, nth: u32) -> u64 {
     mix(tick.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (u64::from(nth) << 32 | 0x5F))
+}
+
+/// The own number of a thing from two of its own, which a replay repeats.
+pub(super) fn own_seed(a: u64, b: u64) -> u64 {
+    mix(mix(a ^ 0xF1AE).wrapping_add(b))
 }
 
 fn mix(mut x: u64) -> u64 {
@@ -395,6 +410,7 @@ impl SpriteBook {
             newest: Vec::with_capacity(LIVE_LIGHTS),
             lit: Vec::with_capacity(LIVE_LIGHTS),
             dropped: 0,
+            fires: Fires::new(table, entries)?,
             entries: entries.to_vec(),
         })
     }
@@ -416,7 +432,7 @@ impl SpriteBook {
 
     /// The room of every list that is kept from frame to frame.
     #[cfg(test)]
-    pub(super) fn rooms(&self) -> [usize; 8] {
+    pub(super) fn rooms(&self) -> [usize; 9] {
         [
             self.live.capacity(),
             self.lights.capacity(),
@@ -426,6 +442,7 @@ impl SpriteBook {
             self.of.capacity(),
             self.newest.capacity(),
             self.lit.capacity(),
+            self.fires.room(),
         ]
     }
 
@@ -486,6 +503,7 @@ impl SpriteBook {
                 tint: [TRACER_LIGHT; 3],
                 opacity: 1.0,
                 own: Dice::of(from.seed, 99, 0).next(),
+                grow: 1.0,
                 dead: false,
             },
         );
@@ -603,29 +621,34 @@ impl SpriteBook {
         }
         let size = (v.viewport[0] as u32, v.viewport[1] as u32);
         let eye = eye_of(v.view_proj);
+        // The standing fires have a share of their own and take nothing beyond it.
+        self.fires.emit(
+            &self.entries,
+            &self.px,
+            &self.smokes,
+            [self.max_fill_screens, self.max_light_screens],
+            SPRITE_CAPACITY - self.flying.len(),
+            eye,
+            v,
+        );
+        let (standing, standing_px) = self.fires.sprites();
         for (i, s) in self.live.iter().enumerate() {
             if s.age < 0.0 {
                 continue;
             }
             let e = &self.entries[usize::from(s.entry)];
-            let at = s.at(v.wind);
-            let Some(scale) = fit(e, at, s.scale, self.px[usize::from(s.entry)], v) else {
+            let limits = self.px[usize::from(s.entry)];
+            let Some((sprite, px)) = s.drawn(e, limits, (1.0, 1.0), eye, v.wind, v) else {
                 continue;
             };
-            // Nearer to the eye along the ray to it, and smaller by as much: it covers the same pixels.
-            let near = eye.map_or(0.0, |eye| {
-                (s.pull_m / eye.distance(at).max(0.01)).min(MOST_NEARER)
-            });
-            let at = at.lerp(eye.unwrap_or(at), near);
-            let sprite = s.sprite(e, at, scale * (1.0 - near), v);
-            let px = sprite.fill_px(e, v.view_proj, size) * on_screen(e, &sprite, v);
             self.out.push(sprite);
             self.of.push((i as u32, s.entry, px));
         }
         let (entry, projectile_size, length_m) = self.projectile;
         let e = &self.entries[usize::from(entry)];
         // The renderer takes so many and no more: the oldest of the rest make room for the projectiles.
-        let over = (self.out.len() + self.flying.len()).saturating_sub(SPRITE_CAPACITY);
+        let over =
+            (self.out.len() + self.flying.len() + standing.len()).saturating_sub(SPRITE_CAPACITY);
         self.out.drain(..over);
         self.of.drain(..over);
         for f in &self.flying {
@@ -640,7 +663,7 @@ impl SpriteBook {
                 self.of.push((u32::MAX, entry, px));
             }
         }
-        let budget = self.max_fill_screens * v.viewport[0] * v.viewport[1];
+        let budget = self.max_fill_screens * v.viewport[0] * v.viewport[1] - standing_px;
         let mut fill: f32 = self.of.iter().map(|o| o.2).sum();
         // Over the budget: first some are drawn smaller, as much as is needed, and grow back later.
         // A hair under it, so that rounding drops nothing.
@@ -685,6 +708,7 @@ impl SpriteBook {
             }
         }
         self.out.retain(|s| s.anim[0] >= 0.0);
+        self.out.extend_from_slice(standing);
         self.newest.clear();
         self.newest.extend(
             self.lights
@@ -697,10 +721,12 @@ impl SpriteBook {
             &self.newest,
             v.view_proj,
             size,
-            self.max_light_screens,
+            self.max_light_screens - self.fires.light_screens(),
             &mut self.lit,
         );
-        self.lit.truncate(self.max_lights);
+        let steady = self.fires.lights();
+        self.lit.truncate(self.max_lights - steady.len());
+        self.lit.extend_from_slice(steady);
     }
 }
 
@@ -868,6 +894,7 @@ fn spawn(
                     tint,
                     opacity,
                     own: dice.next(),
+                    grow: 1.0,
                     dead: false,
                 },
             );
@@ -894,6 +921,32 @@ impl Live {
         )
     }
 
+    /// The sprite of now and the pixels it covers on the screen; `None` when it is not in view. `(part, thick)`: its area
+    /// and its cover as shares of what the table says.
+    fn drawn(
+        &self,
+        e: &SpriteEntry,
+        limits: [f32; 2],
+        (part, thick): (f32, f32),
+        eye: Option<Vec3>,
+        wind: [f32; 2],
+        v: &SpriteView,
+    ) -> Option<(SpriteInstance, f32)> {
+        let at = self.at(wind);
+        let grown = 1.0 + (self.grow - 1.0) * (self.age / self.life).clamp(0.0, 1.0);
+        let scale = fit(e, at, self.scale * grown, limits, v)? * part.sqrt();
+        // Nearer to the eye along the ray to it, and smaller by as much: it covers the same pixels.
+        let near = eye.map_or(0.0, |eye| {
+            (self.pull_m / eye.distance(at).max(0.01)).min(MOST_NEARER)
+        });
+        let at = at.lerp(eye.unwrap_or(at), near);
+        let mut sprite = self.sprite(e, at, scale * (1.0 - near), v);
+        sprite.colour = sprite.colour.map(|c| c * thick);
+        let size = (v.viewport[0] as u32, v.viewport[1] as u32);
+        let px = sprite.fill_px(e, v.view_proj, size) * on_screen(e, &sprite, v);
+        Some((sprite, px))
+    }
+
     fn sprite(&self, e: &SpriteEntry, at: Vec3, scale: f32, v: &SpriteView) -> SpriteInstance {
         let i = usize::from(self.entry);
         let t = (self.age / self.life).clamp(0.0, 1.0);
@@ -916,7 +969,9 @@ impl Live {
             Turn::Upright => SpriteInstance::upright(i, at, scale, mirrored, 0.6 * self.drift),
             Turn::Free => SpriteInstance::free(i, at, scale, self.own * std::f32::consts::TAU),
         };
-        let (tail, soft) = if e.is_book() {
+        let (tail, soft) = if self.grow > 1.0 {
+            (THINS_OVER, 0.4)
+        } else if e.is_book() {
             (TAIL, 0.4)
         } else {
             (FLASH_TAIL, 0.1)
@@ -928,7 +983,9 @@ impl Live {
         };
         let fade = up * ((1.0 - t) / tail).min(1.0) * self.opacity * v.weight;
         // A book is played whole in the time the row gives; of the others one variant is shown.
-        let frame = if e.is_book() {
+        let frame = if e.loops {
+            e.frame_at(self.age)
+        } else if e.is_book() {
             t * (e.frames - 1) as f32
         } else {
             (self.own * 8191.0) as u32 as f32 % e.frames as f32

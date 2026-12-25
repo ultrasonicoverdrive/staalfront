@@ -9,7 +9,7 @@ use sf_render::FlatGround;
 use sf_render::sprite::{SpriteEntry, SpriteInstance, SpriteSheet};
 use sf_render::style::srgb_to_linear;
 
-fn entries() -> Vec<SpriteEntry> {
+pub(super) fn entries() -> Vec<SpriteEntry> {
     // Read once: a test asks for them for every number it takes.
     static ENTRIES: std::sync::OnceLock<Vec<SpriteEntry>> = std::sync::OnceLock::new();
     let load = || {
@@ -23,21 +23,21 @@ fn book_of(table: &SpriteTable) -> SpriteBook {
     SpriteBook::new(table, &entries(), &UnitDefs::embedded()).unwrap()
 }
 
-fn player_of(table: &SpriteTable) -> FxPlayer {
+pub(super) fn player_of(table: &SpriteTable) -> FxPlayer {
     let mut p = FxPlayer::embedded();
     p.set_sprites(Some(book_of(table)));
     p
 }
 
 /// The shipped table with room for everything.
-fn roomy() -> SpriteTable {
+pub(super) fn roomy() -> SpriteTable {
     let mut t = SpriteTable::embedded();
     t.fill.max_fill_screens = 1000.0;
     t.lights.max_light_screens = 1000.0;
     t
 }
 
-fn now() -> FxFrame {
+pub(super) fn now() -> FxFrame {
     FxFrame {
         dt: 0.0,
         ..frame(1.0, 200.0)
@@ -45,11 +45,11 @@ fn now() -> FxFrame {
 }
 
 /// How many sprites of `name` there are.
-fn count(p: &FxPlayer, name: &str) -> usize {
+pub(super) fn count(p: &FxPlayer, name: &str) -> usize {
     of(p, name).len()
 }
 
-fn of(p: &FxPlayer, name: &str) -> Vec<SpriteInstance> {
+pub(super) fn of(p: &FxPlayer, name: &str) -> Vec<SpriteInstance> {
     let k = entries().iter().position(|e| e.name == name).unwrap() as f32;
     let (sprites, _) = p.sprites_and_lights();
     sprites.iter().copied().filter(|s| s.anim[0] == k).collect()
@@ -474,7 +474,7 @@ fn nothing_is_drawn_when_the_effects_have_no_weight_left() {
 }
 
 /// The camera of the game at `zoom` over (`x`, `z`), in a window of 1920 x 1080.
-fn play(zoom: f64, x: f64, z: f64) -> FxFrame {
+pub(super) fn play(zoom: f64, x: f64, z: f64) -> FxFrame {
     use sf_render::camera::{Camera, CameraConfig};
     let mut c = Camera::new(CameraConfig::default(), 1920, 1080);
     c.set_zoom(zoom);
@@ -526,13 +526,20 @@ fn a_lone_death_drops_nothing_over_its_whole_life() {
             let events = [at(200.0, size, structure)];
             let (most, dropped) = life(&table, &events, zoom);
             assert_eq!(dropped, 0, "{size} m at {zoom}");
-            assert!(most > 0.0 && most <= 0.5, "{most}");
+            assert!(
+                most > 0.0 && most <= 0.5 * table.fill.max_fill_screens,
+                "{most}"
+            );
         }
     }
     let two = [at(196.0, 6.0, false), at(206.0, 6.0, false)];
-    assert!(life(&roomy(), &two, 0.3).0 > 0.5, "it is over the budget");
+    // Also when standing fires have taken their whole share, and then they are over what is left.
+    let mut table = table;
+    table.fill.max_fill_screens *= 1.0 - table.flames.share;
+    let left = table.fill.max_fill_screens;
+    assert!(life(&roomy(), &two, 0.3).0 > left, "it is over the budget");
     let (most, dropped) = life(&table, &two, 0.3);
-    assert!(dropped == 0 && most <= 0.5, "{dropped} went, {most}");
+    assert!(dropped == 0 && most <= left, "{dropped} went, {most}");
 }
 
 /// What lies beyond the edge of the screen costs nothing: blasts there take no smoke away here.
@@ -567,7 +574,10 @@ fn blasts_beyond_the_edge_do_not_count_in_the_fill() {
 /// Smoke that was drawn smaller for the budget grows back, and not in one frame.
 #[test]
 fn shrunk_smoke_grows_back_step_by_step() {
-    let mut p = player_of(&SpriteTable::embedded());
+    // A budget that one death goes over.
+    let mut table = SpriteTable::embedded();
+    table.fill.max_fill_screens = 0.5;
+    let mut p = player_of(&table);
     p.push_events(&[FxEvent {
         pos: [200.0, 200.0],
         ..death(6.0, false)
@@ -700,7 +710,6 @@ fn projectiles_count_in_the_fill_and_always_have_room() {
         (sf_render::sprite::SPRITE_CAPACITY, 1)
     );
 }
-use sf_render::glam::Vec3;
 
 /// The same events through a player that never had sprites and one that had them taken away: the same instances.
 #[test]

@@ -372,8 +372,9 @@ lavapipe: the plain benchmark's checkpoints 100 to 400 and the fight's 100 to 30
 
 With `--sprites on` (the default) `FxPlayer` turns the same events into sprites of the atlas and short lights instead of puffs
 and discs. What an event shows is [`sprites.ron`](sprite_look.md); how a sprite is drawn is [`sprite_pass.md`](sprite_pass.md).
-The code is `crates/sf_game/src/fx/sprites.rs` (`SpriteBook`), the tests `fx/sprite_tests.rs`. Not in it yet: standing fires and
-smoke of damage and wrecks, the trail of guided rockets and the dust of driving; those are puffs as before.
+The code is `crates/sf_game/src/fx/sprites.rs` (`SpriteBook`), the tests `fx/sprite_tests.rs`. What burns while it stands, and
+the trail of a guided rocket, are further down. Not in it yet: the smoke of burning map props, exhaust and the dust of driving;
+those are puffs as before.
 
 | Rule | Pinned by (`sf_game`, `fx::sprite_tests`) |
 |---|---|
@@ -404,7 +405,30 @@ smoke of damage and wrecks, the trail of guided rockets and the dust of driving;
 | `--sprites off` gives the instances of before, and with sprites on those of the same events are not emitted. | `off_is_the_picture_of_before` |
 | The simulation has the same checksum with and without. | `the_simulation_does_not_know_of_the_sprites` |
 
-**Pause.** The sprites run on the time of the frames, as the puffs do: in a paused game a blast that has begun, and what of it
+### Standing fires (WP11.11q1c-2)
+
+Damaged vehicles and structures, wrecks and rubble burn by the `flames` of [`sprites.ron`](sprite_look.md) in place of the puffs of
+`damage.ron` and `wreck_smoke`; those two stay the picture with `--sprites off`. The code is `fx/sprites/fires.rs` (`Fires`), the
+tests `fx/fire_tests.rs`.
+
+| Rule | Pinned by (`sf_game`, `fx::fire_tests`) |
+|---|---|
+| Flames stand at the model's `fx_fire*` anchors (a wreck with two burns at both), smoke rises from `fx_smoke*`; without anchors both are at `height` and `back` of the table, on the engine deck. The height is the table's and not that of `damage.ron`, which was made for a ball that floats: a flame has a foot. | `flames_stand_at_the_anchors_and_without_them_on_the_hull` |
+| The stages are those of `damage.ron`: a damaged one gives off its share of the smoke of a heavily damaged one, and only the latter has flames, embers and light. Infantry, the margin round the screen and `max_sources` as before. | `a_damaged_one_smokes_and_a_heavily_damaged_one_burns` |
+| A wreck burns down by the rows of `life`: fierce with thick smoke, then low with thinner smoke, then a wisp, then cold. The share is worked out from its ticks. | `a_wreck_burns_fiercely_then_low_then_smokes_and_is_cold_at_the_end` |
+| Rubble has a row of its own, low on the ground and as wide as its footprint. | `rubble_burns_low_on_the_ground_and_as_wide_as_it_is` |
+| What the player does not see gives off nothing, by the same questions as the puffs (`view_shown`, `wreck_shown`). Smoke a damaged one has let go drifts on for its few seconds, as the puffs did. | `what_burns_out_of_sight_is_not_shown` |
+| Standing fires have `flames.share` of the fill, of the lights' area and of the number of sprites, and never more; at least the rest is for shots, hits and deaths. | `fifty_fires_stay_in_their_share_and_take_nothing_from_a_death` |
+| Over the share the pieces of least worth shrink away, a little of each fire: the first flame of each goes last. A camera that moves out makes nothing jump. | `a_camera_that_pulls_out_makes_no_fire_jump` |
+| All of it follows from the tick of the picture and the object's own number: the frames before make no difference, and no two flames are in step. | `the_same_tick_shows_the_same_fire_whatever_the_frames_were` |
+| With sprites on, none of the old puffs of damage and wrecks is made; off is the picture of before. | `off_has_the_old_puffs_and_on_has_none_of_them` |
+| A guided rocket leaves small grey wisps where it flew (`flames.trail`) in place of the round puffs. | `a_guided_rocket_leaves_wisps_behind_it` |
+
+Of the lights the `max_flame_lights` nearest to the middle of the screen are lit; one goes dark before another takes its place. In
+a paused game standing fires stand still. When the camera comes to a wreck its column is there at once; that of a damaged unit
+builds up in the two to three seconds its smoke lives.
+
+**Pause.** The sprites of events run on the time of the frames, as the puffs do: in a paused game a blast that has begun, and what of it
 is still to come, plays on to its end, while the projectiles stand still. There is no burst afterwards, because events are kept
 by tick; a new match starts with an empty book.
 

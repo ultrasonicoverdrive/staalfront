@@ -5,7 +5,7 @@ flashes. This package is the **data side** of drawing them: `sf_data::sprites` r
 (`sprite_atlas`) of `assets/fx/fx_manifest.ron`, and `sf_data::sprite_table` reads and checks
 `assets/config/sprites.ron`, which says what each event shows. Shots, hits and
 deaths of a match are drawn from it since q1c ([`effects.md`](effects.md), section 12), by the renderer of q1b
-([`sprite_pass.md`](sprite_pass.md)); standing fires (`flames` with their emitters) are not read yet. Presentation only: `sf_sim` is untouched, no checksum depends on it. The numbers are
+([`sprite_pass.md`](sprite_pass.md)), and standing fires (`flames` with their emitters) since q1c-2. Presentation only: `sf_sim` is untouched, no checksum depends on it. The numbers are
 start values, to be tuned with pictures (q1d). A rule for flashing or reduced motion is **not** decided and not in
 the file.
 
@@ -20,7 +20,9 @@ the file.
 | Death (`death`, by class: infantry, small, vehicle, structure) | dust for infantry; a fireball and a later, smaller one beside it (a small vehicle has one), thrown earth, a ring of dust, chunks and embers in arcs and black smoke that stands 2 to 3 s for the others | as above |
 | Streak (`streaks`) | a `spark` that flies from the muzzle to the hit, for instant weapons | `one_in`: one shot in so many; `time_ms` how long it flies; `size` times the spark, which says how thick it is; `length_m` how long it is along the line, never longer than it has flown (0 = as long as the spark) |
 | Projectile in flight (`projectile`) | a `spark` along the velocity in place of the tracer dots | `size`, `length_m` |
-| Burning (`flames`: damaged vehicle, damaged structure, wreck) | `flames_min` to `flames_max` looping flames, embers and black wisps, a flickering glow | `size` times the flame; `per_s` pieces a second, with a `motion`; `strength` of the glow; `flicker` the share of its radius |
+| Burning (`flames`: damaged vehicle, damaged structure, wreck, rubble) | `flames_min` to `flames_max` looping flames, embers and black wisps, a flickering glow | `size` times the flame on a body of `body_m` metres (larger or smaller with the body, 0.6 to 2 times); `height`, `back` (shares of the length) and `spread_m` say where on a model without anchors; `per_s` pieces a second, with a `motion`, `grow` times as large at the end; `strength` of the glow; `flicker` the share of its radius |
+| Burning down (`life` of wreck and rubble) | the same fire, less and less | at the share `at` of its life `fire` of the flames, embers and light, `smoke` of the smoke, `thick` times as thick |
+| Guided rocket (`flames.trail`) | small grey wisps behind it | an emitter as above |
 
 A **book** (fire, smoke, earth) is played whole in the piece's `time_ms`, faster or slower than its own `frame_ms`; the
 looping flame keeps its own.
@@ -47,7 +49,7 @@ renderer's light quad takes.
 the counts of shots and hits, not of deaths, strategic shows only the death flash) stay those of `effects.ron` (`limits.middle_factor`), and are not
 repeated here.
 
-Budget: `fill.max_fill_screens` (0.5) is the area of all sprite quads of a frame, in screens. Over it, the entries of
+Budget: `fill.max_fill_screens` (2.0; standing fires at most `flames.share`, 0.75, of it, so that shots, hits and deaths always keep the 0.5 they had) is the area of all sprite quads of a frame, in screens. Over it, the entries of
 `fill.shrink` are drawn smaller first, each down to its share of its side (wisp 0.5, then dust 0.7, then earth 0.7) and only as
 much as is needed; they grow back by `fill.grow_back_per_s` (1.5) of their side a second. Only then do entries go, in the
 order of `fill.drop_order` (wisp, earth, dust, chunk, ember, fireball, flame: chunks and embers cost next to nothing), the
@@ -79,6 +81,7 @@ builds its `SpriteBook` at the start.
 | The shipped numbers are pinned, whole rows: fill, limits, lights, smoke, every shot, hit, miss, death, streak, the projectile and the flames. | `the_shipped_fill_entries_and_lights_are_pinned`, `the_shipped_shots_are_pinned`, `the_shipped_hits_misses_and_deaths_are_pinned`, `the_shipped_streaks_projectile_and_flames_are_pinned` (sf_data) |
 | The chunks of every hit are back at the height they started from when their time is over, within a tenth. | `the_shipped_chunks_fly_out_and_fall_back` (sf_data) |
 | So are the chunks and the embers of every death. | `the_shipped_chunks_and_embers_of_a_death_fly_in_arcs` (sf_data) |
+| The numbers of a fire are in range: `share` 0.05 to 0.9, `wind_times` 0 to 20, `body_m` 0.5 to 50, `height` 0 to 1, `back` -0.5 to 0.5, `grow` 1 to 8, the rows of `life` 0 to 1 and in order of `at`. | `a_broken_table_is_refused` (sf_data) |
 | Every entry the table names is in the atlas; a row of limits is for a real entry; the projectile turns along its velocity; no muzzle flash is in the drop order. | `every_name_must_be_in_the_atlas` (sf_data) |
 | Everything that is drawn has a row of limits: pieces, pieces on armour, the projectile, emitters, the spark of the streaks and the flame of the flames. | `everything_that_is_drawn_has_size_limits` (sf_data) |
 | Only an entry of the drop order is in `shrink`. | `every_name_must_be_in_the_atlas` (sf_data) |
@@ -89,7 +92,7 @@ builds its `SpriteBook` at the start.
 ## Gaps
 
 * No hit by weapon id (only by damage type), no tint on a hit by the target's armour, no damage-type streak for
-  `demolition`; the infantry death, the demolition shot, the wreck flame numbers and the howitzer's wisp and
+  `demolition`; the infantry death, the demolition shot, the rubble's and structures' fire numbers (seen on no picture yet) and the howitzer's wisp and
   dust are guesses. So are the motions, the strengths of the lights and the two smokes: they start from `effects.ron` and
   have not been seen on a picture.
 * Hot reload is not wired (the file is not routed in `look_reload.rs`).

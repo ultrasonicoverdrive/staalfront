@@ -1,0 +1,564 @@
+//! What burns while it stands: damaged units and structures, wrecks and rubble, and the trail of a guided rocket
+//! (WP11.11q1c-2, `flames` of `sprites.ron`, `docs/rules/effects.md` section 12).
+//!
+//! The clock is the tick of the picture with its part between two ticks. A flame, and the smoke of what lies, is worked
+//! out from that clock and the object's own number, with no memory; the smoke of a thing that may move is let go at its
+//! place and stays behind. So the same tick shows the same fire, and in a paused game it stands still.
+//!
+//! All of it has one share of the budgets. Every piece has a worth, and over the budget the pieces of least worth shrink
+//! away, so that a fire that is one of many has fewer pieces and none of them jumps.
+
+use sf_data::sprite_table::{Emitter, Flames, Stage};
+
+use super::*;
+
+/// The part of the worths over which a piece shrinks away, and of the score of the lights over which one goes dark.
+const SOFT: f32 = 0.15;
+const LIGHT_SOFT: f32 = 0.06;
+/// Of the worths (0 = the last to go) the flames of a fire have those up to the first, smoke and embers those from the
+/// second on.
+const FLAMES_TO: f32 = 0.6;
+const PIECES_FROM: f32 = 0.05;
+/// The most pieces of what lies and of flames before the share is worked out.
+const MOST: usize = 2 * SPRITE_CAPACITY;
+/// Steps of the worth in which the area is added up.
+const BINS: usize = 64;
+
+/// What is burning.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::fx) enum On {
+    Vehicle,
+    Structure,
+    Wreck,
+    Rubble,
+}
+
+/// One thing that burns this frame.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::fx) struct Burn {
+    pub on: On,
+    /// Its own number, the same in every frame.
+    pub seed: u64,
+    pub length_m: f32,
+    /// The middle of it on the ground, and the way it faces (level, a unit vector).
+    pub at: Vec3,
+    pub facing: Vec3,
+    /// Metres a second.
+    pub vel: Vec3,
+    /// The anchors of its model for flames and for smoke.
+    pub fire_at: [Option<Vec3>; 2],
+    pub smoke_at: Option<Vec3>,
+    /// The share of the flames and of the smoke there is.
+    pub fire: f32,
+    pub smoke: f32,
+    /// For what lies: since when, on the clock of the fires, and how long in all, seconds.
+    pub life: Option<(f64, f64)>,
+}
+
+/// An [`Emitter`] resolved.
+#[derive(Clone, Copy, Debug)]
+struct Gives {
+    entry: u8,
+    /// It is smoke, else it goes with the fire.
+    smoke: bool,
+    per_s: f32,
+    size: f32,
+    grow: f32,
+    time_s: f32,
+    tint: Tint,
+    spread_mps: f32,
+    rise_mps: f32,
+    gravity: f32,
+    drag: f32,
+    drift: f32,
+}
+
+#[derive(Clone, Debug)]
+struct Fire {
+    table: Flames,
+    gives: Vec<Gives>,
+    /// Linear, times the strength.
+    light: [f32; 3],
+}
+
+/// One piece: when it was let go, its worth and how much of it there is.
+#[derive(Clone, Copy, Debug)]
+struct Piece {
+    born: f64,
+    live: Live,
+    worth: f32,
+    part: f32,
+    thick: f32,
+    tint: Tint,
+}
+
+/// Every fire of the picture.
+pub(in crate::fx) struct Fires {
+    /// By [`On`].
+    fires: [Fire; 4],
+    trail: Gives,
+    flame: u8,
+    /// One round of the looping flame, seconds.
+    round_s: f32,
+    share: f32,
+    wind_times: f32,
+    max_lights: usize,
+    /// The clock of this frame and of the one before.
+    now: f64,
+    before: f64,
+    /// Let go by what may move: they stay until they are over.
+    loose: Vec<Piece>,
+    /// Of this frame only.
+    standing: Vec<Piece>,
+    glows: Vec<FxLight>,
+    scored: Vec<(f32, FxLight)>,
+    out: Vec<SpriteInstance>,
+    /// Of `out`: worth and pixels.
+    of: Vec<(f32, f32)>,
+    px: f32,
+    lit: Vec<FxLight>,
+    lit_screens: f32,
+}
+
+/// How much is left of a piece of this `worth` when the line is drawn at `line`.
+fn kept(line: f32, worth: f32) -> f32 {
+    ((line - worth) / SOFT).clamp(0.0, 1.0)
+}
+
+/// The same for a share from 0 (nothing) to 1 (everything, whatever its worth).
+fn kept_of(share: f32, worth: f32) -> f32 {
+    kept(share * (1.0 + SOFT), worth)
+}
+
+/// The row of `life` at the share `at`.
+fn stage(life: &[Stage], at: f32) -> Stage {
+    let whole = Stage {
+        at,
+        fire: 1.0,
+        smoke: 1.0,
+        thick: 1.0,
+    };
+    let Some(next) = life.iter().position(|s| s.at > at) else {
+        return life.last().copied().unwrap_or(whole);
+    };
+    let (a, b) = (life[next.saturating_sub(1)], life[next]);
+    let t = ((at - a.at) / (b.at - a.at).max(1e-6)).clamp(0.0, 1.0);
+    let between = |a: f32, b: f32| a + (b - a) * t;
+    Stage {
+        at,
+        fire: between(a.fire, b.fire),
+        smoke: between(a.smoke, b.smoke),
+        thick: between(a.thick, b.thick),
+    }
+}
+
+impl Fires {
+    pub(super) fn new(table: &SpriteTable, entries: &[SpriteEntry]) -> Result<Fires, String> {
+        let gives = |e: &Emitter| {
+            let i = entries.iter().position(|x| x.name == e.entry);
+            let i = i.ok_or_else(|| format!("sprites.ron: the atlas has no \"{}\"", e.entry))?;
+            Ok::<Gives, String>(Gives {
+                entry: i as u8,
+                smoke: entries[i].lit,
+                per_s: e.per_s,
+                size: e.size,
+                grow: e.grow,
+                time_s: e.time_ms as f32 * 0.001,
+                tint: e.tint,
+                spread_mps: e.motion.spread_mps,
+                rise_mps: e.motion.rise_mps,
+                gravity: e.motion.gravity_mps2,
+                drag: e.motion.drag_per_s,
+                drift: e.motion.drift,
+            })
+        };
+        let fire = |f: &Flames| {
+            Ok::<Fire, String>(Fire {
+                gives: f.emitters.iter().map(gives).collect::<Result<_, _>>()?,
+                light: f
+                    .light
+                    .map_or([0.0; 3], |l| linear(l.colour).map(|c| c * l.strength)),
+                table: f.clone(),
+            })
+        };
+        let f = &table.flames;
+        let flame = entries
+            .iter()
+            .position(|e| e.loops)
+            .ok_or("sprites.ron: the atlas has no flame that loops")?;
+        Ok(Fires {
+            fires: [
+                fire(&f.damage_vehicle)?,
+                fire(&f.damage_structure)?,
+                fire(&f.wreck)?,
+                fire(&f.rubble)?,
+            ],
+            trail: gives(&f.trail)?,
+            flame: flame as u8,
+            round_s: (entries[flame].frames * entries[flame].frame_ms) as f32 * 0.001,
+            share: f.share,
+            wind_times: f.wind_times,
+            max_lights: table.lights.max_flame_lights as usize,
+            // The first frame is one of another match.
+            now: f64::INFINITY,
+            before: 0.0,
+            loose: Vec::with_capacity(SPRITE_CAPACITY),
+            standing: Vec::with_capacity(MOST),
+            glows: Vec::with_capacity(LIVE_LIGHTS),
+            scored: Vec::with_capacity(LIVE_LIGHTS),
+            out: Vec::with_capacity(MOST + SPRITE_CAPACITY),
+            of: Vec::with_capacity(MOST + SPRITE_CAPACITY),
+            px: 0.0,
+            lit: Vec::with_capacity(LIVE_LIGHTS),
+            lit_screens: 0.0,
+        })
+    }
+
+    /// The room of every list that is kept from frame to frame, together.
+    #[cfg(test)]
+    pub(super) fn room(&self) -> usize {
+        self.loose.capacity()
+            + self.standing.capacity()
+            + self.glows.capacity()
+            + self.scored.capacity()
+            + self.out.capacity()
+            + self.of.capacity()
+            + self.lit.capacity()
+    }
+
+    /// Begins a frame at `now` seconds of the match.
+    pub(in crate::fx) fn begin(&mut self, now: f64) {
+        // Another match: what was in the air is not here.
+        let back = now < self.now;
+        self.before = if back { now } else { self.now };
+        self.now = now;
+        self.loose
+            .retain(|p| !back && now - p.born < f64::from(p.live.life));
+        self.standing.clear();
+        self.glows.clear();
+    }
+
+    /// Something burns in this frame.
+    pub(in crate::fx) fn burn(&mut self, b: &Burn) {
+        let fire = &self.fires[b.on as usize];
+        let t = &fire.table;
+        let big = (b.length_m / t.body_m).clamp(0.6, 2.0);
+        let row = |at: f64| match b.life {
+            Some((born, long)) => stage(&t.life, ((at - born) / long.max(1e-3)) as f32),
+            None => stage(&[], 0.0),
+        };
+        let by_rule = b.at - b.facing * (t.back * b.length_m) + Vec3::Y * (t.height * b.length_m);
+        let burning = b.fire * row(self.now).fire;
+        let more = Dice::of(b.seed, 0, 0).next() * (t.flames_max - t.flames_min + 1) as f32;
+        let count = (t.flames_min + more as u32).min(t.flames_max);
+        for n in 0..count {
+            let worth = n as f32 / count as f32;
+            let part = kept_of(burning, worth);
+            if part <= 0.0 || self.standing.len() == MOST {
+                continue;
+            }
+            let mut dice = Dice::of(b.seed, 1, n);
+            let foot = b.fire_at[n as usize % 2]
+                .or(b.fire_at[0])
+                .unwrap_or(by_rule);
+            // Round the place, evenly: no two stand in each other.
+            let turn = (n as f32 + 0.6 * dice.next()) / count as f32 * std::f32::consts::TAU;
+            let out = t.spread_m * big * (0.4 + 0.6 * dice.next());
+            let pace = f64::from(0.8 + 0.4 * dice.next());
+            let phase = f64::from(dice.next());
+            // The first is the largest; a fire that burns down has smaller ones.
+            let size = (1.0 - 0.45 * worth) * (0.55 + 0.65 * dice.next()) * (0.5 + 0.5 * burning);
+            // It licks up and sinks, never in step with its neighbours.
+            let hz = f64::from(1.7 + 1.9 * dice.next());
+            let breath = (self.now * hz + phase * std::f64::consts::TAU).sin() as f32;
+            let round = f64::from(self.round_s);
+            self.standing.push(Piece {
+                born: self.now,
+                live: Live {
+                    entry: self.flame,
+                    start: foot + Vec3::new(turn.cos(), 0.0, turn.sin()) * out,
+                    vel: Vec3::ZERO,
+                    gravity: 0.0,
+                    drag: 0.0,
+                    drift: 0.0,
+                    floor: f32::MIN,
+                    length_m: 0.0,
+                    axis: Vec3::X,
+                    // Its place in the round of the book.
+                    age: ((self.now * pace + phase * round) % round) as f32,
+                    life: f32::MAX,
+                    scale: t.size * big * size * (1.0 + 0.12 * breath),
+                    pull_m: t.nearer_m,
+                    source: ([b.at.x, b.at.z], 0),
+                    tint: [1.0; 3],
+                    opacity: 1.0,
+                    own: dice.next(),
+                    grow: 1.0,
+                    dead: false,
+                },
+                worth: FLAMES_TO * worth,
+                part,
+                thick: 1.0,
+                tint: Tint::Plain,
+            });
+        }
+        if let Some(l) = t
+            .light
+            .filter(|_| burning > 0.0 && self.glows.len() < LIVE_LIGHTS)
+        {
+            let mut dice = Dice::of(b.seed, 2, 0);
+            let mut wave = |hz: f64| {
+                let phase = f64::from(dice.next());
+                ((self.now * hz + phase) * std::f64::consts::TAU).sin() as f32
+            };
+            let dip = 0.5 + 0.2 * wave(1.3) + 0.2 * wave(3.1) + 0.1 * wave(7.3);
+            let flicker = 1.0 - l.flicker * dip;
+            self.glows.push(FxLight::new(
+                b.fire_at[0].unwrap_or(by_rule) + Vec3::Y,
+                l.radius_m * big.sqrt() * flicker,
+                fire.light.map(|c| c * flicker * burning),
+            ));
+        }
+        for (j, g) in fire.gives.iter().enumerate() {
+            let foot = if g.smoke { b.smoke_at } else { b.fire_at[0] }.unwrap_or(by_rule);
+            // What lies has let go of everything that is still in the air; what may move only of what is new.
+            let (list, from) = match b.life {
+                Some((born, _)) => (&mut self.standing, born),
+                None => (&mut self.loose, self.before),
+            };
+            give(
+                g,
+                (b.seed, 3 + j),
+                (foot, 0.6 * t.spread_m * big, big, b.vel),
+                (from, self.now),
+                &|at| {
+                    let row = row(at);
+                    if g.smoke {
+                        (b.smoke * row.smoke, row.thick)
+                    } else {
+                        (b.fire * row.fire, 1.0)
+                    }
+                },
+                list,
+            );
+        }
+    }
+
+    /// A guided rocket at `head` that flies with `vel`.
+    pub(in crate::fx) fn trail(&mut self, seed: u64, head: Vec3, vel: Vec3) {
+        give(
+            &self.trail,
+            (seed, 9),
+            (head, 0.0, 1.0, vel),
+            (self.before, self.now),
+            &|_| (1.0, 1.0),
+            &mut self.loose,
+        );
+    }
+
+    /// Writes the sprites and the lights of the frame within their share of `[fill, light]` screens and of `most` sprites.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn emit(
+        &mut self,
+        entries: &[SpriteEntry],
+        limits: &[[f32; 2]],
+        smokes: &[([f32; 3], f32); 2],
+        [fill, light]: [f32; 2],
+        most: usize,
+        eye: Option<Vec3>,
+        v: &SpriteView,
+    ) {
+        self.out.clear();
+        self.of.clear();
+        let wind = v.wind.map(|w| w * self.wind_times);
+        for p in self.standing.iter().chain(&self.loose) {
+            let mut live = p.live;
+            let i = usize::from(live.entry);
+            if !entries[i].loops {
+                live.age = (self.now - p.born) as f32;
+            }
+            (live.tint, live.opacity) = match p.tint {
+                Tint::GreySmoke => smokes[0],
+                Tint::BlackSmoke => smokes[1],
+                _ => ([1.0; 3], 1.0),
+            };
+            let share = (p.part, p.thick);
+            if let Some((sprite, px)) = live.drawn(&entries[i], limits[i], share, eye, wind, v) {
+                self.out.push(sprite);
+                self.of.push((p.worth, px));
+            }
+        }
+        let screen = v.viewport[0] * v.viewport[1];
+        let most = most.min((self.share * SPRITE_CAPACITY as f32) as usize);
+        let line = self.line(self.share * fill * screen, most as f32);
+        self.px = 0.0;
+        let mut left = most;
+        for (s, (worth, px)) in self.out.iter_mut().zip(&self.of) {
+            let part = kept(line, *worth);
+            if part <= 0.0 || left == 0 {
+                s.anim[0] = -1.0;
+                continue;
+            }
+            left -= 1;
+            s.pos_scale[3] *= part.sqrt();
+            self.px += px * part;
+        }
+        self.out.retain(|s| s.anim[0] >= 0.0);
+        self.light(self.share * light, v);
+    }
+
+    /// The line at which all that is kept covers `budget` pixels and is `most` pieces at most.
+    fn line(&self, budget: f32, most: f32) -> f32 {
+        let mut bins = [(0.0f32, 0.0f32); BINS];
+        for &(worth, px) in &self.of {
+            let b = &mut bins[((worth * BINS as f32) as usize).min(BINS - 1)];
+            *b = (b.0 + px, b.1 + 1.0);
+        }
+        let over = |line: f32| {
+            let (mut px, mut n) = (0.0, 0.0);
+            for (i, b) in bins.iter().enumerate() {
+                // The lower edge of the step: never less than there is.
+                let part = kept(line, i as f32 / BINS as f32);
+                px += b.0 * part;
+                n += if part > 0.0 { b.1 } else { 0.0 };
+            }
+            px > budget || n > most
+        };
+        let (mut low, mut high) = (0.0, 1.0 + SOFT);
+        if !over(high) {
+            return high;
+        }
+        for _ in 0..16 {
+            let mid = 0.5 * (low + high);
+            if over(mid) {
+                high = mid;
+            } else {
+                low = mid;
+            }
+        }
+        low
+    }
+
+    /// The glows nearest to the middle of the screen, `max_lights` of them within `screens`. One goes dark before another
+    /// takes its place, and when they cover too much all of them are smaller.
+    fn light(&mut self, screens: f32, v: &SpriteView) {
+        self.lit.clear();
+        self.scored.clear();
+        self.lit_screens = 0.0;
+        for l in &self.glows {
+            let c = v.view_proj * Vec3::from_slice(&l.pos_radius[..3]).extend(1.0);
+            if c.w > 0.05 {
+                let score = 1.0 - (c.x.abs().max(c.y.abs()) / c.w) / 1.4;
+                if score > 0.0 {
+                    self.scored.push((score, *l));
+                }
+            }
+        }
+        self.scored.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
+        let next = self.scored.get(self.max_lights).map_or(0.0, |s| s.0);
+        let size = (v.viewport[0] as u32, v.viewport[1] as u32);
+        let screen = v.viewport[0] * v.viewport[1];
+        for (score, l) in self.scored.iter().take(self.max_lights) {
+            let bright = ((score - next) / LIGHT_SOFT).clamp(0.0, 1.0) * v.weight;
+            let mut l = *l;
+            for c in &mut l.light[..3] {
+                *c *= bright;
+            }
+            self.lit_screens += l.fill_px(v.view_proj, size) / screen;
+            self.lit.push(l);
+        }
+        if self.lit_screens > screens {
+            let smaller = (screens / self.lit_screens).sqrt();
+            self.lit_screens = 0.0;
+            for l in &mut self.lit {
+                l.pos_radius[3] *= smaller;
+                self.lit_screens += l.fill_px(v.view_proj, size) / screen;
+            }
+        }
+        self.lit_screens = self.lit_screens.min(screens);
+    }
+
+    /// The sprites of the frame and the pixels they cover.
+    pub(super) fn sprites(&self) -> (&[SpriteInstance], f32) {
+        (&self.out, self.px)
+    }
+
+    pub(super) fn lights(&self) -> &[FxLight] {
+        &self.lit
+    }
+
+    /// The screens the lights cover.
+    pub(super) fn light_screens(&self) -> f32 {
+        self.lit_screens
+    }
+}
+
+/// The pieces `g` lets go in `(from, now]` round `foot` (within `around`, `big` times the size, from what moves with
+/// `vel`): the moments and the numbers of each are its own, whatever the frames are. `there` is how much there is of it
+/// at a moment, and how thick.
+fn give(
+    g: &Gives,
+    (seed, nth): (u64, usize),
+    (foot, around, big, vel): (Vec3, f32, f32, Vec3),
+    (from, now): (f64, f64),
+    there: &dyn Fn(f64) -> (f32, f32),
+    list: &mut Vec<Piece>,
+) {
+    if g.per_s <= 0.0 {
+        return;
+    }
+    // After a long frame only what is still in the air.
+    let from = from.max(now - f64::from(g.time_s));
+    let each = 1.0 / f64::from(g.per_s);
+    let phase = f64::from(Dice::of(seed, nth, 0).next());
+    let first = (from / each - phase).floor() as i64 + 1;
+    let last = (now / each - phase).floor() as i64;
+    for k in first..=last {
+        let born = (k as f64 + phase) * each;
+        let mut dice = Dice::of(seed, nth, k as u32);
+        let (share, thick) = there(born);
+        let worth = dice.next();
+        let part = kept_of(share, worth);
+        if part <= 0.0 || list.len() == list.capacity() {
+            continue;
+        }
+        let turn = dice.next() * std::f32::consts::TAU;
+        let out = dice.next().sqrt() * around;
+        let way = dice.next() * std::f32::consts::TAU;
+        let speed = dice.next() * g.spread_mps;
+        // Where it was when it let go.
+        let start = foot - vel * (now - born) as f32;
+        list.push(Piece {
+            born,
+            live: Live {
+                entry: g.entry,
+                start: start + Vec3::new(turn.cos(), 0.0, turn.sin()) * out,
+                vel: Vec3::new(
+                    way.cos() * speed,
+                    g.rise_mps * (0.8 + 0.2 * dice.next()),
+                    way.sin() * speed,
+                ),
+                gravity: g.gravity,
+                drag: g.drag,
+                drift: g.drift,
+                floor: f32::MIN,
+                length_m: 0.0,
+                axis: Vec3::Y,
+                age: 0.0,
+                life: g.time_s,
+                scale: g.size * big * (0.8 + 0.4 * dice.next()),
+                pull_m: 0.0,
+                source: ([foot.x, foot.z], 0),
+                tint: [1.0; 3],
+                opacity: 1.0,
+                own: dice.next(),
+                grow: g.grow,
+                dead: false,
+            },
+            worth: PIECES_FROM + (1.0 - PIECES_FROM) * worth,
+            part,
+            thick,
+            tint: g.tint,
+        });
+    }
+}
