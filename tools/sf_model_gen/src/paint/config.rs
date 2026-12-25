@@ -396,6 +396,9 @@ pub struct Config {
     /// [`Config::with_vehicle`], so every other model paints as before.
     #[serde(skip)]
     pub vehicle: Option<VehicleLayers>,
+    /// The paint of a burnt-out vehicle in place of every colour layer (WP11.12n-2); set by a wreck recipe alone.
+    #[serde(skip)]
+    pub burnt: Option<super::burnt::Burnt>,
 }
 
 /// Charts of one material each (WP11.13b-1): the border between two materials is then the edge of a triangle, as sharp as

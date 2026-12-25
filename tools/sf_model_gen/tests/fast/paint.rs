@@ -225,6 +225,7 @@ fn the_shipped_config_is_pinned() {
         },
         underside: 260,
         vehicle: None,
+        burnt: None,
     };
     assert_eq!(Config::shipped(), want);
 }

@@ -157,6 +157,7 @@ sf_render	gpu::tufts_cost	gpu	-	-
 sf_render	gpu::tufts_gpu	gpu	-	-
 sf_render	gpu::water_gpu	gpu	-	-
 sf_render	gpu::water_pictures	gpu	-	-
+sf_render	gpu::wreck_model_pictures	gpu	-	-
 sf_render	test_gpu_options_guard	fast	cpu,scan-tests	source scan of every tests/ dir; names GpuOptions::software only in its doc comment and message
 sf_render	texture_cost	gpu	timing	-
 sf_render	cpu::unit_clips	fast	-	-
@@ -353,6 +354,8 @@ sf_model_gen	fast::tracked	fast	-	-
 sf_model_gen	fast::vehicle_kit	fast	-	-
 sf_model_gen	pins::vehicles	long	pin	ran >= 20 s on CI in the runs named above; pins what the generator writes
 sf_model_gen	fast::wheeled	fast	-	-
+sf_model_gen	fast::wreck	fast	-	-
+sf_model_gen	pins::wreck	long	pin	paints and compares 2 files; pins what the generator writes (WP11.12n-2)
 sf_fx_gen	fx	fast	-	-
 sf_fx_gen	sprites	fast	-	-
 sf_model_gen	pins::structures_center	long	pin	ran 31 s on CI (workspace job of PR #255, run 50204241831); pins what the generator writes

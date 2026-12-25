@@ -8,9 +8,9 @@
 //!
 //! ```text
 //!   north-west  base A: open ground x 4..33, y 4..38; construction centre on (12, 10); ore fields r 3
-//!               round (27, 14) and (10, 30)
+//!               round (27, 14) and (8, 32)
 //!   south-east  base B, the half turn of A: x 78..107, y 73..107; construction centre on (96, 98) (the half
-//!               turn of the 4 x 4 footprint); ore round (84, 97) and (101, 81)
+//!               turn of the 4 x 4 footprint); ore round (84, 97) and (103, 79)
 //!   middle      a river, eight cells wide (x 52..59, the whole height of the map): nothing on foot or on
 //!               wheels crosses it except on the two bridges, a road of three cells (y 28..30 in the north,
 //!               y 81..83 in the south) that runs from x 44 to x 67 and crosses the water on bridge cells
@@ -40,7 +40,7 @@ pub const CENTRE_A: (u32, u32) = (12, 10);
 pub const CENTRE_B: (u32, u32) = (W - 4 - CENTRE_A.0, H - 4 - CENTRE_A.1);
 
 /// The centres of the ore discs of base A, and of the neutral fields (all of radius 3; the half turns follow).
-pub const ORE_A: [(i32, i32); 2] = [(27, 14), (10, 30)];
+pub const ORE_A: [(i32, i32); 2] = [(27, 14), (8, 32)];
 pub const ORE_NEUTRAL: [(i32, i32); 1] = [(40, 56)];
 
 /// The map, as it is drawn (and as `tests/map_m2.rs` draws it again to compare with the files).

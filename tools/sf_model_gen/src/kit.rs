@@ -147,6 +147,118 @@ impl Mesh {
         self
     }
 
+    /// Turn about an axis through the origin (0 = X, 1 = Y, 2 = Z) by the angle whose **half** has the tangent
+    /// `p / q`: 1/50 is 2.3 degrees, 1/10 is 11.4, 1/2 is 53, 1/1 is 90. Cosine and sine are then exact fractions
+    /// (`(q2 - p2) / (q2 + p2)` and `2pq / (q2 + p2)`), so the corners come out the same on every machine, each
+    /// rounded once to a millimetre. A positive angle takes Y to Z, Z to X or X to Y. Triangles that rounding
+    /// left without area are dropped.
+    pub fn turned(self, axis: usize, p: i32, q: i32) -> Self {
+        let (p, q) = (i64::from(p), i64::from(q));
+        let (c, s, d) = (q * q - p * p, 2 * p * q, q * q + p * p);
+        let round = |v: i64| ((2 * v + d).div_euclid(2 * d)) as i32;
+        let (a, b) = ((axis + 1) % 3, (axis + 2) % 3);
+        let mut m = self.map(|v| {
+            let (x, y) = (i64::from(v[a]), i64::from(v[b]));
+            let mut out = v;
+            out[a] = round(x * c - y * s);
+            out[b] = round(x * s + y * c);
+            out
+        });
+        m.tris.retain(|t| t.normal() != [0, 0, 0]);
+        m
+    }
+
+    /// Take away everything inside the upright prism over the convex `outline` (in `XZ`) between `y0` and `y1`: a
+    /// triangle that crosses its border is split there (corners rounded to a millimetre), one that stays clear of it is
+    /// kept as it was. The hole is left open; its lining is the recipe's.
+    pub fn cut(self, outline: &[[i32; 2]], y0: i32, y1: i32) -> Self {
+        let n = outline.len();
+        let area: i64 = (0..n)
+            .map(|i| {
+                let (a, b) = (outline[i], outline[(i + 1) % n]);
+                i64::from(a[0]) * i64::from(b[1]) - i64::from(b[0]) * i64::from(a[1])
+            })
+            .sum();
+        // The side of each border plane a point is on: above 0 is outside the prism.
+        let side = |k: usize, v: P| -> i64 {
+            if k == n {
+                return i64::from(v[1] - y1);
+            }
+            if k == n + 1 {
+                return i64::from(y0 - v[1]);
+            }
+            let (a, b) = (outline[k], outline[(k + 1) % n]);
+            let cross = i64::from(b[0] - a[0]) * i64::from(v[2] - a[1])
+                - i64::from(b[1] - a[1]) * i64::from(v[0] - a[0]);
+            -cross * area.signum()
+        };
+        let mut out = Mesh::new();
+        for t in self.tris {
+            let mut rest: Vec<P> = t.v.to_vec();
+            let mut kept: Vec<Vec<P>> = Vec::new();
+            for k in 0..n + 2 {
+                let (mut inner, mut outer) = (Vec::new(), Vec::new());
+                // What lies in the border itself only touches the prism.
+                if rest.iter().all(|&v| side(k, v) == 0) {
+                    rest.clear();
+                    break;
+                }
+                for i in 0..rest.len() {
+                    let (a, b) = (rest[i], rest[(i + 1) % rest.len()]);
+                    let (da, db) = (side(k, a), side(k, b));
+                    if da >= 0 {
+                        outer.push(a);
+                    }
+                    if da <= 0 {
+                        inner.push(a);
+                    }
+                    if (da > 0 && db < 0) || (da < 0 && db > 0) {
+                        let (num, den) = (i128::from(da.abs()), i128::from(da.abs() + db.abs()));
+                        let m = [0, 1, 2].map(|j| {
+                            let v = i128::from(b[j] - a[j]) * num;
+                            a[j] + (2 * v + den).div_euclid(2 * den) as i32
+                        });
+                        outer.push(m);
+                        inner.push(m);
+                    }
+                }
+                if outer.len() >= 3 {
+                    kept.push(outer);
+                }
+                rest = inner;
+                if rest.len() < 3 {
+                    break;
+                }
+            }
+            let normal = t.normal();
+            let flat = |p: &[P]| {
+                (1..p.len().saturating_sub(1)).all(|i| {
+                    let part = Tri {
+                        v: [p[0], p[i], p[i + 1]],
+                        ..t
+                    };
+                    dot(part.normal(), normal) <= 0
+                })
+            };
+            if rest.len() < 3 || flat(&rest) {
+                out.tris.push(t);
+                continue;
+            }
+            for p in kept {
+                for i in 1..p.len() - 1 {
+                    let part = Tri {
+                        v: [p[0], p[i], p[i + 1]],
+                        ..t
+                    };
+                    if dot(part.normal(), normal) > 0 {
+                        out.tris.push(part);
+                    }
+                }
+            }
+        }
+        out
+    }
+
     /// Set the tone of every triangle.
     pub fn toned(mut self, tone: Tone) -> Self {
         for t in &mut self.tris {

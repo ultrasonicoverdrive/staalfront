@@ -1,0 +1,114 @@
+//! WP11.12n-2: the two files of the burnt-out heavy tanks. Each is what a fresh run writes, pinned by length and FNV-1a
+//! 64, passes the checker with no finding and loads through the engine with the parts a pose needs and no team mask.
+
+use std::path::PathBuf;
+use std::sync::OnceLock;
+
+use sf_asset_check::{Checker, Status};
+use sf_model_gen::Vehicle;
+use sf_model_gen::units::Style;
+use sf_model_gen::v6::wreck::{self, STEMS};
+use sf_render::glb::{self, AxisConvention};
+
+/// `(stem, length, FNV-1a 64)`, from `cargo run -p sf_model_gen -- --set v6 --only wrecks`.
+const PINS: [(&str, usize, u64); 2] = [
+    ("meridian_wreck_heavy_tank", 819648, 0x03d7_31d4_0f2e_896f),
+    ("veyran_wreck_heavy_tank", 808220, 0x9257_7b0e_a5f2_baa4),
+];
+
+fn fnv1a(bytes: &[u8]) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for b in bytes {
+        h = (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3);
+    }
+    h
+}
+
+fn committed(stem: &str) -> Vec<u8> {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/set_v6")
+        .join(format!("{stem}.glb"));
+    std::fs::read(path).unwrap_or_else(|e| panic!("{stem}: {e}"))
+}
+
+fn fresh() -> &'static [Vehicle; 2] {
+    static V: OnceLock<[Vehicle; 2]> = OnceLock::new();
+    V.get_or_init(|| [Style::Round, Style::Angular].map(wreck::vehicle))
+}
+
+#[test]
+fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
+    for (v, (stem, len, hash)) in fresh().iter().zip(PINS) {
+        assert_eq!(v.model.stem, stem);
+        let bytes = committed(stem);
+        println!("(\"{stem}\", {}, {:#018x}),", bytes.len(), fnv1a(&bytes));
+        assert!(
+            bytes == v.painted.glb,
+            "{stem}: out of date: cargo run -p sf_model_gen -- --set v6 --only wrecks"
+        );
+        assert_eq!((bytes.len(), fnv1a(&bytes)), (len, hash), "{stem}");
+    }
+}
+
+#[test]
+fn two_runs_give_the_same_bytes() {
+    for (v, again) in fresh().iter().zip(wreck::files()) {
+        assert_eq!(again.0, format!("{}.glb", v.model.stem));
+        assert!(again.1 == v.painted.glb, "{}", v.model.stem);
+    }
+}
+
+#[test]
+fn every_file_passes_the_checker_with_no_finding() {
+    let checker = Checker::embedded();
+    for (stem, v) in STEMS.iter().zip(fresh()) {
+        let r = checker.check_bytes(&format!("{stem}.glb"), &committed(stem));
+        assert_eq!(r.status(), Status::Pass, "{stem}: {:#?}", r.findings);
+        assert!(r.findings.is_empty(), "{stem}: {:#?}", r.findings);
+        let f = r.facts;
+        assert_eq!(f.budget, Some([4000, 1200, 300]), "{stem}");
+        let built: Vec<u32> = v.model.triangles().iter().map(|&t| t as u32).collect();
+        assert_eq!(f.triangles, built, "{stem}");
+        assert_eq!((f.materials, f.textures, f.texture_side), (1, 1, 512));
+        assert_eq!(f.mask_share, None, "{stem}: a wreck has no player colour");
+    }
+}
+
+#[test]
+fn the_engine_loads_the_parts_a_pose_needs() {
+    for stem in STEMS {
+        let m = glb::load_glb(&committed(stem), &AxisConvention::ENGINE).unwrap();
+        assert_eq!(m.levels.len(), 3, "{stem}");
+        for (n, l) in m.levels.iter().enumerate() {
+            let parts: Vec<(&str, Option<usize>)> = l
+                .parts
+                .iter()
+                .map(|p| (p.name.as_str(), p.parent))
+                .collect();
+            assert_eq!(
+                parts,
+                [("hull", None), ("turret", Some(0)), ("barrel", Some(1))],
+                "{stem} LOD{n}"
+            );
+            let mut anchors: Vec<(&str, Option<usize>)> = l
+                .anchors
+                .iter()
+                .map(|a| (a.name.as_str(), a.parent))
+                .collect();
+            anchors.sort_unstable();
+            assert_eq!(
+                anchors,
+                [
+                    ("fx_fire_engine", Some(0)),
+                    ("fx_fire_turret", Some(1)),
+                    ("fx_smoke_0", Some(0)),
+                ],
+                "{stem} LOD{n}"
+            );
+            for p in &l.parts {
+                let t = p.mesh.texture.as_ref().expect("textured");
+                assert!(!t.has_mask() && !t.has_alpha(), "{stem} LOD{n} {}", p.name);
+            }
+        }
+    }
+}

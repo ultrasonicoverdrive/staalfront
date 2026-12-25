@@ -24,3 +24,4 @@ mod structures_v6;
 mod tracked;
 mod vehicle_kit;
 mod wheeled;
+mod wreck;

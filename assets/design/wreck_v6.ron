@@ -1,0 +1,55 @@
+// The burnt-out vehicles of set v6 (WP11.12n-2, docs/rules/wreck_models.md): how a wreck is painted and the few numbers
+// of its pose. Read by tools/sf_model_gen (src/v6/wreck.rs, src/paint/burnt.rs), checked when it loads. Where a hole, a
+// bent plate or a link of the thrown track sits is the recipe's. Lengths in millimetres, colours sRGB, noise thresholds
+// 0 to 1023, strengths per mille.
+(
+    // One square image per wreck, the side of the living tank's.
+    side: 512,
+    // The half-angle tangents (p, q) of the lean: the hull sinks on the side that lost its track, the turret with it a
+    // little more, the guns hang.
+    hull_list: (1, 60),
+    turret_list: (1, 45),
+    gun_droop: (1, 28),
+    // How far the soot reaches from what burnt: the engine deck, the commander's and the loader's hatch, the tear in the
+    // side, each driver's hatch, and all round the turret ring.
+    soot_reach: (engine: 2050, commander: 1350, loader: 1000, tear: 1900, driver: 800, ring: 680),
+    burnt: (
+        // A face of this tone or darker is the inside of a hole: this colour whatever else lies on it.
+        hole_tone: 100,
+        hole: (10, 9, 9),
+        // Rust: dark, middle, light, by a slow noise and a fine one.
+        rust: ((48, 34, 26), (86, 60, 44), (118, 86, 63)),
+        rust_cell_mm: 620,
+        rust_fine_mm: 110,
+        // The paint that is left, bleached by the heat (its colour is in `looks`): patches with a hard, flaked edge.
+        paint_cell_mm: 760,
+        paint_from: 610,
+        paint_ramp: 60,
+        paint_strength: 700,
+        // Bare steel on the edges, broken by a noise.
+        steel: (166, 160, 148),
+        steel_mm: 46,
+        steel_cell_mm: 130,
+        steel_from: 400,
+        steel_strength: 820,
+        // How much of it is left where the soot is thickest: a hatch rim is black, not a white ring.
+        steel_in_soot: 220,
+        // Grey ash on what points up.
+        ash: (112, 107, 101),
+        ash_cell_mm: 520,
+        ash_from: 500,
+        ash_ramp: 220,
+        ash_strength: 620,
+        // Soot round every hole the fire came out of.
+        soot: (22, 20, 19),
+        soot_cell_mm: 300,
+        soot_strength: 960,
+        // The running gear without its rubber, and the guns.
+        gear: (58, 46, 38),
+        metal: (72, 60, 51),
+    ),
+    looks: [
+        (stem: "meridian_wreck_heavy_tank", paint: (132, 118, 96)),
+        (stem: "veyran_wreck_heavy_tank", paint: (112, 117, 123)),
+    ],
+)

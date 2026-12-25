@@ -8,6 +8,7 @@
 //! * [`bridge`]: the wooden pontoon bridge kit (WP11.19b).
 //! * [`outcrop`]: the rock outcrop kit (WP11.20d-1).
 //! * [`infantry`]: the painted rifleman of both factions (WP11.13a).
+//! * [`wreck`]: the burnt-out heavy tanks (WP11.12n-2).
 //! * [`sheet`]: the design sheets (`assets/design/sheets/*.ron`) and the likeness measure.
 
 pub mod bridge;
@@ -23,6 +24,7 @@ pub mod tracked;
 pub mod vehicles;
 pub mod vessels;
 pub mod wheeled;
+pub mod wreck;
 
 /// Where set v6 is written by default.
 pub const DIR: &str = "assets/set_v6";
@@ -36,17 +38,19 @@ pub enum Category {
     Props,
     Bridge,
     Outcrop,
+    Wrecks,
 }
 
 impl Category {
     /// Every category, in the order a plain `--set v6` runs them.
-    pub const ALL: [Category; 6] = [
+    pub const ALL: [Category; 7] = [
         Category::Vehicles,
         Category::Structures,
         Category::Infantry,
         Category::Props,
         Category::Bridge,
         Category::Outcrop,
+        Category::Wrecks,
     ];
 
     /// The name on the command line.
@@ -58,6 +62,7 @@ impl Category {
             Category::Props => "props",
             Category::Bridge => "bridge",
             Category::Outcrop => "outcrop",
+            Category::Wrecks => "wrecks",
         }
     }
 
@@ -87,6 +92,7 @@ impl Category {
             Category::Props => props::files(),
             Category::Bridge => bridge::files(),
             Category::Outcrop => outcrop::files(),
+            Category::Wrecks => wreck::files(),
         }
     }
 }
