@@ -127,7 +127,7 @@ fn without_the_flag_the_textured_models_are_the_painted_units_structures_and_pro
     // The 16 vehicles and vessels (WP11.12b) and the rifleman of both factions (WP11.13a), and
     // their rocket trooper, engineer and scout (WP11.13b-1), and the roles of one side (WP11.13b-2).
     // The burnt-out heavy tank of both factions (WP11.12n-3) and the light one (WP11.12n-5).
-    // The rubble of destroyed buildings up to 2 x 3 (WP11.14l-1).
+    // The rubble of destroyed buildings up to 2 x 3 (WP11.14l-1) and the large heaps (WP11.14l-2).
     assert_eq!(
         units,
         [
@@ -152,6 +152,9 @@ fn without_the_flag_the_textured_models_are_the_painted_units_structures_and_pro
             // Twice: it is also the nearest for a second footprint, a look of its own.
             "neutral_rubble_2x3",
             "neutral_rubble_2x3",
+            "neutral_rubble_3x4",
+            "neutral_rubble_4x4",
+            "neutral_rubble_4x5",
             "neutral_supply_truck",
             "neutral_technician",
             "veyran_combat_engineer",

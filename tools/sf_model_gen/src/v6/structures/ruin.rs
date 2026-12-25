@@ -22,10 +22,13 @@ use crate::stages::hash;
 use crate::v6::kit::arch_config::ArchConfig;
 
 /// The models of this file, in the order they are written.
-pub const STEMS: [&str; 3] = [
+pub const STEMS: [&str; 6] = [
     "neutral_rubble_1x1",
     "neutral_rubble_2x2",
     "neutral_rubble_2x3",
+    "neutral_rubble_3x4",
+    "neutral_rubble_4x4",
+    "neutral_rubble_4x5",
 ];
 
 /// The `ruin` block.
@@ -128,7 +131,24 @@ pub struct Heap {
     pub timber: (u32, u32, u32),
     /// Where it burns: a fire and its smoke each.
     pub fires: Vec<(i32, i32)>,
+    /// Larger heaps (WP11.14l-2), all optional: how much bigger its slabs, lumps and girders are than those of the
+    /// block (per mille; 1000: as they are), the extra hills (and hollows) of the mound and its rings at the finest level
+    /// (empty: those of the block). A heap that leaves them out is the heap of 11.14l-1, byte for byte.
+    #[serde(default = "thousand")]
+    pub grow_permille: i32,
+    #[serde(default)]
+    pub humps: Vec<Hump>,
+    #[serde(default)]
+    pub rings: Vec<i32>,
 }
+
+fn thousand() -> i32 {
+    1000
+}
+
+/// A hill (height above 0) or a hollow (below 0) in the mound: place (x, z) per mille of the half sides, radius and
+/// height in mm.
+pub type Hump = (i32, i32, i32, i32);
 
 impl Heap {
     /// The file stem.
@@ -233,11 +253,30 @@ pub fn check(r: &Ruin, cell_mm: i32) -> Vec<String> {
         if !(100..=3000).contains(&h.peak_mm) {
             bad("peak_mm 100 to 3000");
         }
+        // Only a large heap carries a wall over 2.6 m.
+        let tallest = if h.grow_permille > 1000 { 3000 } else { 2600 };
         if h.walls
             .iter()
-            .any(|w| !(600..=2600).contains(&w.2) || !inside(w.0, w.1))
+            .any(|w| !(600..=tallest).contains(&w.2) || !inside(w.0, w.1))
         {
-            bad("a wall stands 600 to 2600 mm, in the footprint");
+            bad(&format!(
+                "a wall stands 600 to {tallest} mm, in the footprint"
+            ));
+        }
+        if !(1000..=3000).contains(&h.grow_permille) {
+            bad("grow_permille 1000 to 3000");
+        }
+        if h.humps
+            .iter()
+            .any(|u| !inside(u.0, u.1) || u.2 < 500 || u.3.abs() > 2500)
+        {
+            bad("humps in the footprint, radius 500 up, height 2500 at most either way");
+        }
+        // As the block's own: a ring outside the one before it folds the mound over itself.
+        if h.rings.iter().any(|q| !(1..1000).contains(q))
+            || h.rings.windows(2).any(|w| w[1] >= w[0])
+        {
+            bad("its rings: falling, 999 to 1");
         }
         let arm = |len: i32, half: i32| (0..=2 * half).contains(&len);
         if h.walls
@@ -333,10 +372,44 @@ impl Yard<'_> {
         let m = &self.r.mound;
         let [c, s] = on_circle(ONE, k, m.points.0 as u32);
         // Between a circle and the rectangle.
-        let far = (c.abs().max(s.abs()) * 6 + ONE * 4) / 10;
-        let pull = 1000
-            - m.ragged_permille * h(self.h.seed ^ (k as u32 * 37 + 5)) / 1000
-            - m.bite_permille * i32::from(k % 4 != 0);
+        // A large heap is rounder: a rim that is near a rectangle has corners of 90 degrees.
+        let square = if self.h.grow_permille > 1000 { 3 } else { 6 };
+        let far = (c.abs().max(s.abs()) * square + ONE * (10 - square)) / 10;
+        let pull = if self.h.grow_permille > 1000 {
+            // A large heap's rim is a line of lobes of uneven size: pulls at anchors that lie 3 to 5 points apart, the
+            // points between on the straight line from one to the next; a few anchors reach all the way out (every third, from a place that depends on the seed), tongues of
+            // spill where a wall fell outwards, and the anchors next to them are drawn in so that the tongue stands out.
+            const ANCHORS: [i32; 8] = [0, 3, 8, 11, 16, 19, 25, 28];
+            let n = m.points.0;
+            let shift = (self.h.seed % 8) as i32;
+            let kk = (k - shift).rem_euclid(n);
+            let i = ANCHORS.iter().rposition(|&a| a <= kk).unwrap_or(0);
+            let value = |i: usize| -> i32 {
+                let i = i % ANCHORS.len();
+                let own = h(self.h.seed ^ (i as u32 * 131 + 9));
+                let tongue = |i: usize| {
+                    let i = i % ANCHORS.len();
+                    i as u32 % 3 == self.h.seed % 3 && i != 7
+                };
+                if tongue(i) {
+                    0
+                } else {
+                    let base = 30 + own * 110 / 1000;
+                    if tongue(i + 1) || tongue(i + ANCHORS.len() - 1) {
+                        base.max(100)
+                    } else {
+                        base
+                    }
+                }
+            };
+            let (a0, a1) = (ANCHORS[i], ANCHORS.get(i + 1).copied().unwrap_or(n));
+            let (p0, p1) = (value(i), value(i + 1));
+            let t = kk - a0;
+            1000 - (p0 * (a1 - a0 - t) + p1 * t) / (a1 - a0)
+        } else {
+            1000 - m.ragged_permille * h(self.h.seed ^ (k as u32 * 37 + 5)) / 1000
+                - m.bite_permille * i32::from(k % 4 != 0)
+        };
         let along = |v: i32, half: i32| {
             (i64::from(v) * i64::from(half) * i64::from(pull) / 1000 / i64::from(far)) as i32
         };
@@ -347,7 +420,11 @@ impl Yard<'_> {
         let m = &self.r.mound;
         let lod = usize::from(self.lod.0);
         let n = [m.points.0, m.points.1, m.points.2][lod];
-        let rings = [&m.rings.0, &m.rings.1, &m.rings.2][lod];
+        let rings = if lod == 0 && !self.h.rings.is_empty() {
+            &self.h.rings
+        } else {
+            [&m.rings.0, &m.rings.1, &m.rings.2][lod]
+        };
         let step = m.points.0 / n;
         let mat = self.pal.mat("ruin_rubble");
         let up = [0, 1, 0];
@@ -355,7 +432,25 @@ impl Yard<'_> {
         let height = |share: i32, [x, z]: [i32; 2]| {
             let full = self.h.peak_mm * (1000 - share * share / 1000) / 1000;
             let j = value([x, 0, z], [m.hump_mm; 3], self.h.seed) - 512;
-            full * (1000 + j * m.rough_permille / 512) / 1000
+            let base = full * (1000 + j * m.rough_permille / 512) / 1000;
+            // The hills and hollows of a large heap, by place, so every level has them.
+            let extra: i32 = self
+                .h
+                .humps
+                .iter()
+                .map(|&(hx, hz, rad, up)| {
+                    let [cx, cz] = self.at(hx, hz);
+                    let (dx, dz) = (i64::from(x - cx), i64::from(z - cz));
+                    let r2 = i64::from(rad) * i64::from(rad);
+                    let t = ((r2 - dx * dx - dz * dz).max(0) * 1000 / r2) as i32;
+                    up * (t * t / 1000) / 1000
+                })
+                .sum();
+            if self.h.humps.is_empty() {
+                base
+            } else {
+                (base + extra).max(60)
+            }
         };
         let ring = |share: i32| -> Vec<P> {
             (0..n)
@@ -534,7 +629,7 @@ impl Yard<'_> {
             let at = self.spot(s, 700);
             // The first are the biggest: a coarser level keeps those.
             let r = c.radius_mm.1 - (c.radius_mm.1 - c.radius_mm.0) * i.min(10) as i32 / 10;
-            let r = r.min(self.half.0 * 2 / 5);
+            let r = (r * self.h.grow_permille / 1000).min(self.half.0 * 2 / 5);
             let ring = |share: i32| -> Vec<[i32; 2]> {
                 (0..sides)
                     .map(|k| {
@@ -554,7 +649,12 @@ impl Yard<'_> {
             let (tx, tz) = (tilt(0x31), tilt(0x32));
             // Its low edge bites into the heap.
             let y = self.ground(mound, at) + r * (tx.abs() + tz.abs()) / 40;
-            let tone = 820 + hash(s ^ 0x33) as u16 / 6;
+            // The slabs of a large heap are older and dirtier: darker, and from one to the next more different.
+            let tone = if self.h.grow_permille > 1000 {
+                640 + hash(s ^ 0x33) as u16 / 4
+            } else {
+                820 + hash(s ^ 0x33) as u16 / 6
+            };
             out.add(put(piece, (tx, tz), s ^ 0x34, [at[0], y, at[1]]).toned(tone));
         }
         out
@@ -586,7 +686,7 @@ impl Yard<'_> {
         let mut out = Mesh::new();
         for i in 0..pick(self.h.lumps, self.lod) {
             let s = self.h.seed.wrapping_mul(29).wrapping_add(i * 83 + 3000);
-            let l = span(s ^ 0x47, c.length_mm);
+            let l = span(s ^ 0x47, c.length_mm) * (1000 + self.h.grow_permille) / 2000;
             // Fewer and a little bigger from further off.
             let l = if self.lod.0 > 0 { l * LUMP_FAR / 10 } else { l };
             let [x, z] = self.lump_at(i, s);
@@ -622,9 +722,10 @@ impl Yard<'_> {
             for i in 0..pick(count, self.lod) {
                 let salt = i * 97 + 7000 + u32::from(steel) * 501;
                 let s = self.h.seed.wrapping_mul(43).wrapping_add(salt);
-                let len = span(s ^ 0x61, c.length_mm).min(self.half.0 * 11 / 10);
+                let len = (span(s ^ 0x61, c.length_mm) * self.h.grow_permille / 1000)
+                    .min(self.half.0 * 11 / 10);
                 let at = self.spot(s, 520);
-                let (e, b) = (len / 2, c.bend_mm);
+                let (e, b) = (len / 2, c.bend_mm * self.h.grow_permille / 1000);
                 let (section, mat, line) = if !steel {
                     (c.timber_mm, "ruin_char", vec![(-e, 0), (e, 0)])
                 } else if self.lod.0 == 0 {
@@ -635,6 +736,8 @@ impl Yard<'_> {
                 };
                 // One end lies in the heap, the other sticks out of it.
                 let tilt = 2 + h(s ^ 0x62) * 4 / 1000;
+                let wide = (1000 + self.h.grow_permille) / 2;
+                let section = (section.0 * wide / 1000, section.1 * wide / 1000);
                 let m = girder(&line, section, self.pal.mat(mat));
                 let tilts = (h(s ^ 0x63) / 250, tilt);
                 let m = put(m, tilts, s ^ 0x64, [at[0], 0, at[1]]);

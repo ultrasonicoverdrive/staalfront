@@ -9,7 +9,7 @@ use sf_model_gen::v6::structures::ruin::{self, STEMS};
 use sf_render::glb::{self, AxisConvention};
 
 /// `(file, length, FNV-1a 64)`, from `cargo run -p sf_model_gen -- --set v6 --only rubble`.
-const PINS: [(&str, usize, u64); 6] = [
+const PINS: [(&str, usize, u64); 12] = [
     ("neutral_rubble_1x1.glb", 299900, 0x0c72_c64a_0d45_c7e4),
     (
         "neutral_rubble_1x1_basecolor.png",
@@ -27,6 +27,24 @@ const PINS: [(&str, usize, u64); 6] = [
         "neutral_rubble_2x3_basecolor.png",
         832986,
         0x751b_95c3_fba5_0aed,
+    ),
+    ("neutral_rubble_3x4.glb", 288576, 0x5972_c91f_cf82_5cfd),
+    (
+        "neutral_rubble_3x4_basecolor.png",
+        953699,
+        0xbd8a_78a3_4de7_2ce6,
+    ),
+    ("neutral_rubble_4x4.glb", 301524, 0x23d7_35c4_22f6_241b),
+    (
+        "neutral_rubble_4x4_basecolor.png",
+        1000025,
+        0x52a3_4e00_65fb_6873,
+    ),
+    ("neutral_rubble_4x5.glb", 303884, 0x5628_5c9b_ca49_f953),
+    (
+        "neutral_rubble_4x5_basecolor.png",
+        1012464,
+        0xb728_0a34_a129_c4e7,
     ),
 ];
 
@@ -91,7 +109,7 @@ fn every_file_passes_the_checker_with_no_finding() {
 /// way into the file.
 #[test]
 fn the_engine_loads_every_heap_with_its_fires_and_without_a_mask() {
-    for (stem, fires) in STEMS.iter().zip([1, 2, 3]) {
+    for (stem, fires) in STEMS.iter().zip([1, 2, 3, 3, 4, 5]) {
         let path = assets().join(format!("set_v6/{stem}.glb"));
         let m = glb::load_glb_file(&path, &AxisConvention::ENGINE).unwrap();
         assert_eq!(m.levels.len(), 3, "{stem}");
@@ -112,7 +130,10 @@ fn the_engine_loads_every_heap_with_its_fires_and_without_a_mask() {
 #[test]
 fn wrecks_ron_names_every_heap_for_its_footprint() {
     let text = std::fs::read_to_string(assets().join("config/wrecks.ron")).unwrap();
-    for (stem, at) in STEMS.iter().zip(["(1, 1)", "(2, 2)", "(2, 3)"]) {
+    for (stem, at) in STEMS
+        .iter()
+        .zip(["(1, 1)", "(2, 2)", "(2, 3)", "(3, 4)", "(4, 4)", "(4, 5)"])
+    {
         let row = format!("(footprint: {at}, model: \"set_v6/{stem}.glb\")");
         assert!(text.contains(&row), "{row}");
     }
