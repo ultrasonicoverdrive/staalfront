@@ -468,6 +468,11 @@ impl FxPlayer {
         self.sprites = sprites;
     }
 
+    /// Whether the fight is drawn as animated sprites; else as puffs and discs.
+    pub fn has_sprites(&self) -> bool {
+        self.sprites.is_some()
+    }
+
     /// The sprites and the lights of the last frame: what `Renderer::set_sprites` and `Renderer::set_fx_lights` take.
     /// Only what the local player may see is among them, within the budgets. Empty while the sprites are off.
     pub fn sprites_and_lights(
@@ -654,7 +659,9 @@ impl FxPlayer {
         let limits = self.tables.effects.limits.clone();
         let band = ZoomBand::of(f.model_weight, f.reference_px, &limits);
         if let Some(book) = &mut self.sprites {
-            book.update(dt);
+            book.update(dt, &|(pos, player)| {
+                snap.shown_at_metres(pos, sf_sim::PlayerId(player))
+            });
         }
         self.release(snap, ground, anchors, scene, f.alpha, band);
         self.wreck_smoke(snap, ground, band, dt);
@@ -770,8 +777,15 @@ impl FxPlayer {
                     && snap.shown_at_metres(h.pos, sf_sim::PlayerId(h.player))
             });
             let seed = event_seed(ev.tick, nth);
+            // The player's own hit is shown in the shroud, but not what it hit there.
+            let mut ev = *ev;
+            if let FxKind::Impact { body, .. } = &mut ev.kind
+                && !snap.seen_at_metres(ev.pos)
+            {
+                *body = 0;
+            }
             streak_s = self.spawn(
-                ev,
+                &ev,
                 hit,
                 (seed, streak_s),
                 ground,
@@ -893,6 +907,7 @@ impl FxPlayer {
                 seed: when.0,
                 delay: 0.0,
                 pull_m: 0.0,
+                source: (ev.pos, ev.player),
             };
             let share = |n: u32| band.count(n, limits);
             match ev.kind {
@@ -1262,9 +1277,7 @@ impl FxPlayer {
             };
             if let Some(book) = &mut self.sprites {
                 // One spark along the way it flies, in place of the dots; in the tick it leaves the barrel it has no way yet.
-                if len > 1e-4 {
-                    book.flying(head, dir, u64::from(p.id.index()));
-                }
+                book.flying(p.id, head, (len > 1e-4).then_some(dir));
             } else if budget < tracer.dots as usize {
                 self.counters.tracer_dots_dropped += u64::from(tracer.dots);
             } else {
@@ -1646,6 +1659,17 @@ mod tests {
         want: ProjectileKind,
         moved: bool,
     ) -> SimSnapshot {
+        projectile_between(attacker, target, want, moved, false)
+    }
+
+    /// The same; `hidden`: two other players fight where the local one, who has nobody, sees nothing.
+    pub(super) fn projectile_between(
+        attacker: &str,
+        target: &str,
+        want: ProjectileKind,
+        moved: bool,
+        hidden: bool,
+    ) -> SimSnapshot {
         use sf_math::Vec2;
         use sf_sim::{Command, Order, PlayerId};
         let defs = UnitDefs::embedded();
@@ -1654,6 +1678,10 @@ mod tests {
             .with_units(sf_bridge::unit_table(&defs).unwrap())
             .unwrap();
         let mut world = crate::playfield::with_combat(world, &defs);
+        if hidden {
+            world = crate::playfield::with_vision(world, &defs);
+        }
+        let shooter = u8::from(hidden);
         let kind = |role: &str| sf_sim::Kind(defs.kind_of(role).unwrap());
         let at = |x: i32| Vec2::from_ints(x, 30) + Vec2::new(sf_math::Fx::HALF, sf_math::Fx::HALF);
         let spawn = |w: &mut World, role: &str, x: i32, owner: u8| {
@@ -1668,19 +1696,19 @@ mod tests {
             )
             .unwrap();
         };
-        spawn(&mut world, attacker, 20, 0);
-        spawn(&mut world, target, 24, 1);
+        spawn(&mut world, attacker, 20, shooter);
+        spawn(&mut world, target, 24, shooter + 1);
         world.step();
         let ids: Vec<_> = world
             .snapshot()
             .iter()
-            .filter(|v| v.owner == PlayerId(0))
+            .filter(|v| v.owner == PlayerId(shooter))
             .map(|v| v.id)
             .collect();
         world
             .schedule(
                 world.tick(),
-                PlayerId(0),
+                PlayerId(shooter),
                 Command::Order {
                     ids,
                     order: Order::AttackMove(at(30)),

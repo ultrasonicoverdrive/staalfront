@@ -30,11 +30,15 @@
 //              doubles what is there, 2.0 makes it three times as bright.
 (
     // The fill an event frame may cost: the quads of one frame cover at most this many screens of area together. Over
-    // it, entries go from the first of `drop_order` to the last, the oldest first. `never_drop` is drawn even when that
-    // alone is over the budget. Every entry with a row below is in one of the two.
+    // it, the entries of `shrink` are drawn smaller first, one after the other, each down to its share (0.25 to 1) of its
+    // side and no smaller than the budget asks; they grow back by `grow_back_per_s` of their side a second. Only when that
+    // is not enough do entries go, from the first of `drop_order` to the last, the oldest first, for good. `never_drop` is
+    // drawn even when that alone is over the budget. Every entry with a row below is in one of the last two.
     fill: (
         max_fill_screens: 0.5,
-        drop_order: ["wisp", "chunk", "ember", "earth", "dust", "fireball", "flame"],
+        shrink: [("wisp", 0.5), ("dust", 0.7), ("earth", 0.7)],
+        grow_back_per_s: 1.5,
+        drop_order: ["wisp", "earth", "dust", "chunk", "ember", "fireball", "flame"],
         never_drop: ["muzzle_rifle", "muzzle_machine_gun", "muzzle_cannon", "spark", "dot"],
     ),
 
@@ -191,15 +195,15 @@
     ),
 
     // A destroyed unit or structure, by the death classes of effects.ron (`death`). Infantry is not in the plan's table:
-    // a puff of dust, no fire. `nearer_m` (left out = 0): the fire and smoke are drawn so much nearer to the eye, at the same place on
-    // the screen, so that the hull does not cut them off.
+    // a puff of dust, no fire. `nearer_m` (left out = 0): the fireballs are drawn so much nearer to the eye, at the same place and
+    // size on the screen, so that the hull does not cut them off. Smoke stays where it is: men in front of it are seen.
     death: (
         infantry: (
             pieces: [(entry: "dust", count: 1, size: 0.35, time_ms: 400, spread_m: 0.2, tint: Ground, motion: (spread_mps: 1.0, rise_mps: 0.4, gravity_mps2: 0.0, drag_per_s: 3.0, drift: 0.2))],
         ),
         small: (
             pieces: [
-                (entry: "fireball", count: 1, size: 2.0, time_ms: 600, spread_m: 0.0, tint: Plain, motion: (spread_mps: 0.0, rise_mps: 1.5, gravity_mps2: 0.0, drag_per_s: 0.0, drift: 0.0)),
+                (entry: "fireball", count: 1, size: 2.1, time_ms: 600, spread_m: 0.0, tint: Plain, motion: (spread_mps: 0.0, rise_mps: 1.5, gravity_mps2: 0.0, drag_per_s: 0.0, drift: 0.0)),
                 (entry: "earth", count: 1, size: 1.0, time_ms: 1100, spread_m: 0.0, tint: Ground),
                 (entry: "dust", count: 3, size: 1.0, time_ms: 1000, spread_m: 0.8, tint: Ground, motion: (spread_mps: 6.0, rise_mps: 0.4, gravity_mps2: 0.0, drag_per_s: 3.0, drift: 0.2)),
                 (entry: "chunk", count: 5, size: 1.4, time_ms: 900, spread_m: 1.0, tint: Plain, motion: (spread_mps: 5.0, rise_mps: 4.4, gravity_mps2: 9.8, drag_per_s: 0.0, drift: 0.0)),
@@ -213,24 +217,24 @@
         ),
         vehicle: (
             pieces: [
-                (entry: "fireball", count: 1, size: 2.5, time_ms: 650, spread_m: 0.0, tint: Plain, motion: (spread_mps: 0.0, rise_mps: 1.5, gravity_mps2: 0.0, drag_per_s: 0.0, drift: 0.0)),
-                (entry: "fireball", count: 1, size: 1.7, time_ms: 600, spread_m: 2.0, tint: Plain, delay_ms: 130, motion: (spread_mps: 1.0, rise_mps: 2.0, gravity_mps2: 0.0, drag_per_s: 0.0, drift: 0.0)),
+                (entry: "fireball", count: 1, size: 2.7, time_ms: 650, spread_m: 0.0, tint: Plain, motion: (spread_mps: 0.0, rise_mps: 1.5, gravity_mps2: 0.0, drag_per_s: 0.0, drift: 0.0)),
+                (entry: "fireball", count: 1, size: 1.85, time_ms: 600, spread_m: 2.0, tint: Plain, delay_ms: 130, motion: (spread_mps: 1.0, rise_mps: 2.0, gravity_mps2: 0.0, drag_per_s: 0.0, drift: 0.0)),
                 (entry: "earth", count: 1, size: 1.5, time_ms: 1200, spread_m: 0.0, tint: Ground),
                 (entry: "dust", count: 4, size: 1.6, time_ms: 1100, spread_m: 1.5, tint: Ground, motion: (spread_mps: 9.0, rise_mps: 0.4, gravity_mps2: 0.0, drag_per_s: 3.0, drift: 0.2)),
                 (entry: "chunk", count: 5, size: 1.8, time_ms: 1200, spread_m: 1.5, tint: Plain, motion: (spread_mps: 7.0, rise_mps: 5.9, gravity_mps2: 9.8, drag_per_s: 0.0, drift: 0.0)),
                 (entry: "ember", count: 5, size: 1.4, time_ms: 1000, spread_m: 1.5, tint: Plain, motion: (spread_mps: 6.0, rise_mps: 6.0, gravity_mps2: 12.0, drag_per_s: 0.5, drift: 0.3)),
-                (entry: "wisp", count: 2, size: 2.6, time_ms: 2800, spread_m: 1.2, tint: BlackSmoke, delay_ms: 200, motion: (spread_mps: 1.0, rise_mps: 1.0, gravity_mps2: 0.0, drag_per_s: 1.5, drift: 0.6)),
-                (entry: "wisp", count: 2, size: 2.4, time_ms: 2800, spread_m: 1.2, tint: BlackSmoke, delay_ms: 200, motion: (spread_mps: 1.0, rise_mps: 2.8, gravity_mps2: 0.0, drag_per_s: 1.5, drift: 0.6)),
-                (entry: "wisp", count: 2, size: 2.2, time_ms: 2800, spread_m: 1.2, tint: BlackSmoke, delay_ms: 200, motion: (spread_mps: 1.0, rise_mps: 4.6, gravity_mps2: 0.0, drag_per_s: 1.5, drift: 0.6)),
+                (entry: "wisp", count: 2, size: 2.8, time_ms: 2800, spread_m: 1.2, tint: BlackSmoke, delay_ms: 200, motion: (spread_mps: 1.0, rise_mps: 1.0, gravity_mps2: 0.0, drag_per_s: 1.5, drift: 0.6)),
+                (entry: "wisp", count: 2, size: 2.6, time_ms: 2800, spread_m: 1.2, tint: BlackSmoke, delay_ms: 200, motion: (spread_mps: 1.0, rise_mps: 2.8, gravity_mps2: 0.0, drag_per_s: 1.5, drift: 0.6)),
+                (entry: "wisp", count: 2, size: 2.4, time_ms: 2800, spread_m: 1.2, tint: BlackSmoke, delay_ms: 200, motion: (spread_mps: 1.0, rise_mps: 4.6, gravity_mps2: 0.0, drag_per_s: 1.5, drift: 0.6)),
             ],
             light: Some((radius_m: 12.0, colour: (255, 150, 60), strength: 4.0, time_ms: 300)),
             nearer_m: 3.5,
         ),
         structure: (
             pieces: [
-                (entry: "fireball", count: 2, size: 3.0, time_ms: 900, spread_m: 2.5, tint: Plain, motion: (spread_mps: 1.0, rise_mps: 1.5, gravity_mps2: 0.0, drag_per_s: 0.0, drift: 0.0)),
-                (entry: "fireball", count: 2, size: 1.8, time_ms: 800, spread_m: 4.0, tint: Plain, delay_ms: 180, motion: (spread_mps: 1.0, rise_mps: 2.5, gravity_mps2: 0.0, drag_per_s: 0.0, drift: 0.0)),
-                (entry: "earth", count: 2, size: 1.5, time_ms: 1300, spread_m: 2.0, tint: Ground),
+                (entry: "fireball", count: 2, size: 3.4, time_ms: 900, spread_m: 2.5, tint: Plain, motion: (spread_mps: 1.0, rise_mps: 1.5, gravity_mps2: 0.0, drag_per_s: 0.0, drift: 0.0)),
+                (entry: "fireball", count: 1, size: 2.1, time_ms: 800, spread_m: 4.0, tint: Plain, delay_ms: 180, motion: (spread_mps: 1.0, rise_mps: 2.5, gravity_mps2: 0.0, drag_per_s: 0.0, drift: 0.0)),
+                (entry: "earth", count: 1, size: 2.0, time_ms: 1300, spread_m: 0.0, tint: Ground),
                 (entry: "dust", count: 4, size: 1.6, time_ms: 1300, spread_m: 3.0, tint: Ground, motion: (spread_mps: 12.0, rise_mps: 0.5, gravity_mps2: 0.0, drag_per_s: 3.0, drift: 0.2)),
                 (entry: "chunk", count: 4, size: 2.0, time_ms: 1400, spread_m: 3.0, tint: Plain, motion: (spread_mps: 8.0, rise_mps: 6.9, gravity_mps2: 9.8, drag_per_s: 0.0, drift: 0.0)),
                 (entry: "ember", count: 4, size: 1.5, time_ms: 1200, spread_m: 3.0, tint: Plain, motion: (spread_mps: 8.0, rise_mps: 7.2, gravity_mps2: 12.0, drag_per_s: 0.5, drift: 0.3)),

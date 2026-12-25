@@ -10,8 +10,13 @@ use sf_render::sprite::{SpriteEntry, SpriteInstance, SpriteSheet};
 use sf_render::style::srgb_to_linear;
 
 fn entries() -> Vec<SpriteEntry> {
-    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
-    SpriteSheet::load(&assets).unwrap().entries
+    // Read once: a test asks for them for every number it takes.
+    static ENTRIES: std::sync::OnceLock<Vec<SpriteEntry>> = std::sync::OnceLock::new();
+    let load = || {
+        let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+        SpriteSheet::load(&assets).unwrap().entries
+    };
+    ENTRIES.get_or_init(load).clone()
 }
 
 fn book_of(table: &SpriteTable) -> SpriteBook {
@@ -280,7 +285,7 @@ fn over_the_budget_wisps_go_first_the_oldest_first_and_flashes_never() {
     let all = run(1000.0);
     assert_eq!(all.counters().sprites_dropped, 0);
     let (mut partly, mut last) = (0, usize::MAX);
-    for screens in (0..60).map(|k| 40.0 * 0.88_f32.powi(k)) {
+    for screens in (0..120).map(|k| 40.0 * 0.95_f32.powi(k)) {
         let p = run(screens);
         assert_eq!(count(&p, "muzzle_cannon"), 12, "{screens}");
         // Nothing of an entry is gone while there is still one of an entry before it.
@@ -297,9 +302,16 @@ fn over_the_budget_wisps_go_first_the_oldest_first_and_flashes_never() {
         if wisps.0 > 0 && wisps.0 < wisps.1 {
             partly += 1;
             // The oldest are the ones that went: what is left are the last of the full list.
-            let xs =
-                |p: &FxPlayer| -> Vec<_> { of(p, "wisp").iter().map(|s| s.pos_scale).collect() };
+            let xs = |p: &FxPlayer| -> Vec<_> {
+                of(p, "wisp")
+                    .iter()
+                    .map(|s| s.pos_scale[..3].to_vec())
+                    .collect()
+            };
             assert_eq!(xs(&p)[..], xs(&all)[wisps.1 - wisps.0..]);
+            // They were drawn smaller before the first of them went.
+            let side = |p: &FxPlayer| of(p, "wisp").last().unwrap().pos_scale[3];
+            assert!((side(&p) / side(&all) - 0.5).abs() < 1e-3);
         }
         let n = p.sprites_and_lights().0.len();
         assert!(n <= last, "{screens}");
@@ -364,6 +376,17 @@ fn nothing_the_player_does_not_see_is_handed_over() {
         enemy(death(6.0, false)),
     ];
     assert_eq!(run(&far, &events), (0, 0));
+    // A shell of somebody else that flies in the shroud.
+    let shell = |hidden| {
+        let tank = "light_tank";
+        let kind = ProjectileKind::Straight;
+        let snap = super::tests::projectile_between(tank, tank, kind, true, hidden);
+        let f = super::tests::frame_over(&snap, kind);
+        let mut p = player_of(&roomy());
+        p.frame(&snap, &FlatGround::default(), &f);
+        count(&p, "spark")
+    };
+    assert_eq!((shell(true), shell(false)), (0, 1));
     let (s, l) = run(&near, &events);
     assert!(s > 0 && l == 3);
     // A shot in sight at a target out of sight, and the other way round: no streak tells where it goes or comes from.
@@ -377,6 +400,154 @@ fn nothing_the_player_does_not_see_is_handed_over() {
     assert_eq!(run(&near, &[shot, away(hit(gun, true, false))]).0, 1);
     // Three pieces of the hit, which waits for no streak.
     assert_eq!(run(&near, &[away(fire(gun)), struck]).0, 3);
+}
+
+/// The local player's own hit in the shroud is shown, but looks the same whatever it hit there.
+#[test]
+fn an_own_hit_in_the_shroud_does_not_tell_what_it_hit() {
+    let run = |scout, body_m| {
+        let mut p = player_of(&roomy());
+        let snap = super::tests::vision_snapshot(scout);
+        p.push_events(&[on(hit(weapon("rifle"), true, false), body_m)]);
+        p.push_events(&[on(hit(weapon("cannon"), true, false), body_m)]);
+        p.frame(&snap, &FlatGround::default(), &now());
+        let (s, l) = p.sprites_and_lights();
+        (s.to_vec(), l.to_vec())
+    };
+    let shroud = (50, 50);
+    let nothing = run(shroud, 0.0);
+    assert!(!nothing.0.is_empty() && nothing.1.len() == 1);
+    assert_eq!(run(shroud, 6.0), nothing);
+    assert_ne!(run((4, 4), 6.0), run((4, 4), 0.0), "in sight it does");
+}
+
+/// What has not begun yet does not begin when its place is hidden by then; the player's own does.
+#[test]
+fn what_has_not_begun_goes_when_its_place_is_hidden() {
+    let smoke = |then, player| {
+        let mut p = player_of(&roomy());
+        let see = super::tests::vision_snapshot((4, 4));
+        p.push_events(&[FxEvent {
+            player,
+            ..death(6.0, false)
+        }]);
+        let ground = FlatGround::default();
+        p.frame(&see, &ground, &now());
+        assert_eq!((count(&p, "wisp"), count(&p, "earth")), (0, 1));
+        let later = super::tests::vision_snapshot(then);
+        for _ in 0..3 {
+            p.frame(&later, &ground, &FxFrame { dt: 0.1, ..now() });
+        }
+        // What had begun plays on.
+        assert_eq!(count(&p, "earth"), 1);
+        count(&p, "wisp")
+    };
+    assert_eq!(smoke((4, 4), 1), 6);
+    assert_eq!(smoke((50, 50), 1), 0);
+    assert_eq!(smoke((50, 50), 0), 6);
+}
+
+/// With icons only nothing is written, and nothing goes for the budget.
+#[test]
+fn nothing_is_drawn_when_the_effects_have_no_weight_left() {
+    let mut p = player_of(&SpriteTable::embedded());
+    p.push_events(&vec![death(8.0, true); 20]);
+    p.frame(&snapshot_at(1), &FlatGround::default(), &frame(0.0, 200.0));
+    let (s, l) = p.sprites_and_lights();
+    assert_eq!((s.len(), l.len(), p.counters().sprites_dropped), (0, 0, 0));
+}
+
+/// The camera of the game at `zoom` over (`x`, `z`), in a window of 1920 x 1080.
+fn play(zoom: f64, x: f64, z: f64) -> FxFrame {
+    use sf_render::camera::{Camera, CameraConfig};
+    let mut c = Camera::new(CameraConfig::default(), 1920, 1080);
+    c.set_zoom(zoom);
+    c.set_focus(sf_render::glam::DVec2::new(x, z));
+    FxFrame {
+        view_proj: c.view_proj(),
+        focal_px: 540.0 / (22.5_f32).to_radians().tan(),
+        viewport: [1920.0, 1080.0],
+        ..now()
+    }
+}
+
+/// The most the sprites of `events` cover over their whole life at `zoom`, in screens, and how many went for the budget.
+fn life(table: &SpriteTable, events: &[FxEvent], zoom: f64) -> (f32, u64) {
+    let entries = entries();
+    let mut p = player_of(table);
+    p.push_events(events);
+    let f = play(zoom, 200.0, 200.0);
+    let mut most: f32 = 0.0;
+    for k in 0..140 {
+        let dt = if k == 0 { 0.0 } else { 0.025 };
+        p.frame(
+            &snapshot_at(1),
+            &FlatGround::default(),
+            &FxFrame { dt, ..f },
+        );
+        let fill: f32 = p
+            .sprites_and_lights()
+            .0
+            .iter()
+            .map(|s| s.fill_px(&entries[s.anim[0] as usize], f.view_proj, (1920, 1080)))
+            .sum();
+        most = most.max(fill / (1920.0 * 1080.0));
+    }
+    assert_eq!(p.sprites_and_lights().0.len(), 0, "all is over");
+    (most, p.counters().sprites_dropped)
+}
+
+/// One death by itself is whole at every zoom of play, and so is the smoke of two vehicles that die together.
+#[test]
+fn a_lone_death_drops_nothing_over_its_whole_life() {
+    let table = SpriteTable::embedded();
+    let at = |x: f32, size, structure| FxEvent {
+        pos: [x, 200.0],
+        ..death(size, structure)
+    };
+    for zoom in [0.12, 0.15, 0.17, 0.2, 0.25, 0.3] {
+        for (size, structure) in [(1.6, false), (4.8, false), (6.0, false), (8.0, true)] {
+            let events = [at(200.0, size, structure)];
+            let (most, dropped) = life(&table, &events, zoom);
+            assert_eq!(dropped, 0, "{size} m at {zoom}");
+            assert!(most > 0.0 && most <= 0.5, "{most}");
+        }
+    }
+    let two = [at(196.0, 6.0, false), at(206.0, 6.0, false)];
+    assert!(life(&roomy(), &two, 0.3).0 > 0.5, "it is over the budget");
+    let (most, dropped) = life(&table, &two, 0.3);
+    assert!(dropped == 0 && most <= 0.5, "{dropped} went, {most}");
+}
+
+/// Smoke that was drawn smaller for the budget grows back, and not in one frame.
+#[test]
+fn shrunk_smoke_grows_back_step_by_step() {
+    let mut p = player_of(&SpriteTable::embedded());
+    p.push_events(&[FxEvent {
+        pos: [200.0, 200.0],
+        ..death(6.0, false)
+    }]);
+    let f = play(0.12, 200.0, 200.0);
+    let mut sides = Vec::new();
+    for _ in 0..80 {
+        p.frame(
+            &snapshot_at(1),
+            &FlatGround::default(),
+            &FxFrame { dt: 0.025, ..f },
+        );
+        // On the screen, in pixels.
+        sides.extend(of(&p, "wisp").first().map(|s| {
+            let w = (f.view_proj * Vec3::from_slice(&s.pos_scale[..3]).extend(1.0)).w;
+            3.0 * s.pos_scale[3] * f.focal_px / w
+        }));
+    }
+    let least = sides.iter().copied().fold(f32::MAX, f32::min);
+    assert!((128.0..240.0).contains(&least), "{sides:?}");
+    assert!((sides.last().unwrap() - 256.0).abs() < 0.1, "{sides:?}");
+    // 1.5 of its side a second is 9.6 pixels in a frame.
+    for w in sides.windows(2) {
+        assert!(w[1] - w[0] < 9.7, "{sides:?}");
+    }
 }
 
 #[test]
@@ -415,6 +586,74 @@ fn a_projectile_is_one_spark_along_its_way_in_place_of_the_dots() {
         let axis = Vec3::from_slice(&s.axis_mode[..3]);
         axis.dot(way) > 0.95
     }));
+    // Its tail reaches no further back than where it was first seen, here the barrel.
+    let long = |s: &SpriteInstance| Vec3::from_slice(&s.axis_mode[..3]).length();
+    assert!(
+        sparks.iter().all(|s| (long(s) - 1.0).abs() < 1e-3),
+        "{sparks:?}"
+    );
+    let mut p = player_of(&roomy());
+    let mut last = Vec3::ZERO;
+    for (k, alpha) in [0.0, 0.5, 1.0].into_iter().enumerate() {
+        p.frame(&snap, &FlatGround::default(), &FxFrame { alpha, ..f });
+        let s = of(&p, "spark")[0];
+        let head = Vec3::from_slice(&s.pos_scale[..3]);
+        let spark = entries().into_iter().find(|e| e.name == "spark").unwrap();
+        let own = spark.world_m[0] * s.pos_scale[3];
+        if k == 0 {
+            last = head;
+        }
+        let want = head.distance(last).min(3.0).max(own);
+        assert!(
+            (long(&s) * own - want).abs() < 1e-2,
+            "{alpha}: {} of {want}",
+            long(&s) * own
+        );
+    }
+}
+
+/// What the projectiles cover counts for the budget: with it full of them, smoke goes and they stay.
+#[test]
+fn projectiles_count_in_the_fill_and_always_have_room() {
+    let kind = ProjectileKind::Straight;
+    let snap = super::tests::projectile_snapshot("light_tank", "light_tank", kind, true);
+    let f = super::tests::frame_over(&snap, kind);
+    let q = snap.projectiles().iter().find(|q| q.kind == kind).unwrap();
+    let puff = FxEvent {
+        tick: snap.tick().0 - 1,
+        pos: vec2_cells_to_metres(q.pos),
+        ..hit(weapon("howitzer"), true, true)
+    };
+    let run = |table: &SpriteTable, events: &[FxEvent]| {
+        let mut p = player_of(table);
+        p.push_events(events);
+        p.frame(&snap, &FlatGround::default(), &f);
+        p
+    };
+    let entries = entries();
+    let fill = |p: &FxPlayer| -> f32 {
+        let size = (f.viewport[0] as u32, f.viewport[1] as u32);
+        let all = p.sprites_and_lights().0.iter();
+        all.map(|s| s.fill_px(&entries[s.anim[0] as usize], f.view_proj, size))
+            .sum()
+    };
+    let sparks = fill(&run(&roomy(), &[]));
+    assert!(sparks > 0.0);
+    // Room for the hit alone, but not for the hit and the spark.
+    let all = fill(&run(&roomy(), &[puff]));
+    let mut t = roomy();
+    t.fill.shrink.clear();
+    t.fill.max_fill_screens = (all - 0.5 * sparks) / (f.viewport[0] * f.viewport[1]);
+    let p = run(&t, &[puff]);
+    assert_eq!(p.counters().sprites_dropped, 1);
+    assert_eq!(count(&p, "spark"), 1);
+    // More sprites than the renderer takes: the projectile is still among the first so many.
+    let p = run(&roomy(), &vec![puff; 400]);
+    let n = p.sprites_and_lights().0.len();
+    assert_eq!(
+        (n, count(&p, "spark")),
+        (sf_render::sprite::SPRITE_CAPACITY, 1)
+    );
 }
 use sf_render::glam::Vec3;
 
@@ -561,31 +800,64 @@ fn the_second_fireball_of_a_death_comes_later() {
     assert_eq!(on(end - first), 0);
 }
 
-/// The hull does not cut the fire and the smoke of a death off: they are drawn nearer to the eye than where they are, at
-/// the same place on the screen. What comes out of the ground stays on it.
+/// The hull does not cut the fire of a death off: it is drawn nearer to the eye, at the same place and size on the screen,
+/// also far from its middle. Smoke and what comes out of the ground stay where they are.
 #[test]
 fn the_fire_of_a_death_is_drawn_in_front_of_the_hull() {
-    let p = shown(&[death(6.0, false)]);
-    let vp = now().view_proj;
-    let forward = vp.row(3).truncate().normalize();
-    let fire = Vec3::from_slice(&of(&p, "fireball")[0].pos_scale[..3]);
-    let place = Effects::embedded().placement;
-    let middle = Vec3::new(12.0, place.hit_height_m + place.death_lift_m, 12.0);
-    assert!((fire - (middle - forward * 3.5)).length() < 1e-3, "{fire}");
-    // The black smoke stands on the ground: cards of 6.6 to 7.8 m have their middle four fifths of a half over it.
-    let mut later = p;
-    for _ in 0..3 {
-        let f = FxFrame { dt: 0.1, ..now() };
-        later.frame(&snapshot_at(1), &FlatGround::default(), &f);
+    // The death is right and up of the middle of the screen.
+    let f = play(0.3, 180.0, 208.0);
+    let run = |nearer_m: f32| {
+        let mut t = roomy();
+        t.death.vehicle.nearer_m = nearer_m;
+        let mut p = player_of(&t);
+        p.push_events(&[FxEvent {
+            pos: [200.0, 200.0],
+            ..death(6.0, false)
+        }]);
+        for dt in [0.0, 0.1, 0.1, 0.1] {
+            p.frame(
+                &snapshot_at(1),
+                &FlatGround::default(),
+                &FxFrame { dt, ..f },
+            );
+        }
+        p
+    };
+    // Where it is on the screen (-1 to 1), how large in pixels and how far off in metres.
+    let seen = |s: &SpriteInstance| {
+        let c = f.view_proj * Vec3::from_slice(&s.pos_scale[..3]).extend(1.0);
+        (
+            [c.x / c.w, c.y / c.w],
+            3.5 * s.pos_scale[3] * f.focal_px / c.w,
+            c.w,
+        )
+    };
+    let near = SpriteTable::embedded().death.vehicle.nearer_m;
+    assert_eq!(near, 3.5);
+    let (flat, pulled) = (run(0.0), run(near));
+    let fires = (of(&flat, "fireball"), of(&pulled, "fireball"));
+    assert_eq!((fires.0.len(), fires.1.len()), (2, 2));
+    for (a, b) in fires.0.iter().zip(&fires.1) {
+        let (a, b) = (seen(a), seen(b));
+        assert!(a.0[0] > 0.3 && a.0[1] > 0.1, "off the middle: {a:?}");
+        for k in 0..2 {
+            assert!((a.0[k] - b.0[k]).abs() < 1e-3, "{a:?} {b:?}");
+        }
+        assert!((a.1 - b.1).abs() < 0.1, "as large: {a:?} {b:?}");
+        assert!((2.5..3.6).contains(&(a.2 - b.2)), "nearer: {a:?} {b:?}");
     }
-    let smoke = of(&later, "wisp");
-    assert!(!smoke.is_empty());
-    for s in &smoke {
-        let y = s.pos_scale[1] + forward.y * 3.5;
-        assert!((2.6..3.7).contains(&y), "{y}");
+    for name in ["wisp", "earth", "dust", "chunk", "ember"] {
+        assert!(!of(&flat, name).is_empty());
+        assert_eq!(of(&flat, name), of(&pulled, name), "{name} stays");
     }
-    let earth = of(&later, "earth")[0].pos_scale;
-    assert_eq!((earth[0], earth[2]), (12.0, 12.0));
+    // The black smoke stands on the ground: cards of 7.2 to 8.4 m have their middle four fifths of a half over it, and
+    // have climbed for a tenth of a second.
+    for s in &of(&pulled, "wisp") {
+        let y = s.pos_scale[1];
+        assert!((2.8..4.0).contains(&y), "{y}");
+    }
+    let earth = of(&pulled, "earth")[0].pos_scale;
+    assert_eq!((earth[0], earth[2]), (200.0, 200.0));
 }
 
 /// The zoom of play counts as "middle", where a shot shows half its pieces; a blast shows all of them there.

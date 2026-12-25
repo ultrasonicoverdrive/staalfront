@@ -787,7 +787,13 @@ impl SimSnapshot {
     /// always, the local player's own things always (`player`), else when the cell it is in is visible.
     /// The test of effects: a flash, a hit, a death, a tracer. A position off the map is hidden.
     pub fn shown_at_metres(&self, pos: [f32; 2], player: PlayerId) -> bool {
-        if self.fog_version.is_none() || player == self.local {
+        player == self.local || self.seen_at_metres(pos)
+    }
+
+    /// Whether the local player sees the cell at `pos` (metres, `[x, z]`) now, whoever has something there: always in a
+    /// world without vision rules, never off the map.
+    pub fn seen_at_metres(&self, pos: [f32; 2]) -> bool {
+        if self.fog_version.is_none() {
             return true;
         }
         let cell = sf_math::render_bridge::METRES_PER_CELL;

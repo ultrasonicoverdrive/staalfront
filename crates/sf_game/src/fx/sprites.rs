@@ -10,11 +10,12 @@
 
 use sf_data::sprite_table::{Light, Piece, SpriteTable, Tint};
 use sf_data::units::Projectile;
-use sf_render::glam::{Mat4, Vec3};
+use sf_render::glam::{Mat4, Vec3, Vec4};
 use sf_render::sprite::{
     FxLight, SPRITE_CAPACITY, SpriteEntry, SpriteInstance, Turn, lights_in_budget_into,
 };
 use sf_render::style::srgb_to_linear;
+use sf_sim::ProjectileId;
 
 use super::*;
 
@@ -31,6 +32,8 @@ const CLOUD_RISE: f32 = 0.08;
 const BLOWN_WITHIN: f32 = 0.9;
 /// A hit on a vehicle or a structure shows its sparks and fire this high: on the hull and not inside it, metres.
 const ARMOUR_HIT_M: f32 = 1.8;
+/// `nearer_m` brings nothing nearer than this share of the way to the eye.
+const MOST_NEARER: f32 = 0.5;
 /// Where a man is hit: his chest, metres. The end of a streak.
 pub(super) const BODY_HIT_M: f32 = 1.0;
 
@@ -114,6 +117,7 @@ struct Live {
     scale: f32,
     /// Metres towards the eye.
     pull_m: f32,
+    source: Source,
     tint: [f32; 3],
     opacity: f32,
     /// A number of its own, `0..1`: its variant, its turn or its mirror.
@@ -124,8 +128,31 @@ struct Live {
 #[derive(Clone, Copy, Debug)]
 struct LiveLight {
     at: Vec3,
+    source: Source,
     def: LightDef,
     age: f32,
+}
+
+/// Where an event was, metres, and whose it is: what the fog asks about it.
+pub(super) type Source = ([f32; 2], u8);
+
+/// A projectile in flight this frame.
+#[derive(Clone, Copy, Debug)]
+struct Flying {
+    head: Vec3,
+    way: Vec3,
+    own: u64,
+    /// How far it has come since it was first seen, metres.
+    flown_m: f32,
+}
+
+/// Where a projectile was first seen: its tail does not reach behind that.
+#[derive(Clone, Copy, Debug)]
+struct Launch {
+    id: ProjectileId,
+    from: Vec3,
+    /// It was there this frame.
+    still: bool,
 }
 
 /// Where and how an event happens.
@@ -142,8 +169,9 @@ pub(super) struct Place {
     pub seed: u64,
     /// Seconds until it begins.
     pub delay: f32,
-    /// Its books that do not come out of the ground are drawn this much nearer to the eye, metres.
+    /// Its fireballs are drawn this much nearer to the eye, metres.
     pub pull_m: f32,
+    pub source: Source,
 }
 
 /// The camera of the frame and what the clouds take from the scene.
@@ -164,7 +192,14 @@ pub struct SpriteBook {
     entries: Vec<SpriteEntry>,
     /// Smallest and largest on the screen, by entry.
     px: Vec<[f32; 2]>,
-    /// Entries in the order they go when the fill is over its budget.
+    /// Entries that are drawn smaller when the fill is over its budget, first to last, with the least share of their side.
+    shrink: Vec<(u8, f32)>,
+    /// Of `shrink`: the share of the last frame.
+    side: Vec<f32>,
+    grow_back_per_s: f32,
+    /// The seconds the last [`SpriteBook::update`] moved on.
+    dt: f32,
+    /// Entries in the order they go when that is not enough.
     drop_order: Vec<u8>,
     max_fill_screens: f32,
     max_lights: usize,
@@ -182,8 +217,9 @@ pub struct SpriteBook {
     ground: Vec<[f32; 3]>,
     live: Vec<Live>,
     lights: Vec<LiveLight>,
-    /// The head and the way of every projectile of the frame.
-    flying: Vec<(Vec3, Vec3, u64)>,
+    flying: Vec<Flying>,
+    /// By id.
+    launches: Vec<Launch>,
     out: Vec<SpriteInstance>,
     /// Of `out`: which one of `live` it is (`u32::MAX` for a projectile), its entry and the pixels it covers.
     of: Vec<(u32, u8, f32)>,
@@ -315,8 +351,16 @@ impl SpriteBook {
             ground[usize::from(t.id)] = colour(&t.name);
         }
         let d = &table.death;
+        let shrink = table.fill.shrink.iter();
+        let shrink = shrink
+            .map(|(n, least)| Ok((index(n)?, *least)))
+            .collect::<Result<Vec<_>, String>>()?;
         Ok(SpriteBook {
             px,
+            side: vec![1.0; shrink.len()],
+            shrink,
+            grow_back_per_s: table.fill.grow_back_per_s,
+            dt: 0.0,
             drop_order: table
                 .fill
                 .drop_order
@@ -345,6 +389,7 @@ impl SpriteBook {
             live: Vec::with_capacity(SPRITE_CAPACITY),
             lights: Vec::with_capacity(LIVE_LIGHTS),
             flying: Vec::with_capacity(SPRITE_CAPACITY),
+            launches: Vec::with_capacity(SPRITE_CAPACITY),
             out: Vec::with_capacity(2 * SPRITE_CAPACITY),
             of: Vec::with_capacity(2 * SPRITE_CAPACITY),
             newest: Vec::with_capacity(LIVE_LIGHTS),
@@ -371,11 +416,12 @@ impl SpriteBook {
 
     /// The room of every list that is kept from frame to frame.
     #[cfg(test)]
-    pub(super) fn rooms(&self) -> [usize; 7] {
+    pub(super) fn rooms(&self) -> [usize; 8] {
         [
             self.live.capacity(),
             self.lights.capacity(),
             self.flying.capacity(),
+            self.launches.capacity(),
             self.out.capacity(),
             self.of.capacity(),
             self.newest.capacity(),
@@ -436,6 +482,7 @@ impl SpriteBook {
                 life: s.time_s,
                 scale: s.size,
                 pull_m: 0.0,
+                source: from.source,
                 tint: [TRACER_LIGHT; 3],
                 opacity: 1.0,
                 own: Dice::of(from.seed, 99, 0).next(),
@@ -500,64 +547,129 @@ impl SpriteBook {
         light(&mut self.lights, row.light, place);
     }
 
-    /// A projectile in flight this frame.
-    pub(super) fn flying(&mut self, head: [f32; 3], way: [f32; 3], own: u64) {
-        if self.flying.len() < SPRITE_CAPACITY {
-            self.flying
-                .push((Vec3::from_array(head), Vec3::from_array(way), own));
+    /// A projectile in flight this frame, seen by the player. Without a `way` (in the tick it leaves the barrel) it is not
+    /// drawn, only where it began is kept.
+    pub(super) fn flying(&mut self, id: ProjectileId, head: [f32; 3], way: Option<[f32; 3]>) {
+        let head = Vec3::from_array(head);
+        let from = match self.launches.binary_search_by_key(&id, |l| l.id) {
+            Ok(i) => {
+                self.launches[i].still = true;
+                self.launches[i].from
+            }
+            Err(_) if self.launches.len() == SPRITE_CAPACITY => return,
+            Err(i) => {
+                let still = true;
+                let from = head;
+                self.launches.insert(i, Launch { id, from, still });
+                from
+            }
+        };
+        if let Some(way) = way.filter(|_| self.flying.len() < SPRITE_CAPACITY) {
+            self.flying.push(Flying {
+                head,
+                way: Vec3::from_array(way),
+                own: u64::from(id.index()),
+                flown_m: head.distance(from),
+            });
         }
     }
 
-    /// Moves what is alive on by `dt` seconds.
-    pub(super) fn update(&mut self, dt: f32) {
+    /// Moves what is alive on by `dt` seconds. What has not begun yet goes when `shown` no longer shows its event.
+    pub(super) fn update(&mut self, dt: f32, shown: &dyn Fn(Source) -> bool) {
+        self.dt = dt;
         self.live.retain_mut(|s| {
+            let hidden = s.age < 0.0 && !shown(s.source);
             s.age += dt;
-            s.age < s.life && !s.dead
+            s.age < s.life && !s.dead && !hidden
         });
         self.lights.retain_mut(|l| {
+            let hidden = l.age < 0.0 && !shown(l.source);
             l.age += dt;
-            l.age < l.def.time_s
+            l.age < l.def.time_s && !hidden
         });
         self.flying.clear();
+        self.launches
+            .retain_mut(|l| std::mem::replace(&mut l.still, false));
     }
 
     /// Writes the sprites and lights of the frame, within their budgets.
     pub(super) fn emit(&mut self, v: &SpriteView) {
         self.out.clear();
         self.of.clear();
-        let mut fill = 0.0;
-        let forward = v.view_proj.row(3).truncate().normalize_or_zero();
+        self.lit.clear();
+        if v.weight <= 0.0 {
+            // Icons only: nothing of it would be seen.
+            return;
+        }
+        let size = (v.viewport[0] as u32, v.viewport[1] as u32);
+        let eye = eye_of(v.view_proj);
         for (i, s) in self.live.iter().enumerate() {
             if s.age < 0.0 {
                 continue;
             }
             let e = &self.entries[usize::from(s.entry)];
-            let at = s.at(v.wind) - forward * s.pull_m;
+            let at = s.at(v.wind);
             let Some(scale) = fit(e, at, s.scale, self.px[usize::from(s.entry)], v) else {
                 continue;
             };
-            let sprite = s.sprite(e, at, scale, v);
-            let px = sprite.fill_px(e, v.view_proj, (v.viewport[0] as u32, v.viewport[1] as u32));
-            fill += px;
+            // Nearer to the eye along the ray to it, and smaller by as much: it covers the same pixels.
+            let near = eye.map_or(0.0, |eye| {
+                (s.pull_m / eye.distance(at).max(0.01)).min(MOST_NEARER)
+            });
+            let at = at.lerp(eye.unwrap_or(at), near);
+            let sprite = s.sprite(e, at, scale * (1.0 - near), v);
+            let px = sprite.fill_px(e, v.view_proj, size);
             self.out.push(sprite);
             self.of.push((i as u32, s.entry, px));
         }
-        let (entry, size, length_m) = self.projectile;
+        let (entry, projectile_size, length_m) = self.projectile;
         let e = &self.entries[usize::from(entry)];
-        for &(at, way, own) in &self.flying {
-            if let Some(scale) = fit(e, at, size, self.px[usize::from(entry)], v) {
-                let sprite = SpriteInstance::along(usize::from(entry), at, scale, way, false)
-                    .stretched(stretch(e, scale, length_m))
-                    .frame((own % u64::from(e.frames)) as f32)
+        // The renderer takes so many and no more: the oldest of the rest make room for the projectiles.
+        let over = (self.out.len() + self.flying.len()).saturating_sub(SPRITE_CAPACITY);
+        self.out.drain(..over);
+        self.of.drain(..over);
+        for f in &self.flying {
+            if let Some(scale) = fit(e, f.head, projectile_size, self.px[usize::from(entry)], v) {
+                let sprite = SpriteInstance::along(usize::from(entry), f.head, scale, f.way, false)
+                    .stretched(stretch(e, scale, length_m.min(f.flown_m)))
+                    .frame((f.own % u64::from(e.frames)) as f32)
                     .fade_m(0.05)
                     .colour(e.colour([TRACER_LIGHT; 3], v.weight, v.light));
+                let px = sprite.fill_px(e, v.view_proj, size);
                 self.out.push(sprite);
-                self.of.push((u32::MAX, entry, 0.0));
+                self.of.push((u32::MAX, entry, px));
             }
         }
-        // Over the budget: from the first of the drop order to the last, the oldest of an entry first. What goes is gone
-        // for good, so nothing comes back a frame later.
         let budget = self.max_fill_screens * v.viewport[0] * v.viewport[1];
+        let mut fill: f32 = self.of.iter().map(|o| o.2).sum();
+        // Over the budget: first some are drawn smaller, as much as is needed, and grow back later.
+        // A hair under it, so that rounding drops nothing.
+        let mut over = fill - 0.999 * budget;
+        for (&(entry, least), side) in self.shrink.iter().zip(&mut self.side) {
+            let grown = (*side + self.grow_back_per_s * self.dt).min(1.0);
+            if over <= 0.0 && grown >= 1.0 {
+                *side = 1.0;
+                continue;
+            }
+            let all: f32 = self.of.iter().filter(|o| o.1 == entry).map(|o| o.2).sum();
+            let need = if all > 0.0 {
+                (1.0 - over / all).clamp(least * least, 1.0).sqrt()
+            } else {
+                1.0
+            };
+            *side = need.min(grown);
+            let area = *side * *side;
+            for (sprite, of) in self.out.iter_mut().zip(&mut self.of) {
+                if of.1 == entry {
+                    sprite.pos_scale[3] *= *side;
+                    of.2 *= area;
+                }
+            }
+            over -= all * (1.0 - area);
+            fill -= all * (1.0 - area);
+        }
+        // Then, from the first of the drop order to the last, the oldest of an entry first. What goes is gone for good, so
+        // nothing comes back a frame later.
         for &entry in &self.drop_order {
             for (sprite, (i, of, px)) in self.out.iter_mut().zip(&mut self.of) {
                 if fill <= budget {
@@ -584,12 +696,19 @@ impl SpriteBook {
         lights_in_budget_into(
             &self.newest,
             v.view_proj,
-            (v.viewport[0] as u32, v.viewport[1] as u32),
+            size,
             self.max_light_screens,
             &mut self.lit,
         );
         self.lit.truncate(self.max_lights);
     }
+}
+
+/// Where the camera is; `None` for one without a place (all rays parallel).
+fn eye_of(view_proj: Mat4) -> Option<Vec3> {
+    let e = view_proj.inverse() * Vec4::Z;
+    let at = e.truncate() / e.w;
+    at.is_finite().then_some(at)
 }
 
 /// The scale at which `e` is no smaller and no larger on the screen than its limits; `None` when it is not in view.
@@ -621,6 +740,7 @@ fn light(lights: &mut Vec<LiveLight>, def: Option<LightDef>, place: &Place) {
         // Over the ground, so that it lies in a pool round the event.
         at: Vec3::new(place.at.x, place.at.y.max(place.ground + 1.0), place.at.z),
         def,
+        source: place.source,
         age: -place.delay,
     });
 }
@@ -716,11 +836,13 @@ fn spawn(
                     age: -place.delay - p.delay_s,
                     life: p.time_s,
                     scale: p.size,
-                    pull_m: if e.is_book() && p.tint != Tint::Ground {
+                    // Only fire: smoke before the hull would hide the men in front of the wreck as well.
+                    pull_m: if e.is_book() && !e.lit {
                         place.pull_m
                     } else {
                         0.0
                     },
+                    source: place.source,
                     tint,
                     opacity,
                     own: dice.next(),

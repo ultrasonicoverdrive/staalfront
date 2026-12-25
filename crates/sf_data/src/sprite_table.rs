@@ -267,6 +267,11 @@ pub struct FlameTable {
 pub struct Fill {
     /// The quads of a frame cover at most this many screens of area together, `0.05..=4.0`.
     pub max_fill_screens: f32,
+    /// Drawn smaller before anything is dropped, first to last: the entry and the least share of its side,
+    /// `0.25..=1.0`. Each is in `drop_order`.
+    pub shrink: Vec<(String, f32)>,
+    /// How fast they grow back when there is room again, in shares of the side a second, `0.1..=20.0`.
+    pub grow_back_per_s: f32,
     /// The entries dropped first to last (the oldest of one entry first); a muzzle flash may not be here.
     pub drop_order: Vec<String>,
     /// The entries that are drawn even when they alone are over the budget. Every entry with size limits
@@ -489,6 +494,13 @@ impl SpriteTable {
                 }
             }
         }
+        for (i, (name, least)) in t.fill.shrink.iter().enumerate() {
+            range_f(&format!("fill.shrink \"{name}\""), *least, 0.25, 1.0)?;
+            if t.fill.shrink[..i].iter().any(|(n, _)| n == name) {
+                return Err(format!("fill.shrink has \"{name}\" twice"));
+            }
+        }
+        range_f("fill.grow_back_per_s", t.fill.grow_back_per_s, 0.1, 20.0)?;
         for (name, l) in &t.entries {
             range_f(&format!("entries \"{name}\" min_px"), l.min_px, 1.0, 64.0)?;
             range_f(
@@ -632,6 +644,13 @@ impl SpriteTable {
             if e.kind.is_muzzle() {
                 return Err(format!(
                     "fill.drop_order has \"{name}\": a muzzle flash is never dropped"
+                ));
+            }
+        }
+        for (name, _) in &self.fill.shrink {
+            if !self.fill.drop_order.contains(name) {
+                return Err(format!(
+                    "fill.shrink has \"{name}\", not in fill.drop_order"
                 ));
             }
         }
@@ -853,9 +872,12 @@ mod tests {
         assert_eq!(
             t.fill.drop_order,
             [
-                "wisp", "chunk", "ember", "earth", "dust", "fireball", "flame"
+                "wisp", "earth", "dust", "chunk", "ember", "fireball", "flame"
             ]
         );
+        let shrink = [("wisp", 0.5), ("dust", 0.7), ("earth", 0.7)];
+        assert_eq!(t.fill.shrink, shrink.map(|(n, s)| (n.to_owned(), s)));
+        assert_eq!(t.fill.grow_back_per_s, 1.5);
         assert_eq!(
             t.fill.never_drop,
             [
@@ -1053,7 +1075,7 @@ mod tests {
         let infantry = moving(piece("dust", 1, 0.35, 400, 0.2, Ground), low(1.0, 0.4));
         let small = vec![
             moving(
-                piece("fireball", 1, 2.0, 600, 0.0, Plain),
+                piece("fireball", 1, 2.1, 600, 0.0, Plain),
                 [0.0, 1.5, 0.0, 0.0, 0.0],
             ),
             piece("earth", 1, 1.0, 1100, 0.0, Ground),
@@ -1093,12 +1115,12 @@ mod tests {
         ];
         let vehicle = vec![
             moving(
-                piece("fireball", 1, 2.5, 650, 0.0, Plain),
+                piece("fireball", 1, 2.7, 650, 0.0, Plain),
                 [0.0, 1.5, 0.0, 0.0, 0.0],
             ),
             later(
                 moving(
-                    piece("fireball", 1, 1.7, 600, 2.0, Plain),
+                    piece("fireball", 1, 1.85, 600, 2.0, Plain),
                     [1.0, 2.0, 0.0, 0.0, 0.0],
                 ),
                 130,
@@ -1118,21 +1140,21 @@ mod tests {
             ),
             later(
                 moving(
-                    piece("wisp", 2, 2.6, 2800, 1.2, BlackSmoke),
+                    piece("wisp", 2, 2.8, 2800, 1.2, BlackSmoke),
                     [1.0, 1.0, 0.0, 1.5, 0.6],
                 ),
                 200,
             ),
             later(
                 moving(
-                    piece("wisp", 2, 2.4, 2800, 1.2, BlackSmoke),
+                    piece("wisp", 2, 2.6, 2800, 1.2, BlackSmoke),
                     [1.0, 2.8, 0.0, 1.5, 0.6],
                 ),
                 200,
             ),
             later(
                 moving(
-                    piece("wisp", 2, 2.2, 2800, 1.2, BlackSmoke),
+                    piece("wisp", 2, 2.4, 2800, 1.2, BlackSmoke),
                     [1.0, 4.6, 0.0, 1.5, 0.6],
                 ),
                 200,
@@ -1140,17 +1162,17 @@ mod tests {
         ];
         let structure = vec![
             moving(
-                piece("fireball", 2, 3.0, 900, 2.5, Plain),
+                piece("fireball", 2, 3.4, 900, 2.5, Plain),
                 [1.0, 1.5, 0.0, 0.0, 0.0],
             ),
             later(
                 moving(
-                    piece("fireball", 2, 1.8, 800, 4.0, Plain),
+                    piece("fireball", 1, 2.1, 800, 4.0, Plain),
                     [1.0, 2.5, 0.0, 0.0, 0.0],
                 ),
                 180,
             ),
-            piece("earth", 2, 1.5, 1300, 2.0, Ground),
+            piece("earth", 1, 2.0, 1300, 0.0, Ground),
             moving(
                 piece("dust", 4, 1.6, 1300, 3.0, Ground),
                 [12.0, 0.5, 0.0, 3.0, 0.2],
@@ -1439,6 +1461,11 @@ mod tests {
         );
         assert!(bad("max_fill_screens: 0.5", "max_fill_screens: NaN").is_err());
         says("\"chunk\", \"ember\"", "\"chunk\", \"chunk\"", "twice");
+        says("(\"wisp\", 0.5)", "(\"wisp\", 0.2)", "fill.shrink");
+        says("(\"wisp\", 0.5)", "(\"wisp\", 1.1)", "fill.shrink");
+        says("(\"wisp\", 0.5)", "(\"dust\", 0.5)", "twice");
+        says("grow_back_per_s: 1.5", "grow_back_per_s: 0.0", "grow_back");
+        says("grow_back_per_s: 1.5", "grow_back_per_s: 21.0", "grow_back");
         says(
             "(min_px: 64.0, max_px: 512.0)",
             "(min_px: 0.0, max_px: 512.0)",
@@ -1561,6 +1588,9 @@ mod tests {
         // A flash may not be dropped; the projectile must turn along its line.
         let e = err("drop_order: [\"wisp\"", "drop_order: [\"muzzle_rifle\"");
         assert!(e.contains("never dropped"), "{e}");
+        // Only what may go is drawn smaller.
+        let e = err("(\"wisp\", 0.5)", "(\"spark\", 0.5)");
+        assert!(e.contains("\"spark\", not in fill.drop_order"), "{e}");
         let e = err(
             "projectile: (entry: \"spark\"",
             "projectile: (entry: \"dust\"",

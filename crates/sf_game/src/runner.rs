@@ -5042,11 +5042,7 @@ impl App for Runner {
             );
             println!(
                 "summary: effect sprites {} (at most {} in a frame), {} went for the budget",
-                if self.sprite_sheet.is_some() {
-                    "on"
-                } else {
-                    "off"
-                },
+                if self.fx.has_sprites() { "on" } else { "off" },
                 c.sprites_peak,
                 c.sprites_dropped
             );
@@ -6285,6 +6281,66 @@ fn foliage_wind(
 
 #[cfg(test)]
 mod tests {
+    /// A missing or a broken atlas, and one without an entry of the table: the fight is puffs and discs, and says so.
+    #[test]
+    fn without_a_good_sprite_atlas_the_fight_is_puffs_and_discs() {
+        use super::{Options, Runner};
+        use crate::args::Preset;
+        let parse =
+            |line: &str| Options::parse(Preset::Game, line.split_whitespace().map(str::to_owned));
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+        let on = |o: &Options, dir: &std::path::Path| {
+            Runner::make_fx(None, Runner::make_sprites(o, dir).as_ref()).has_sprites()
+        };
+        let game = parse("");
+        assert!(on(&game, &assets));
+        assert!(!on(&parse("--sprites off"), &assets));
+        let dir = std::env::temp_dir().join(format!("sf_game_sprites_{}", std::process::id()));
+        assert!(!on(&game, &dir), "no file");
+        std::fs::create_dir_all(dir.join("fx")).unwrap();
+        let png = std::fs::read(assets.join("fx/fx_atlas.png")).unwrap();
+        for broken in [&png[..png.len() / 2], b"no picture"] {
+            std::fs::write(dir.join("fx/fx_atlas.png"), broken).unwrap();
+            assert!(!on(&game, &dir), "{} bytes", broken.len());
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+        // The atlas is read, but the table does not find its wisp in it.
+        let mut sheet = Runner::make_sprites(&game, &assets).unwrap();
+        sheet.entries.retain(|e| e.name != "wisp");
+        let mut fx = Runner::make_fx(None, Some(&sheet));
+        assert!(!fx.has_sprites());
+        // And a hit still shows something: a puff or a disc.
+        let mut world =
+            sf_sim::World::new(sf_sim::WorldConfig::new(1).with_map_size(8, 8)).unwrap();
+        world.step();
+        let snap = crate::sim_snapshot::SimSnapshot::capture(&world);
+        fx.push_events(&[crate::fx_events::FxEvent {
+            tick: 0,
+            kind: crate::fx_events::FxKind::Death {
+                wreck: true,
+                structure: false,
+            },
+            weapon: 0,
+            player: 0,
+            shooter: 0,
+            pos: [8.0, 8.0],
+            size: 6.0,
+            facing: 0,
+        }]);
+        let frame = crate::fx::FxFrame {
+            view_proj: sf_render::glam::Mat4::IDENTITY,
+            focal_px: 1000.0,
+            viewport: [1920.0, 1080.0],
+            model_weight: 1.0,
+            reference_px: 200.0,
+            icon_px: 18.0,
+            dt: 0.0,
+            alpha: 1.0,
+        };
+        fx.frame(&snap, &sf_render::FlatGround::default(), &frame);
+        assert!(fx.pool_stats().spawned > 0);
+    }
+
     /// The wind follows the game clock (sweep fix of WP11.11g): the same tick and alpha (a paused game
     /// holds both; alpha stays at 1) give the same wind however much wall time passes, and a later tick
     /// moves it.
