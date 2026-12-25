@@ -1,7 +1,6 @@
 # The burnt-out models of set v6 (WP11.12n-2)
 
-Not a game rule: how the wreck of a vehicle is built and painted. Nothing here reaches `sf_sim`, and the game does not draw
-these files yet (a wreck still takes one of the three neutral hulks, `destruction.md`). Two files:
+Not a game rule: how the wreck of a vehicle is built and painted. Nothing here reaches `sf_sim`, and since WP11.12n-3 the game draws them for the heavy tank (`by_unit` of `wrecks.ron`, `destruction.md`). Two files:
 `meridian_wreck_heavy_tank.glb` and `veyran_wreck_heavy_tank.glb`, from
 `cargo run -p sf_model_gen -- --set v6 --only wrecks`.
 
@@ -56,7 +55,8 @@ model. This holds for every `*_wreck_*` file, the older hulks too.
 
 ## Gaps
 
-* Not in the game yet, and the turret is always on and straight: four ways of breaking by pose are a later package.
+* The turret is always on and straight: four ways of breaking by pose are a later package.
 * Where a hole, a bent plate or a track link sits is in Rust, as in every recipe.
+* The whole-texture colour distance from the living tank is 9.8 (CIE76, Meridian), under the 12 of what is seen from above; the pinned measure is the top view.
 * Both sides share one recipe of damage, so the two wrecks are broken in the same places.
 * The far level has no cuts: its holes are dark faces on the plate.

@@ -6,6 +6,7 @@
 use std::sync::OnceLock;
 
 use serde::Deserialize;
+use sf_data::units::Faction;
 use sf_sim::WreckView;
 
 /// The text of `assets/config/wrecks.ron`, compiled in.
@@ -70,6 +71,10 @@ pub enum WreckWay {
 pub struct ByUnit {
     /// The unit id of `units.ron` (`heavy_tank`), checked against the definitions when the roster is built.
     pub unit: String,
+    /// The faction whose wreck this is; without one the entry serves every faction that has no entry of its own
+    /// for the unit (the living tank has a model per faction, so its wreck has one too).
+    #[serde(default)]
+    pub faction: Option<Faction>,
     /// The glTF file under `assets/`.
     pub model: String,
     /// The ways this unit's wreck may be broken, at least one, each once.
@@ -84,7 +89,7 @@ pub struct WreckLooks {
     pub colour: (u8, u8, u8),
     /// The vehicle wreck classes, light to heavy.
     pub vehicles: Vec<VehicleWreck>,
-    /// The wreck models of single unit kinds; a unit not listed takes its size class. Ships empty.
+    /// The wreck models of single unit kinds; a unit not listed takes its size class.
     pub by_unit: Vec<ByUnit>,
     /// The rubble models by footprint.
     pub rubble: Vec<Rubble>,
@@ -151,7 +156,11 @@ impl WreckLooks {
             ));
         }
         for (i, b) in self.by_unit.iter().enumerate() {
-            if b.unit.is_empty() || self.by_unit[..i].iter().any(|o| o.unit == b.unit) {
+            if b.unit.is_empty()
+                || self.by_unit[..i]
+                    .iter()
+                    .any(|o| o.unit == b.unit && o.faction == b.faction)
+            {
                 return Err(format!("by_unit[{i}]: unit \"{}\" empty or twice", b.unit));
             }
             check_model(&b.model).map_err(|e| format!("by_unit[{i}] ({}): {e}", b.unit))?;
@@ -237,8 +246,27 @@ mod tests {
     fn the_shipped_wreck_looks_are_valid_and_pinned() {
         let w = WreckLooks::shipped();
         assert_eq!(w.colour, (70, 66, 62));
-        // Shipped empty (WP11.12n-1): no picture moves until a model is listed.
-        assert!(w.by_unit.is_empty());
+        // WP11.12n-3: the burnt-out heavy tanks, one per faction.
+        let by_unit: Vec<_> = w
+            .by_unit
+            .iter()
+            .map(|b| (b.unit.as_str(), b.faction, b.model.as_str()))
+            .collect();
+        assert_eq!(
+            by_unit,
+            [
+                (
+                    "heavy_tank",
+                    Some(Faction::Meridian),
+                    "set_v6/meridian_wreck_heavy_tank.glb"
+                ),
+                (
+                    "heavy_tank",
+                    Some(Faction::Veyran),
+                    "set_v6/veyran_wreck_heavy_tank.glb"
+                ),
+            ]
+        );
         let classes: Vec<_> = w
             .vehicles
             .iter()
@@ -346,10 +374,20 @@ mod tests {
 
     const BY_UNIT_OK: &str = r#"(unit: "heavy_tank", model: "set_v5/neutral_wreck_heavy_vehicle.glb", ways: [barrel_droop, side_torn])"#;
 
+    /// The text of `wrecks.ron` with `entries` as the whole `by_unit` table.
+    fn with_table(entries: &str) -> String {
+        let a = EMBEDDED_WRECK_LOOKS.find("by_unit: [").expect("by_unit");
+        let b = a + EMBEDDED_WRECK_LOOKS[a..].find("    ],").expect("end") + 4;
+        format!(
+            "{}by_unit: [{entries}{}",
+            &EMBEDDED_WRECK_LOOKS[..a],
+            &EMBEDDED_WRECK_LOOKS[b..]
+        )
+    }
+
     /// `wrecks.ron` with this text between the brackets of `by_unit`, parsed.
     fn with_by_unit(entries: &str) -> Result<WreckLooks, String> {
-        let text =
-            EMBEDDED_WRECK_LOOKS.replacen("by_unit: []", &format!("by_unit: [{entries}]"), 1);
+        let text = with_table(entries);
         assert!(text.contains(&format!("by_unit: [{entries}]")));
         WreckLooks::from_ron(&text)
     }
@@ -370,12 +408,28 @@ mod tests {
             w.by_unit,
             [ByUnit {
                 unit: "heavy_tank".to_owned(),
+                faction: None,
                 model: "set_v5/neutral_wreck_heavy_vehicle.glb".to_owned(),
                 ways: vec![WreckWay::BarrelDroop, WreckWay::SideTorn],
             }]
         );
         assert_eq!(with_by_unit(&many(64)).expect("64 fit").by_unit.len(), 64);
+        let of = |faction: &str| {
+            BY_UNIT_OK.replace(
+                "\"heavy_tank\",",
+                &format!("\"heavy_tank\", faction: Some({faction}),"),
+            )
+        };
+        let each = format!("{}, {}, {BY_UNIT_OK}", of("Meridian"), of("Veyran"));
+        assert_eq!(
+            with_by_unit(&each).expect("one per faction").by_unit.len(),
+            3
+        );
         let bad = [
+            (
+                format!("{}, {}", of("Meridian"), of("Meridian")),
+                "by_unit[1]: unit \"heavy_tank\" empty or twice",
+            ),
             (many(65), "by_unit: 65 entries, at most 64"),
             (
                 BY_UNIT_OK.replace("heavy_tank", ""),

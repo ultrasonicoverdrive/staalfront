@@ -136,7 +136,7 @@ pub struct Roster {
     /// footprint, under reserved kind numbers. Not roles: they are not in [`Roster::looks`].
     wreck_looks: BTreeMap<u16, RoleLook>,
     /// The wreck look kind of each unit kind that has a model of its own in `wrecks.ron` (WP11.12n-1).
-    wreck_by_unit: BTreeMap<u16, u16>,
+    wreck_by_unit: BTreeMap<(u16, Option<Faction>), u16>,
     /// The ways a wreck of that look kind may be broken.
     wreck_ways: BTreeMap<u16, Vec<WreckWay>>,
     /// How map props are drawn (WP11.14i): the look of every piece of every prop kind (`prop_looks.ron`),
@@ -426,7 +426,10 @@ impl Roster {
     /// one (or whose name the set does not have, which is a warning) gets the
     /// plain base shape of its `strategic_icon`.
     ///
-    /// Fails only if the roles need more than [`MAX_ROLE_SHAPES`] shapes in all.
+    /// Fails if the roles need more than [`MAX_ROLE_SHAPES`] shapes in all, and, with `use_models`, when
+    /// the `by_unit` table of `wrecks.ron` names a unit the definitions do not know (refused by name). A
+    /// `by_unit` model that cannot be loaded is not a failure: it is a warning by name and the wreck of that
+    /// unit takes its size class, while every other model stays. Without `use_models` the table is not read.
     pub fn build(
         defs: &UnitDefs,
         base: &Style,
@@ -644,10 +647,10 @@ impl Roster {
             sources.insert((kind.0, None), source);
             extra_names.insert(kind.0, class.id.clone());
         }
-        // A unit with a wreck model of its own (WP11.12n-1): refused by name when the unit is unknown or
-        // the model cannot be loaded. Without models the table is not read at all: every wreck takes its size
-        // class, so the shapes-only roster the game falls back to never fails on it.
-        let mut wreck_by_unit: BTreeMap<u16, u16> = BTreeMap::new();
+        // A unit with a wreck model of its own (WP11.12n-1): refused by name when the unit is unknown; a model
+        // that cannot be loaded is a warning and its wreck takes the size class. Without models the table is not
+        // read at all: every wreck takes its size class, so the shapes-only roster never fails on it.
+        let mut wreck_by_unit: BTreeMap<(u16, Option<Faction>), u16> = BTreeMap::new();
         let mut wreck_ways: BTreeMap<u16, Vec<WreckWay>> = BTreeMap::new();
         let by_unit = if use_models {
             wreck_data.by_unit.as_slice()
@@ -669,17 +672,18 @@ impl Roster {
                 shape: IconShape::Triangle,
                 icon: wreck_icon,
             };
-            let source = loader
-                .source(&role, None, &Model::Glb(entry.model.clone()), base)
-                .ok_or_else(|| {
-                    format!(
-                        "wrecks.ron by_unit[{i}] ({}): model \"{}\" cannot be loaded",
-                        entry.unit, entry.model
-                    )
-                })?;
+            // A model that cannot be loaded costs this entry only: the wreck of the unit takes its size class.
+            let Some(source) = loader.source(&role, None, &Model::Glb(entry.model.clone()), base)
+            else {
+                loader.warnings.push(format!(
+                    "wrecks.ron by_unit[{i}] ({}): model \"{}\" cannot be loaded; its wreck takes the size class",
+                    entry.unit, entry.model
+                ));
+                continue;
+            };
             sources.insert((kind.0, None), source);
             extra_names.insert(kind.0, id);
-            wreck_by_unit.insert(unit_kind, kind.0);
+            wreck_by_unit.insert((unit_kind, entry.faction), kind.0);
             wreck_ways.insert(kind.0, entry.ways.clone());
         }
         let footprints: std::collections::BTreeSet<(u8, u8)> = defs
@@ -1245,10 +1249,13 @@ fn by_unit_wreck_kind(i: usize) -> Kind {
 
 /// The kind number of the look of this wreck or pile of rubble; `by_unit` maps a unit kind to the look
 /// kind of its own model.
-fn wreck_kind_with(by_unit: &BTreeMap<u16, u16>, w: &WreckView) -> Kind {
+fn wreck_kind_with(by_unit: &BTreeMap<(u16, Option<Faction>), u16>, w: &WreckView) -> Kind {
+    let own = faction_of_owner(w.owner.0).and_then(|f| by_unit.get(&(w.unit.0, Some(f))));
     match (w.kind, w.footprint) {
         (WreckKind::Rubble, Some(f)) => rubble_kind(f.width, f.height),
-        _ if by_unit.contains_key(&w.unit.0) => Kind(by_unit[&w.unit.0]),
+        _ if own.is_some() || by_unit.contains_key(&(w.unit.0, None)) => {
+            Kind(*own.unwrap_or_else(|| &by_unit[&(w.unit.0, None)]))
+        }
         _ => {
             let tenths =
                 (w.size.raw() * 10 + (1 << (sf_math::FRAC_BITS - 1))) >> sf_math::FRAC_BITS;
@@ -1544,6 +1551,12 @@ mod tests {
             .iter()
             .map(|v| (format!("{:?}", Model::Glb(v.model.clone())), None))
             .chain(
+                wrecks
+                    .by_unit
+                    .iter()
+                    .map(|b| (format!("{:?}", Model::Glb(b.model.clone())), None)),
+            )
+            .chain(
                 defs.units()
                     .iter()
                     .filter(|d| d.category == Category::Structure)
@@ -1578,7 +1591,8 @@ mod tests {
         assert!(all_keys.len() > glb_files.len() + roster.wreck_looks().count());
         assert_eq!(
             roster.warnings.len(),
-            all_keys.len(),
+            // Each `by_unit` entry adds the warning by name that its wreck takes the size class (WP11.12n-3).
+            all_keys.len() + wrecks.by_unit.len(),
             "{:?}",
             roster.warnings
         );
@@ -1587,7 +1601,8 @@ mod tests {
                 .warnings
                 .iter()
                 .all(|w| w.contains("drawn as a primitive")
-                    || w.contains("drawn with its generic model"))
+                    || w.contains("drawn with its generic model")
+                    || w.contains("its wreck takes the size class"))
         );
     }
 
@@ -2491,7 +2506,7 @@ mod tests {
         }
     }
 
-    /// WP11.12n-1: with the shipped (empty) `by_unit` every wreck takes its size class as before; a unit
+    /// WP11.12n-1: without models `by_unit` is not read and every wreck takes its size class; a unit
     /// listed in the map takes its own look kind, others still fall back; rubble is never remapped.
     #[test]
     fn a_wreck_takes_the_look_of_its_unit_when_listed_else_its_size_class() {
@@ -2500,7 +2515,7 @@ mod tests {
         let class_kind = wreck_kind_with(&BTreeMap::new(), &tank);
         assert_eq!(roster.wreck_kind(&tank), class_kind);
         assert_eq!(roster.wreck_way(&tank), None);
-        let listed = BTreeMap::from([(tank.unit.0, by_unit_wreck_kind(3).0)]);
+        let listed = BTreeMap::from([((tank.unit.0, None), by_unit_wreck_kind(3).0)]);
         assert_eq!(wreck_kind_with(&listed, &tank), by_unit_wreck_kind(3));
         let other = wreck_view(&defs, "rifleman", false);
         assert_ne!(other.unit, tank.unit);
@@ -2517,6 +2532,36 @@ mod tests {
         assert_eq!(by_unit_wreck_kind(63), Kind(0xFF3F));
     }
 
+    /// WP11.12n-3: the entry of the owner's own faction goes before the one for all; an owner without a faction
+    /// takes only the one for all; without either the size class.
+    #[test]
+    fn the_wreck_of_the_own_faction_goes_before_the_one_for_all() {
+        let defs = UnitDefs::embedded();
+        let of = |owner: u8| {
+            let mut w = wreck_view(&defs, "heavy_tank", false);
+            w.owner = sf_sim::PlayerId(owner);
+            w
+        };
+        let (meridian, veyran, nobody) = (of(sandbox::MERIDIAN), of(sandbox::VEYRAN), of(255));
+        assert_eq!(faction_of_owner(255), None);
+        let own = (
+            (meridian.unit.0, Some(Faction::Meridian)),
+            by_unit_wreck_kind(5).0,
+        );
+        let all = ((meridian.unit.0, None), by_unit_wreck_kind(6).0);
+        let both = BTreeMap::from([own, all]);
+        assert_eq!(wreck_kind_with(&both, &meridian), by_unit_wreck_kind(5));
+        assert_eq!(wreck_kind_with(&both, &veyran), by_unit_wreck_kind(6));
+        assert_eq!(wreck_kind_with(&both, &nobody), by_unit_wreck_kind(6));
+        let one = BTreeMap::from([own]);
+        for w in [&veyran, &nobody] {
+            assert_eq!(
+                wreck_kind_with(&one, w),
+                wreck_kind_with(&BTreeMap::new(), w)
+            );
+        }
+    }
+
     /// A roster built with these `(unit, model)` entries as the `by_unit` table of `wrecks.ron`.
     fn built_by_unit(entries: &[(&str, &str)], use_models: bool) -> Result<Roster, String> {
         let mut wrecks = WreckLooks::shipped().clone();
@@ -2524,6 +2569,7 @@ mod tests {
             .iter()
             .map(|(unit, model)| crate::wreck_looks::ByUnit {
                 unit: (*unit).to_owned(),
+                faction: None,
                 model: (*model).to_owned(),
                 ways: vec![WreckWay::SideTorn],
             })
@@ -2562,9 +2608,10 @@ mod tests {
         assert_eq!(roster.wreck_way(&other), None);
     }
 
-    /// WP11.12n-1: with models on, an unknown unit and a model that is not there are refused by name.
+    /// WP11.12n-1/3: with models on, an unknown unit is refused by name; a model that is not there is a warning
+    /// by name, its unit's wreck takes the size class, and the models of the other entries stay.
     #[test]
-    fn a_bad_by_unit_entry_is_refused_by_name() {
+    fn an_unknown_unit_is_refused_and_a_missing_model_falls_back_with_a_warning() {
         let unknown = built_by_unit(&[("no_such_tank", HEAVY_WRECK)], true)
             .err()
             .expect("an unknown unit is refused");
@@ -2572,13 +2619,65 @@ mod tests {
             unknown.contains("unknown unit \"no_such_tank\""),
             "{unknown}"
         );
-        let missing = built_by_unit(&[("light_tank", "set_v5/no_such_wreck.glb")], true)
-            .err()
-            .expect("a missing model is refused");
+        let defs = UnitDefs::embedded();
+        let roster = built_by_unit(
+            &[
+                ("light_tank", "set_v5/no_such_wreck.glb"),
+                ("heavy_tank", HEAVY_WRECK),
+            ],
+            true,
+        )
+        .expect("a missing model does not fail the build");
         assert!(
-            missing.contains("(light_tank)") && missing.contains("set_v5/no_such_wreck.glb"),
-            "{missing}"
+            roster
+                .warnings
+                .iter()
+                .any(|w| w.contains("by_unit[0] (light_tank)")
+                    && w.contains("set_v5/no_such_wreck.glb")),
+            "{:?}",
+            roster.warnings
         );
+        let light = wreck_view(&defs, "light_tank", false);
+        assert_eq!(roster.wreck_kind(&light), vehicle_wreck_kind(0));
+        assert_eq!(roster.wreck_way(&light), None);
+        let heavy = wreck_view(&defs, "heavy_tank", false);
+        assert_eq!(roster.wreck_kind(&heavy), by_unit_wreck_kind(1));
+        assert!(roster.wreck_way(&heavy).is_some());
+    }
+
+    /// WP11.12n-3: every entry of the shipped `by_unit` table loads without a warning, and each faction's heavy
+    /// tank leaves its own model (two different shapes, both apart from the size classes); the other tanks and
+    /// the rubble are as before.
+    #[test]
+    fn the_shipped_by_unit_entries_load_and_each_faction_has_its_own() {
+        let (defs, roster) = built(true);
+        assert!(roster.warnings.is_empty(), "{:?}", roster.warnings);
+        let table = &WreckLooks::shipped().by_unit;
+        assert_eq!(table.len(), 2);
+        let at = |unit: &str, owner: u8| {
+            let mut w = wreck_view(&defs, unit, false);
+            w.owner = sf_sim::PlayerId(owner);
+            w.size = sf_math::Fx::from_ratio(15, 10);
+            w
+        };
+        let meridian = at("heavy_tank", sandbox::MERIDIAN);
+        let veyran = at("heavy_tank", sandbox::VEYRAN);
+        assert_eq!(roster.wreck_kind(&meridian), by_unit_wreck_kind(0));
+        assert_eq!(roster.wreck_kind(&veyran), by_unit_wreck_kind(1));
+        let (a, b) = (
+            roster.wreck_shape(&meridian).expect("meridian wreck"),
+            roster.wreck_shape(&veyran).expect("veyran wreck"),
+        );
+        assert_ne!(a, b);
+        for i in 0..3 {
+            assert_ne!(a, roster.wreck_looks[&vehicle_wreck_kind(i).0].shape);
+        }
+        assert!(roster.wreck_way(&meridian).is_some());
+        let light = at("light_tank", sandbox::MERIDIAN);
+        assert_eq!(roster.wreck_kind(&light), vehicle_wreck_kind(2));
+        assert_eq!(roster.wreck_way(&light), None);
+        let rubble = wreck_view(&defs, "heavy_tank", true);
+        assert_eq!(roster.wreck_kind(&rubble), rubble_kind(2, 2));
     }
 
     /// WP11.12n-1: without models no entry is an error, good or bad (the game falls back to this roster when
