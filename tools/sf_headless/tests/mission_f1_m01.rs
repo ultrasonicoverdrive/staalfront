@@ -1184,6 +1184,32 @@ fn a_player_who_beat_both_groups_hears_that_the_camp_is_left() {
     assert!(p.said.last().unwrap().1.starts_with(CLEAR), "{:?}", p.said);
 }
 
+/// WP12.8-8: the camp falls in the very step in which the reminder of the camp is due: the win has the last word, never
+/// the reminder. `junction_clear` is what keeps it away. The due ticks are measured first, in a game where the camp
+/// lives.
+#[test]
+fn a_camp_that_falls_in_the_step_of_its_reminder_leaves_the_last_word_to_the_win() {
+    // Both groups fall, the base stands, the camp falls at `taken` (never, for the measuring game).
+    let play = |taken: u64, until: u64| {
+        let mut p = Play::with_triggers(&camp_falls_at(taken));
+        p.build_base_until(PATROL_COMES + 300);
+        falls(&mut p, 0);
+        p.run(RAID_COMES + 10 - p.g.world.tick().0);
+        falls(&mut p, 1);
+        p.run(until - p.g.world.tick().0);
+        p
+    };
+    let due = play(900_000, RAID_COMES + 3 * HOLD_REMINDER).when(CAMP_AGAIN);
+    assert_eq!(due.len(), 3, "{due:?}");
+    let reminder = due[2];
+    for taken in [reminder - 1, reminder, reminder + 1] {
+        let p = play(taken, reminder + 10);
+        assert_eq!(p.verdict(), Some(Verdict::Won(P0)), "{taken}");
+        let last = p.said.last().unwrap();
+        assert!(last.1.starts_with(CLEAR), "{taken}: {last:?}");
+    }
+}
+
 /// WP12.8-8: the states of the two objectives through a won game: A from the opening, done when the base stands and B
 /// with it, B done in the step of the win.
 #[test]

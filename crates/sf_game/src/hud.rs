@@ -2571,6 +2571,87 @@ mod tests {
         }
     }
 
+    /// Two objectives, one done and one open, and the key that folds them.
+    fn two_objectives() -> crate::objectives::Objectives {
+        use crate::objectives::State;
+        crate::objectives::Objectives {
+            rows: vec![
+                ("Establish a base".to_owned(), State::Done),
+                ("Secure the road junction".to_owned(), State::Open),
+            ],
+            key: Some("M".to_owned()),
+        }
+    }
+
+    /// WP12.8-8: the panel of the objectives stands clear of every notice plate, however long the notices are, at
+    /// every window size.
+    #[test]
+    fn the_objectives_stand_clear_of_the_notices() {
+        let long = " and a very long reason why this place will not do".repeat(12);
+        let stats = HudStats {
+            build_line: Some(format!("Power plant: choose a place{long}")),
+            notice_line: Some(format!("Game saved{long}")),
+            objectives: Some(two_objectives()),
+            ..sidebar_stats()
+        };
+        for (size, dpi) in [
+            ((1920, 1080), 1.0),
+            ((1280, 720), 1.0),
+            ((1280, 720), 1.5),
+            ((3440, 1440), 1.0),
+        ] {
+            let mut hud = hud_with_minimap();
+            run(&mut hud, size, dpi, UiInput::default(), stats.clone());
+            let panel = hud.objectives().at.expect("the panel is drawn");
+            let plates = hud.ui.boxes_of(&material().notice);
+            assert_eq!(plates.len(), 2, "{size:?}: both notices");
+            for plate in plates {
+                let apart = panel.x >= plate.right()
+                    || plate.x >= panel.right()
+                    || panel.y >= plate.bottom()
+                    || plate.y >= panel.bottom();
+                assert!(apart, "{size:?}: {panel:?} over {plate:?}");
+            }
+        }
+    }
+
+    /// WP12.8-8: the key of the objectives folds the list and opens it again, it is the bound key and no other that
+    /// does it, and it does nothing while no panel is on the screen.
+    #[test]
+    fn the_key_folds_the_objectives_and_opens_them_again() {
+        use sf_engine::winit::event::ElementState;
+        use sf_engine::winit::keyboard::KeyCode;
+        use sf_engine::{ActionState, Bindings, InputState};
+        let bindings = Bindings::builtin();
+        let press = |key: KeyCode| {
+            let mut input = InputState::new();
+            input.set_window_size(800, 600);
+            input.key_event(key, ElementState::Pressed, false);
+            let mut state = ActionState::default();
+            state.update(&input, &bindings);
+            state
+        };
+        let size = (1920, 1080);
+        let with = |objectives| HudStats {
+            objectives,
+            ..sidebar_stats()
+        };
+        let mut hud = hud_with_minimap();
+        run(&mut hud, size, 1.0, UiInput::default(), with(Some(two_objectives())));
+        assert!(hud.objectives().at.is_some() && !hud.objectives_folded());
+        hud.objectives_key(&press(KeyCode::KeyK));
+        assert!(!hud.objectives_folded(), "another key");
+        hud.objectives_key(&press(KeyCode::KeyM));
+        assert!(hud.objectives_folded());
+        hud.objectives_key(&press(KeyCode::KeyM));
+        assert!(!hud.objectives_folded(), "and open again");
+        // No panel in the frame: the key has nothing to fold.
+        let mut bare = hud_with_minimap();
+        run(&mut bare, size, 1.0, UiInput::default(), with(None));
+        bare.objectives_key(&press(KeyCode::KeyM));
+        assert!(!bare.objectives_folded());
+    }
+
     /// The notice strip: every line of it, however long, is drawn, and stays between the two top
     /// clusters and clear of the other blocks.
     #[test]
