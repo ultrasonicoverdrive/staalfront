@@ -47,6 +47,7 @@ fn kind_of(material: &str) -> Kind {
 /// The numbers of the paint, read once.
 pub struct Nums {
     side: u32,
+    side_small: u32,
     ao: i32,
     /// `[along, across, depth]` of the fine grain, the clouds in a board, and the cracks.
     grain: C3,
@@ -87,6 +88,7 @@ impl Nums {
         };
         Self {
             side: c.d("paint.side") as u32,
+            side_small: c.d("paint.side_small") as u32,
             ao: c.d("paint.ao"),
             grain: row("paint.grain"),
             cloud: row("paint.cloud"),
@@ -342,8 +344,10 @@ pub fn glb(model: &Model, c: &Config) -> Vec<u8> {
             srgb: [255; 3],
         })
         .collect();
+    let small = model.stem.contains("corner") || model.stem.contains("cheek");
+    let px = if small { s.side_small } else { s.side };
     let mut pc = paint::Config::shipped();
-    pc.side = s.side;
+    pc.side = px;
     pc.gutter = cfg.sides.gutter;
     pc.hidden_patch = cfg.sides.hidden_patch;
     pc.dilate_steps = 0;
@@ -358,7 +362,7 @@ pub fn glb(model: &Model, c: &Config) -> Vec<u8> {
     } = props::bake(&white, levels, &cfg, &pc, 0, None, None);
     let look: Vec<Vec<Face>> = levels.iter().map(|l| faces(l, &model.materials)).collect();
     let texels = rasterise(&levels, &atlas);
-    let side = s.side as usize;
+    let side = px as usize;
     let mut rows: Vec<_> = rgba.chunks_mut(side * 4).zip(texels.chunks(side)).collect();
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
     let share = rows.len().div_ceil(threads).max(1);
@@ -387,7 +391,7 @@ pub fn glb(model: &Model, c: &Config) -> Vec<u8> {
         steps,
         cfg.sides.hidden_patch as usize,
     );
-    let png = out::png_bytes(s.side, &rgba);
+    let png = out::png_bytes(px, &rgba);
     out::glb_bytes_crease(
         &model.stem,
         &levels,

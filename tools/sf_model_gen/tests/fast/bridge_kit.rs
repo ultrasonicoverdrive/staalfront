@@ -35,7 +35,7 @@ fn the_numbers_of_the_ron_file_are_pinned() {
         ("kerb.top", 250),
         ("kerb.z_in", -120),
         ("kerb.z_out", 400),
-        ("kerb.joint_x", 300),
+        ("kerb.seam_z", 150),
         ("fascia.z_in", 20),
         ("fascia.rows", 5),
         ("fascia.row_h", 200),
@@ -49,16 +49,18 @@ fn the_numbers_of_the_ron_file_are_pinned() {
         ("plate.len", 250),
         ("plate.y_top", -90),
         ("plate.y_bot", -420),
-        ("bolt.half", 22),
+        ("bolt.half", 20),
         ("strap.x", 1000),
         ("post.x", 1000),
         ("post.z", 250),
-        ("post.half", 55),
+        ("post.half", 68),
         ("post.top", 700),
         ("collar.y0", 380),
         ("collar.y1", 440),
-        ("collar.half", 75),
-        ("rope.r", 20),
+        ("collar.half", 84),
+        ("rope.r", 13),
+        ("rope.r_far", 19),
+        ("rope.sag_mooring", 170),
         ("rope.top", 640),
         ("rope.sag", 130),
         ("rope.sag_slack", 300),
@@ -78,7 +80,7 @@ fn the_numbers_of_the_ron_file_are_pinned() {
     for &(k, v) in dims {
         assert_eq!(c.d(k), v, "dims.{k}");
     }
-    assert_eq!(c.d("cheek.apron_z"), 1500);
+    assert_eq!(c.d("cheek.apron_z"), 1430);
     assert_eq!(c.d("cheek.stone_max"), 260);
     assert_eq!(c.d("corner.post"), 250);
     assert_eq!(c.d("corner.block"), 400);
@@ -87,11 +89,10 @@ fn the_numbers_of_the_ron_file_are_pinned() {
         [
             vec![-900, 0],
             vec![900, 0],
-            vec![900, 1200],
-            vec![650, 1900],
-            vec![0, 2500],
-            vec![-650, 1900],
-            vec![-900, 1200]
+            vec![900, 2000],
+            vec![520, 2500],
+            vec![-520, 2500],
+            vec![-900, 2000]
         ]
     );
     assert_eq!(
@@ -99,7 +100,7 @@ fn the_numbers_of_the_ron_file_are_pinned() {
             .iter()
             .map(|r| r[0])
             .collect::<Vec<_>>(),
-        [-600, -800, -1000, -1150]
+        [-495, -600, -800, -1150]
     );
     assert_eq!(
         c.t("fascia.row").iter().map(|r| r[0]).collect::<Vec<_>>(),
@@ -117,17 +118,21 @@ fn the_numbers_of_the_ron_file_are_pinned() {
             "wood_old",
             "wood_dark",
             "wood_pale",
-            "sandbag_dark",
-            "rust",
-            "steel",
+            "wood_end",
+            "post",
+            "float_side",
+            "float_deck",
+            "sleeper",
+            "rope",
+            "iron",
+            "bolt",
             "soil",
             "stone",
-            "stone_dark",
-            "moss"
+            "stone_dark"
         ]
     );
-    assert_eq!(c.materials[0].1, [132, 122, 98]);
-    assert_eq!(c.materials[5].1, [124, 80, 52]);
+    assert_eq!(c.materials[0].1, [120, 109, 86]);
+    assert_eq!(c.materials[10].1, [60, 55, 48]);
     // The posts stand half a section from the section ends (the rope's spans meet at the section end).
     assert_eq!(2 * c.d("post.x"), c.d("section_half"));
 }
@@ -257,11 +262,11 @@ fn sections_of_any_look_join_at_four_metres() {
         for x in [-2000, 2000] {
             let ys: Vec<i32> = profile(&m, 0, x)
                 .into_iter()
-                .filter(|p| p.2 == "sandbag_dark")
+                .filter(|p| p.2 == "rope")
                 .map(|p| p.0)
                 .collect();
-            assert_eq!(ys.iter().min(), Some(&(640 - 130 - 20)), "{v:?} x={x}");
-            assert_eq!(ys.iter().max(), Some(&(640 - 130 + 20)), "{v:?} x={x}");
+            assert_eq!(ys.iter().min(), Some(&(640 - 130 - 13)), "{v:?} x={x}");
+            assert_eq!(ys.iter().max(), Some(&(640 - 130 + 13)), "{v:?} x={x}");
         }
     }
     assert_eq!(bridge::rope_y(&c, 2000, 130), 510);
@@ -273,16 +278,10 @@ fn sections_of_any_look_join_at_four_metres() {
 #[test]
 fn the_variants_differ_where_they_should() {
     let plain = model(Variant::Plain.stem());
-    let rope_min = |m: &Model| {
-        verts_of(m, "sandbag_dark")
-            .iter()
-            .map(|v| v[1])
-            .min()
-            .unwrap()
-    };
+    let rope_min = |m: &Model| verts_of(m, "rope").iter().map(|v| v[1]).min().unwrap();
     let slack = model(Variant::Slack.stem());
-    assert_eq!(rope_min(&plain), 640 - 130 - 20);
-    assert_eq!(rope_min(&slack), 640 - 300 - 20);
+    assert_eq!(rope_min(&plain), 640 - 130 - 13);
+    assert_eq!(rope_min(&slack), 640 - 300 - 13);
     // The slack and the plain section are the same everywhere else.
     assert_eq!(plain.triangles(), slack.triangles());
     // The gap: a plank of row 2 (outer face z = 200) spans x = 300 to 1300 on the plain section and not on the gap.
@@ -317,7 +316,7 @@ fn verts_of(m: &Model, mat: &str) -> Vec<P> {
 }
 
 #[test]
-fn the_float_end_is_boat_shaped() {
+fn the_float_end_is_a_pontoon_with_a_blunt_bow() {
     let m = model("neutral_bridge_float_end");
     for lod in 0..3 {
         // The plan outline: the hull from the gunwale down (everything at or under y = -400).
@@ -339,36 +338,27 @@ fn the_float_end_is_boat_shaped() {
         assert_eq!(zmin, 0, "level {lod}: the root is at the fascia");
         // 2.5 m of float beside the deck, and up to 30 mm more for an iron band round the bow.
         assert!((2500..=2530).contains(&zmax), "level {lod}: {zmax}");
-        // Broad at the shoulders, narrowing to the bow, a point at the tip.
-        let shoulder = half(1100, 1300);
-        let bow = half(2400, 2500);
+        // A box with a flat bow and cut corners (restated: a point made it a rowing boat): full width to z = 2000, then
+        // narrowing to a front of 1.04 m.
+        let shoulder = half(1950, 2050);
+        let bow = half(2490, 2530);
         assert!(
             (880..=960).contains(&shoulder),
             "level {lod}: shoulder {shoulder}"
         );
-        assert!(
-            half(1800, 2000) > 500 && half(1800, 2000) < 720,
-            "level {lod}"
-        );
-        assert!(bow <= 60, "level {lod}: bow {bow}");
-        assert!(bow * 10 < shoulder, "level {lod}");
+
+        assert!((500..=560).contains(&bow), "level {lod}: bow {bow}");
         // Symmetric about the axis.
         let (xmin, xmax) = (
             hull.iter().map(|v| v[0]).min().unwrap(),
             hull.iter().map(|v| v[0]).max().unwrap(),
         );
         assert_eq!(xmin, -xmax, "level {lod}");
-        // The widest place is not at the bow; the tip vertex is on the axis.
+        // The widest place is not at the bow.
         assert!(
             hull.iter()
                 .filter(|v| v[0].abs() >= xmax - 5)
-                .all(|v| v[2] < 1500),
-            "level {lod}"
-        );
-        assert!(
-            hull.iter()
-                .filter(|v| v[2] == 2500)
-                .all(|v| v[0].abs() <= 60),
+                .all(|v| v[2] < 2100),
             "level {lod}"
         );
     }
@@ -427,30 +417,30 @@ fn the_float_rope_ends_at_the_tie_of_a_post() {
     let c = bridge::config();
     let float = model("neutral_bridge_float_end");
     let tie = bridge::tie_point(&c, -1);
-    assert_eq!(tie, [-1000, 420, 325]);
-    // The rope's end ring is centred on the tie point (its four corners at +-20 in x and y, at the tie's z).
-    let rope = verts_of(&float, "sandbag_dark");
-    for (dx, dy) in [(20, 20), (-20, 20), (-20, -20), (20, -20)] {
+    assert_eq!(tie, [-1000, 420, 334]);
+    // The rope's end ring is centred on the tie point (its four corners at +-13 in x and y, at the tie's z).
+    let rope = verts_of(&float, "rope");
+    for (dx, dy) in [(13, 13), (-13, 13), (-13, -13), (13, -13)] {
         assert!(
             rope.contains(&[tie[0] + dx, tie[1] + dy, tie[2]]),
             "corner {dx},{dy}"
         );
     }
-    // And that point is on the collar of the post of the section: the collar's outer face is at z = 325, 380 to 440 high.
+    // And that point is on the collar of the post of the section: the collar's outer face is at z = 334, 380 to 440 high.
     let side = model(Variant::Plain.stem());
-    let rust = verts_of(&side, "rust");
-    assert!(rust.contains(&[-1075, 380, 325]) && rust.contains(&[-925, 440, 325]));
-    assert!((380..=440).contains(&tie[1]) && (-1075..=-925).contains(&tie[0]));
+    let iron = verts_of(&side, "iron");
+    assert!(iron.contains(&[-1084, 380, 334]) && iron.contains(&[-916, 440, 334]));
+    assert!((380..=440).contains(&tie[1]) && (-1084..=-916).contains(&tie[0]));
 }
 
 #[test]
 fn the_corner_ropes_meet_the_ends_of_the_sections() {
     let outer = model("neutral_bridge_side_corner_outer");
-    let rope = verts_of(&outer, "sandbag_dark");
-    // The two rope ends at the section ends (x = 0 and z = 0) are at the height of the sections' ends, 510 +- 20.
-    for (dy, dz) in [(20, 20), (-20, 20), (-20, -20), (20, -20)] {
-        assert!(rope.contains(&[0, 510 + dy, 325 + dz]), "A end {dy},{dz}");
-        assert!(rope.contains(&[325 + dz, 510 + dy, 0]), "B end {dy},{dz}");
+    let rope = verts_of(&outer, "rope");
+    // The two rope ends at the section ends (x = 0 and z = 0) are at the height of the sections' ends, 510 +- 13; z = 250 + 68 + 13.
+    for (dy, dz) in [(13, 13), (-13, 13), (-13, -13), (13, -13)] {
+        assert!(rope.contains(&[0, 510 + dy, 331 + dz]), "A end {dy},{dz}");
+        assert!(rope.contains(&[331 + dz, 510 + dy, 0]), "B end {dy},{dz}");
     }
     // The corner kerb fills the square outside the corner and nothing else.
     let kerb: Vec<P> = verts_of(&outer, "wood");
@@ -459,14 +449,14 @@ fn the_corner_ropes_meet_the_ends_of_the_sections() {
 }
 
 #[test]
-fn the_top_of_a_section_has_the_colour_of_the_deck() {
+fn the_kerb_is_a_little_darker_than_the_deck() {
     let c = bridge::config();
     let m = model(Variant::Plain.stem());
     let (mut sum, mut area) = ([0f64; 3], 0f64);
     for t in tris(&m, 0) {
         let n = t.normal();
         let len = ((n[0] * n[0] + n[1] * n[1] + n[2] * n[2]) as f64).sqrt();
-        if n[1] <= 0 || len == 0.0 {
+        if n[1] <= 0 || len == 0.0 || mat_name(&m, &t) != "wood" {
             continue;
         }
         let srgb = c
@@ -481,11 +471,12 @@ fn the_top_of_a_section_has_the_colour_of_the_deck() {
         area += len;
     }
     let mean = sum.map(|s| s / area);
-    // The deck of terrain_look.ron has a mean near (131, 123, 96): not redder, not lighter.
+    // The deck of terrain_look.ron has a mean near (131, 123, 96): a little darker than that, and no redder. (Restated: it
+    // took the iron and the posts with it, which are dark on purpose now.)
     for (got, want) in mean.iter().zip([131.0, 123.0, 96.0]) {
         assert!(
-            (got - want).abs() <= 12.0,
-            "mean of the up-facing faces {mean:?}"
+            (5.0..=25.0).contains(&(want - got)),
+            "mean of the kerb's top {mean:?}"
         );
     }
     assert!(mean[0] - mean[1] < 14.0, "too red: {mean:?}");
@@ -508,7 +499,7 @@ fn the_ramp_cheek_stays_low_and_on_the_bank() {
         let end = |x: i32| -> Vec<(i32, i32)> {
             let mut e: Vec<(i32, i32)> = tris(&m, lod)
                 .iter()
-                .filter(|t| ["soil", "moss"].contains(&mat_name(&m, t)))
+                .filter(|t| mat_name(&m, t) == "soil")
                 .flat_map(|t| t.v)
                 .filter(|v| v[0] == x)
                 .map(|v| (v[1], v[2]))
@@ -519,5 +510,16 @@ fn the_ramp_cheek_stays_low_and_on_the_bank() {
         };
         assert!(!end(-2000).is_empty(), "level {lod}");
         assert_eq!(end(-2000), end(2000), "level {lod}");
+    }
+}
+
+/// The table of the rules page is what the generator makes.
+#[test]
+fn the_triangle_counts_are_the_ones_in_the_rules() {
+    let doc = include_str!("../../../../docs/rules/bridge_kit.md");
+    for m in bridge::all(&bridge::config()) {
+        let t = m.triangles();
+        let row = format!("| `{}` | {} | {} | {} |", m.stem, t[0], t[1], t[2]);
+        assert!(doc.contains(&row), "docs/rules/bridge_kit.md lacks {row}");
     }
 }

@@ -13,17 +13,17 @@
 // `paint.*` numbers below; per mille where nothing else is said, noise values are 0 to 1023.
 (
     materials: [
-        ("wood", (122, 112, 90)),
+        ("wood", (120, 109, 86)),
         ("wood_old", (104, 95, 77)),
         ("wood_dark", (58, 52, 43)),
         ("wood_pale", (138, 126, 100)),
         ("wood_end", (112, 98, 76)),
         ("post", (92, 82, 65)),
-        ("float_side", (82, 68, 51)),
-        ("float_deck", (94, 80, 61)),
+        ("float_side", (66, 56, 43)),
+        ("float_deck", (80, 70, 54)),
         ("sleeper", (86, 74, 57)),
         ("rope", (84, 74, 55)),
-        ("iron", (62, 59, 55)),
+        ("iron", (60, 55, 48)),
         ("bolt", (80, 76, 70)),
         ("soil", (68, 54, 41)),
         ("stone", (112, 106, 94)),
@@ -77,6 +77,7 @@
         "collar.y1": 440,
         "collar.half": 84,
         "rope.r": 13,
+        "rope.r_far": 19,            // at the coarser levels, so that it does not break up into dots
         "rope.top": 640,             // the rope's height at a post
         "rope.sag": 130,             // the sag at the middle of a span; also where two sections meet
         "rope.sag_slack": 300,       // the slack variant: the span between its own two posts only
@@ -115,25 +116,26 @@
         "cheek.apron_h": 135,
         "cheek.stone_max": 260,
         "cheek.lump": 28,
-        "cheek.ragged": 165,
+        "cheek.ragged": 240,
         "cheek.sleeper_w": 95,
         // Corner pieces.
         "corner.post": 250,          // x and z of the corner post
         "corner.block": 400,
         // Paint.
         "paint.side": 1024,
-        "paint.ao": 620,
+        "paint.side_small": 512,     // the corner pieces and the cheek
+        "paint.ao": 540,
         "paint.crack_width": 40,
-        "paint.crack_from": 600,
+        "paint.crack_from": 560,
         "paint.seam_mm": 16,
         "paint.seam_depth": 520,
         "paint.dirt_cell": 520,
-        "paint.dirt_from": 500,
-        "paint.dirt_depth": 420,
+        "paint.dirt_from": 440,
+        "paint.dirt_depth": 560,
         "paint.dirt_depth_sunk": 900,
         "paint.wet_y0": -560,        // full damp under this, none over the next
-        "paint.wet_y1": -400,
-        "paint.wet_depth": 780,
+        "paint.wet_y1": -440,
+        "paint.wet_depth": 700,
         "paint.ring_mm": 26,
         "paint.ring_depth": 240,
         "paint.rust_mm": 26,
@@ -147,8 +149,8 @@
     },
     tables: {
         // Paint: [along the grain, across it, depth] of the fine grain, the clouds in one board, the cracks; colours.
-        "paint.grain": [[700, 24, 150]],
-        "paint.cloud": [[900, 170, 130]],
+        "paint.grain": [[800, 30, 230]],
+        "paint.cloud": [[1100, 80, 210]],
         "paint.crack": [[520, 44, 420]],
         "paint.dirt": [[70, 57, 43]],
         "paint.wet": [[37, 35, 27]],
@@ -169,8 +171,8 @@
         // The edges of the boards of the float's top, and the cross battens over them.
         "float.deck_x": [[-800, -600, -390, -200, 0, 200, 400, 610, 800]],
         "float.batten_z": [[560], [1480]],
-        // Sleepers in the ramp cheek: [x, z of one end, x, z of the other, how far they stand out of the mud].
-        "cheek.sleepers": [[-1500, 560, 1250, 520, 30], [-1050, 850, 1580, 890, 24], [-1450, 1190, 760, 1130, 34]],
+        // Sleepers in the ramp cheek: [x, z of one end, x, z of the other, how far each end stands out of the mud].
+        "cheek.sleepers": [[-1500, 580, 1150, 530, 55, 5], [-900, 840, 1580, 900, 0, 60], [-1450, 1170, 760, 1110, 50, 12]],
         // Ramp cheek stones: [x, z, radius_x, radius_y, radius_z, material 0 stone 1 stone_dark].
         "cheek.stones": [[-1780, 1230, 150, 120, 130, 0], [1680, 1290, 190, 140, 150, 1], [1240, 1480, 110, 80, 95, 0], [-1720, 700, 95, 150, 85, 1], [-560, 1500, 90, 60, 75, 1], [1800, 560, 100, 170, 90, 0]],
     },

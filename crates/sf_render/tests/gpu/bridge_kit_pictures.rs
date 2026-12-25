@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use sf_data::grade_look::GradeLook;
 use sf_data::light_look::LightLook;
 use sf_data::map::Map;
-use sf_data::terrain::TerrainTypes;
+use sf_data::terrain::{TerrainLayer, TerrainTypes};
 use sf_data::terrain_weights::WeightMask;
 use sf_math::render_bridge::{METRES_PER_CELL, metres_to_cells};
 use sf_math::{Facing, Vec2};
@@ -19,6 +19,7 @@ use sf_render::glam::{Mat4, Vec3};
 use sf_render::glb::{self, AxisConvention};
 use sf_render::image::Rgba8;
 use sf_render::scene::Lighting;
+use sf_render::terrain_look::TerrainLooks;
 use sf_render::terrain_splat::{SPLAT_MANIFEST_PATH, SplatSet};
 use sf_render::{
     Camera, CameraConfig, Frustum, GpuOptions, Instancer, Motion, Renderer, Style, UnitId,
@@ -194,9 +195,18 @@ fn turntable_of_the_eight_parts() {
 /// How far the water lies under the deck, metres.
 const DROP_M: f32 = 0.6;
 
-/// The shipped bridge map with every vertex at `height_m`.
+/// The shipped bridge map with every vertex at `height_m` and a road on both banks.
 fn level_map(height_m: f32) -> Map {
     let map = Map::load(&assets().join("maps/bridge")).expect("bridge map");
+    let types = map.terrain().expect("terrain");
+    let road = TerrainTypes::embedded().id_of("road").unwrap();
+    let mut ids = types.ids().to_vec();
+    for z in 31..34 {
+        for x in (30..44).chain(50..64) {
+            ids[(z * types.width() + x) as usize] = road;
+        }
+    }
+    let types = TerrainLayer::new(types.width(), types.height(), ids).unwrap();
     let h = (height_m / map.height_scale() * 65535.0).round() as u16;
     Map::from_parts(
         map.width(),
@@ -207,10 +217,7 @@ fn level_map(height_m: f32) -> Map {
         map.cells().to_vec(),
     )
     .expect("flat copy")
-    .with_terrain(
-        map.terrain().expect("terrain").clone(),
-        &TerrainTypes::embedded(),
-    )
+    .with_terrain(types, &TerrainTypes::embedded())
     .expect("terrain")
 }
 
@@ -228,6 +235,13 @@ fn renderer(map: &Map, w: u32, h: u32) -> Renderer {
     )));
     r.set_terrain_splat(Some(
         SplatSet::load(&assets(), SPLAT_MANIFEST_PATH).expect("the splat tiles"),
+    ));
+    // Water in the brown-green of the goal, which is another package's work: the picture is about the kit.
+    let look = std::fs::read_to_string(assets().join("config/terrain_look.ron")).unwrap();
+    let (teal, brown) = ("color: (48, 92, 90)", "color: (62, 64, 44)");
+    assert_eq!(look.matches(teal).count(), 1);
+    r.set_terrain_looks(Some(
+        TerrainLooks::from_ron(&look.replace(teal, brown)).unwrap(),
     ));
     r.set_terrain(map);
     r.set_lighting(Lighting::from_params(&preset.light));

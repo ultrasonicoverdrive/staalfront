@@ -8,6 +8,8 @@
 //! cheek), +y is up, y = 0 is the deck top and z = 0 the cell edge. Every number is in `assets/design/bridge_v6.ron`
 //! and read by name through the props' [`Config`]; the meshes are painted by [`paint`].
 
+use crate::paint::noise::fbm;
+
 use crate::kit::{Lod, Mat, Material, Mesh, Model, Node, P, Tone};
 
 use super::props::geo::{Lump, jit, lump, stone, tri};
@@ -169,10 +171,11 @@ fn ribbon(a: P, b: P, h: i32, mat: Mat, tn: Tone) -> Mesh {
 }
 
 fn rope_part(cx: &Ctx, a: P, b: P, mat: Mat, tn: Tone) -> Mesh {
-    let r = cx.c.d("rope.r");
+    let far = cx.c.d("rope.r_far");
     match cx.lod.0 {
-        0 | 1 => strand(a, b, r, mat, tn),
-        _ => ribbon(a, b, r, mat, tn),
+        0 => strand(a, b, cx.c.d("rope.r"), mat, tn),
+        1 => strand(a, b, far, mat, tn),
+        _ => ribbon(a, b, far, mat, tn),
     }
 }
 
@@ -254,7 +257,7 @@ fn kerb(cx: &Ctx, m: &mut Mesh) {
         m.add(bx([jx + g, 0, z0], [h, top, z1], wood, b, NX | side));
     }
     let dark = c.mat("wood_dark");
-    m.add(bx([-h, 0, zm - g], [h, top - 50, zm + g], dark, 500, PY));
+    m.add(bx([-h, 0, zm - g], [h, top - 8, zm + g], dark, 500, PY));
     // An iron strap over the joint of the outer board, and the half of a plate at each end of the section.
     let (t, pl, z0) = (
         c.d("kerb.iron_t"),
@@ -283,7 +286,7 @@ fn row_mat(c: &Config, i: usize) -> Mat {
     let wr = c.d("fascia.water_row") as usize;
     c.mat(if i >= wr {
         "wood_dark"
-    } else if i % 2 == 0 {
+    } else if i.is_multiple_of(2) {
         "wood_old"
     } else {
         "wood"
@@ -565,7 +568,7 @@ pub fn corner_outer(cx: &Ctx) -> Mesh {
         let (zm, g, dark) = (c.d("kerb.seam_z"), c.d("kerb.gap"), c.mat("wood_dark"));
         m.add(bx([0, 0, 0], [blk, top, zm - g], wood, 1010, PY | PX | NY));
         m.add(bx([0, 0, zm + g], [blk, top, blk], wood, 930, faces));
-        m.add(bx([0, 0, zm - g], [blk, top - 50, zm + g], dark, 500, PY));
+        m.add(bx([0, 0, zm - g], [blk, top - 8, zm + g], dark, 500, PY));
     } else {
         m.add(bx([0, 0, 0], [blk, top, blk], wood, 960, faces));
     }
@@ -786,6 +789,16 @@ fn corner_irons(c: &Config, m: &mut Mesh) {
             ];
             let mut p = Mesh::new();
             p.face(&[a1, b1, b0, a0], c.mat("iron"), out);
+            // And its flat part over the gunwale.
+            let lift = |v: P| [v[0], y1, v[2]];
+            let inset = |v: P| {
+                let (dx, dz) = (f64::from(v[0]), f64::from(v[2] - c.d("float.centre_z")));
+                let k = 1.0 - f64::from(w) / dx.hypot(dz);
+                let z = c.d("float.centre_z") + (dz * k).round() as i32;
+                [(dx * k).round() as i32, y1, z]
+            };
+            let q = [lift(a1), lift(b1), inset(b1), inset(a1)];
+            p.face(&q, c.mat("iron"), [0, 1, 0]);
             m.add(p.toned(tone(960, 91, i as u32, 40)));
         }
     }
@@ -937,23 +950,16 @@ pub fn ramp_cheek(cx: &Ctx) -> Mesh {
     }
     // The mud: a lumpy sheet that falls from the sill to a ragged foot on the ground. Its two ends are level across, so
     // that the next cheek joins it.
-    let (cols, rows) = [(16, 5), (6, 3), (3, 1)][l as usize];
+    let (cols, rows) = [(24, 5), (8, 3), (4, 1)][l as usize];
     let soil = c.mat("soil");
-    let (amp, ragged) = (c.d("cheek.lump"), c.d("cheek.ragged"));
+    let amp = if l == 0 { c.d("cheek.lump") } else { 0 };
     let inner = |i: i32| i > 0 && i < cols;
     let vert = |i: i32, j: i32| -> P {
-        let foot = az
-            + if inner(i) {
-                jit(45, i as u32, ragged)
-            } else {
-                0
-            };
+        let x = -h + i * 2 * h / cols;
+        let out = (fbm([x, 0, 0], [700; 3], 3, 45) - 512) * c.d("cheek.ragged") / 300;
+        let foot = az + if inner(i) { out } else { 0 };
         let t = j * 1000 / rows;
-        let mut p = [
-            -h + i * 2 * h / cols,
-            mud_y(aj, t),
-            sz + (foot - sz) * t / 1000,
-        ];
+        let mut p = [x, mud_y(aj, t), sz + (foot - sz) * t / 1000];
         if inner(i) && j > 0 && j < rows {
             let k = (i * 16 + j) as u32;
             p = add(p, [jit(46, k, amp), jit(41, k, amp), jit(47, k, amp)]);
@@ -977,10 +983,11 @@ pub fn ramp_cheek(cx: &Ctx) -> Mesh {
     m.add(mud.lathed());
     if l <= 1 {
         for (k, r) in c.t("cheek.sleepers").iter().enumerate() {
-            let end =
-                |x: i32, z: i32| -> P { [x, mud_y(aj, (z - sz) * 1000 / (az - sz)) + r[4], z] };
+            let end = |x: i32, z: i32, up: i32| -> P {
+                [x, mud_y(aj, (z - sz) * 1000 / (az - sz)) + up, z]
+            };
             let tn = tone(940, 48, k as u32, 80);
-            sleeper(c, &mut m, end(r[0], r[1]), end(r[2], r[3]), tn);
+            sleeper(cx, &mut m, end(r[0], r[1], r[4]), end(r[2], r[3], r[5]), tn);
         }
     }
     let stones = c.t("cheek.stones");
@@ -1011,7 +1018,8 @@ fn mud_y(high: i32, t: i32) -> i32 {
 }
 
 /// A squared timber from `a` to `b` (the middle of its top at each end), down to the ground.
-fn sleeper(c: &Config, m: &mut Mesh, a: P, b: P, tn: Tone) {
+fn sleeper(cx: &Ctx, m: &mut Mesh, a: P, b: P, tn: Tone) {
+    let c = cx.c;
     let hw = f64::from(c.d("cheek.sleeper_w"));
     let (dx, dz) = (f64::from(b[0] - a[0]), f64::from(b[2] - a[2]));
     let len = dx.hypot(dz);
@@ -1028,10 +1036,12 @@ fn sleeper(c: &Config, m: &mut Mesh, a: P, b: P, tn: Tone) {
     let (wood, sawn) = (c.mat("sleeper"), c.mat("wood_end"));
     let mut t = Mesh::new();
     t.face(&[a0, a1, b1, b0], wood, [0, 1, 0]);
-    t.face(&[a1, b1, low(b1), low(a1)], wood, side);
-    t.face(&[a0, b0, low(b0), low(a0)], wood, side.map(|v| -v));
-    t.face(&[a0, a1, low(a1), low(a0)], sawn, end.map(|v| -v));
-    t.face(&[b0, b1, low(b1), low(b0)], sawn, end);
+    if cx.lod.0 == 0 {
+        t.face(&[a1, b1, low(b1), low(a1)], wood, side);
+        t.face(&[a0, b0, low(b0), low(a0)], wood, side.map(|v| -v));
+        t.face(&[a0, a1, low(a1), low(a0)], sawn, end.map(|v| -v));
+        t.face(&[b0, b1, low(b1), low(b0)], sawn, end);
+    }
     m.add(t.toned(tn));
 }
 
