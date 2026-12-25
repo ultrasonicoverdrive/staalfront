@@ -959,3 +959,24 @@ fn the_march_patience_of_wp9_7a_is_shipped_at_45_off_when_left_out_and_range_che
     }
     refused(&with("1001"), "patience_per_cell");
 }
+
+/// WP9.7b: `rescue_wide` is on in the four shipped profiles and off when a profile leaves it out.
+#[test]
+fn the_wider_rescue_of_wp9_7b_is_on_in_the_shipped_levels_and_off_when_left_out() {
+    for text in [
+        include_str!("../../../../assets/ai/normal.ron"),
+        include_str!("../../../../assets/ai/easy.ron"),
+        include_str!("../../../../assets/ai/hard.ron"),
+        include_str!("../../../../assets/ai/unfair.ron"),
+    ] {
+        assert!(AiProfile::from_ron(text).unwrap().economy.rescue_wide);
+    }
+    for frozen in [
+        include_str!("../../../../assets/scenarios/ai_rebuild_defs/normal.ron"),
+        include_str!("../../../../assets/scenarios/ai_vs_passive_defs/normal.ron"),
+    ] {
+        assert!(!AiProfile::from_ron(frozen).unwrap().economy.rescue_wide);
+    }
+    let p = AiProfile::from_ron(&edited("rescue_wide: true,", "rescue_wide: false,")).unwrap();
+    assert!(!p.economy.rescue_wide);
+}

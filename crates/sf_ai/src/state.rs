@@ -753,6 +753,8 @@ mod tests {
         s.profile.build_order = list_before_wp9_3c();
         // WP9.7a: and the fixed patience of before it, so the pins of the earlier packages stand.
         s.profile.army.patience_per_cell = 0;
+        // WP9.7b: and the narrow rescue, for the same reason.
+        s.profile.economy.rescue_wide = false;
         s.pending_build = Some((Kind(2), Cell::new(17, 64), Tick(250)));
         s.blocked_until.insert(Kind(2), Tick(800));
         s.blocked_until.insert(Kind(4), Tick(900));
@@ -858,6 +860,11 @@ mod tests {
         s.profile.army.patience_per_cell = state().profile.army.patience_per_cell;
         assert_eq!(s.profile.army.patience_per_cell, 45);
         assert_eq!(s.digest(), 0xc5db_1d2c_874a_3fde);
+        // WP9.7b: with the shipped wider rescue on top another one; off is the value above.
+        s.profile.economy.rescue_wide = state().profile.economy.rescue_wide;
+        assert!(s.profile.economy.rescue_wide);
+        assert_eq!(s.digest(), 0x7d6e_1295_bc5d_d7f6);
+        s.profile.economy.rescue_wide = false;
         s.profile.army.patience_per_cell = 0;
         s.profile.build_order = list_before_wp9_3c();
         assert_eq!(s.digest(), 0x4d0a_8207_c799_2fad);

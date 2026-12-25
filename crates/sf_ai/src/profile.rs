@@ -399,6 +399,8 @@ mod tests {
         let mut off = resolved(Faction::Meridian);
         // WP9.7a's number is hashed too when set; these literals are those of the profile without it.
         off.army.patience_per_cell = 0;
+        // And WP9.7b's switch.
+        off.economy.rescue_wide = false;
         assert!(!off.economy.placement_facing && !off.army.facing_on());
         let d = off.digest();
         let with = |p: bool, g: bool, s: bool| {
@@ -440,8 +442,10 @@ mod tests {
 
     #[test]
     fn the_march_patience_of_wp9_7a_is_hashed_only_when_it_is_not_0() {
-        let shipped = resolved(Faction::Meridian);
+        let mut shipped = resolved(Faction::Meridian);
         assert_eq!(shipped.army.patience_per_cell, 45);
+        // WP9.7b's switch is hashed too when on; these literals are those of the profile without it.
+        shipped.economy.rescue_wide = false;
         let with = |n: u32| {
             let mut p = shipped.clone();
             p.army.patience_per_cell = n;
@@ -455,6 +459,17 @@ mod tests {
             "shipped: tag 0x99 and the number"
         );
         assert_ne!(with(46), with(45));
+    }
+
+    #[test]
+    fn the_wider_rescue_of_wp9_7b_is_hashed_only_when_on() {
+        let shipped = resolved(Faction::Meridian);
+        assert!(shipped.economy.rescue_wide);
+        let mut off = shipped.clone();
+        off.economy.rescue_wide = false;
+        // Literals: off is the digest of WP9.7a; on writes the tag 0x9a.
+        assert_eq!(off.digest(), 0x09b2_42f2_1ad7_78ec, "off");
+        assert_eq!(shipped.digest(), 0x50f3_d0d3_edac_a114, "on");
     }
 
     #[test]
@@ -523,25 +538,33 @@ mod tests {
         // `patience_per_cell` 0 each is the literal of before WP9.7a; unfair has hard's numbers, so it differs from
         // hard's by the name only (WP9.4b-2).
         for faction in [Faction::Meridian, Faction::Veyran] {
-            for (text, before, shipped) in [
+            for (text, before, shipped, wide) in [
                 (
                     include_str!("../../../assets/ai/easy.ron"),
                     0xe146_7707_e3f4_bf99,
                     0xcba1_e8ff_9865_8d75,
+                    0x0100_9371_e619_eb75,
                 ),
                 (
                     include_str!("../../../assets/ai/hard.ron"),
                     0x1992_d558_bb7f_e8a2,
                     0x6bcf_4aa5_069a_0ac2,
+                    0x0b36_cfa7_fcee_a61a,
                 ),
                 (
                     include_str!("../../../assets/ai/unfair.ron"),
                     0x2b08_7120_2644_9d7e,
                     0x97a9_a85e_e679_9aae,
+                    0x3a12_846b_30b0_6f0e,
                 ),
             ] {
                 let mut p = level(text, faction);
                 assert_eq!(p.army.patience_per_cell, 45, "{} {faction:?}", p.name);
+                // WP9.7b: every level has the wider rescue; its digest is the third literal, and with it off the
+                // literal of WP9.7a stands.
+                assert!(p.economy.rescue_wide, "{} {faction:?}", p.name);
+                assert_eq!(p.digest(), wide, "{} {faction:?}", p.name);
+                p.economy.rescue_wide = false;
                 assert_eq!(p.digest(), shipped, "{} {faction:?}", p.name);
                 p.army.patience_per_cell = 0;
                 assert_eq!(p.digest(), before, "{} {faction:?}", p.name);
