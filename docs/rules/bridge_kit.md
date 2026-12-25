@@ -85,7 +85,7 @@ that width, so the limit holds for the whole cheek; the generator panics over it
 placement has to keep to:
 
 * Nothing higher than 0.05 m in the lane. Higher mud, stones or posts only outside the kerbs. The end posts take 0.154 m of
-  the width on each side (the kerb 0.12 m).
+  the width on each side (the kerb 0.12 m): with 0.034 m inside the kerb line they are the one exception to the limit.
 * Ground decals (tracks, scorch marks, contact shadows) lie at the height of the ground, so the cheek covers them for the
   1.7 m of its depth: draw them over it, or accept that they stop at the sill.
 
