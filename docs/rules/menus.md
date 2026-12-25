@@ -252,7 +252,7 @@ room the three facts share a line. After a win: **Continue** (the next mission i
 from 800x480 to 3440x1440 at every offered scale), `runner/campaign_tests.rs` (the real F1-M01 started from the list; its win with one test trigger in front that gives the base and removes the camp; the whole way by clicks with two short test missions, a draw, saves, a replay, another match, a run without menus, a mission that does not start), `mission_notes.rs`
 (the closing line), `sf_data/tests/campaign.rs`; `gpu::menu_screenshot` draws both screens at five windows.
 
-**Known gaps.** The roster of a mission (`roster_for`) is not applied: what can be built is what the mission file and the unit definitions give. The variables a mission sets are not kept; `evidence_m01_schedule` needs no place of its own, because F1-M01 sets it in the trigger that wins it, so "F1-M01 done" implies it. One campaign only.
+**Known gaps.** What a mission offers to build stands in its own file (`roster`, WP12.8-8, `mission.md`); the list of the campaign (`roster_for`) is not applied. The variables a mission sets are not kept; `evidence_m01_schedule` needs no place of its own, because F1-M01 sets it in the trigger that wins it, so "F1-M01 done" implies it. One campaign only.
 At 800x480 and UI scale 2.0 the panel is higher than the window, as with the other lists.
 
 ## Restart and the choice of a scene
@@ -333,8 +333,8 @@ file on every system (the tests and the screenshots use it) (`the_settings_file_
 
 ## Keys
 
-The key list shows **the 31 actions of `input.ron` that a key can be given to** (31 since the zoom fix round 2 added `ToggleIcons`, K, "Strategic icons on/off" under Camera) (`menu_look.ron` `key_groups`: Camera, Orders,
-Building and production, Selection, Window and tools) plus the fixed menu key; `no_action_with_a_key_is_missing_from_the_list`
+The key list shows **the 43 actions of `input.ron` that a key can be given to** (among them `ToggleObjectives`, M, "Objectives, open or folded", first under Window and tools, WP12.8-8) (`menu_look.ron` `key_groups`: Camera, Orders,
+Building and production, Selection, Saving, Replay, Window and tools) plus the fixed menu key; `no_action_with_a_key_is_missing_from_the_list`
 fails if `input.ron` gains a key action that is not listed (and if the list names one that has no key). Actions that are only on
 the mouse, the wheel or the screen edge (zoom, drag, the select and order buttons) are not in the list and cannot be changed
 here. The list is cut into pages of two columns that fit the window (`menu_view::fit`; a heading never stands alone at the

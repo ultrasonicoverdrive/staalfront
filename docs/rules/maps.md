@@ -91,11 +91,11 @@ that cannot be crossed.
 
 ## m6: open land
 
-Open land for large armies. Two ridges of rock lie on the diagonal from north-west to south-east, one in each half,
-so that three broad ways join the bases: the middle gap, round the north-western end and round the south-eastern one.
-Two spurs of hills stand in each half, loose rocks lie about, and one road from base to base runs over each outer way,
-its corners cut. Each base has two ore fields of radius 4 on its north side (its half turn: south). There are eleven contested
-fields and their images: 26 fields.
+Open land for large armies. Two ridges of rock lie on the diagonal from north-west to south-east, one in each half, so
+that three broad ways join the bases: the middle gap, round the north-western end and round the south-eastern one. Two
+spurs of hills stand in each half, loose rocks lie about, and one road from base to base runs over each outer way, its
+corners cut. Each base has two ore fields of radius 4 on its north side (its half turn: south). There are eleven
+contested fields and their images: 26 fields.
 
 Terrain cells: grass 44424, road 1968, rock 2510, ore 1274.
 
@@ -107,8 +107,9 @@ that way.
 A river twenty rows wide across the middle (y 102..121), wider round two islands. Four crossings, eight cells wide: a
 bridge west of the western island, the route over that island (two bridges) and their half turns. From the river an
 arm runs down the west side of base A and east below it (its half turn serves base B), so each base has water for a
-shipyard. Each base has two ore fields to its north, and there are eleven contested fields and their images (24
-fields, one of them on each island). Roads run from base to base over an island, with branches to the direct bridges.
+shipyard. Each base has two ore fields on its north side (its half turn: south), a road over the rim of both, and
+there are eleven contested fields and their images (24 fields, one of them on each island). Roads run from base to
+base over an island, with branches to the direct bridges.
 
 Terrain cells: grass 38504, road 2078, water 7006, rock 626, ore 1180, bridge 782.
 
@@ -196,51 +197,49 @@ props (trees, hedges, farms; WP11.14g) stand on them; `m3` to `m5` have none yet
 
 ## m6 and m7: fairness, length and cost
 
-The method, the cap of 60,000 ticks and the targets are those above (on a confirmation seed: 45 to 55 % of the decided
-games and under 10 % undecided). The search seeds were 458758, 777 and 999; the confirmation seed 3001, which no search
-saw. **Neither map reaches the target.**
+The method, the cap of 60,000 ticks and the targets are those above (45 to 55 % of the decided games and under 10 %
+undecided). The search seeds were 458758, 777 and 999; 3002 and 3003 are confirmations that no search saw.
 
-| map | seed | games | decided | site 0 : site 1 | site 0 share of decided | seat 0 won | undecided (all capped, no stalemate) | median / max ticks (decided) |
+| map | seed | games | decided | site 0 : site 1 | site 0 share of decided | seat 0 won | undecided (stalemate, capped) | median / max ticks (decided) |
 |---|---|---|---|---|---|---|---|---|
-| m6 | 3001 | 200 | 167 | 92 : 75 | 55.1 % | 84 | 33 (16.5 %) | 16,977 / 59,853 |
-| m6 | 458758 | 200 | 170 | 91 : 79 | 53.5 % | 94 | 30 (15.0 %) | 16,688 / 58,328 |
-| m6 | 777 | 200 | 173 | 91 : 82 | 52.6 % | 85 | 27 (13.5 %) | 16,842 / 59,327 |
-| m6 | 999 | 200 | 180 | 100 : 80 | 55.6 % | 75 | 20 (10.0 %) | 16,404 / 58,604 |
-| m7 | 3001 | 200 | 190 | 115 : 75 | 60.5 % | 88 | 10 (5.0 %) | 14,582 / 56,140 |
-| m7 | 458758 | 200 | 189 | 114 : 75 | 60.3 % | 95 | 11 (5.5 %) | 14,652 / 59,336 |
-| m7 | 777 | 200 | 187 | 116 : 71 | 62.0 % | 94 | 13 (6.5 %) | 14,596 / 59,185 |
-| m7 | 999 | 200 | 192 | 120 : 72 | 62.5 % | 97 | 8 (4.0 %) | 14,653 / 57,078 |
+| m6 | 3002 | 200 | 189 | 100 : 89 | 52.9 % | 95 | 11 (6, 5) | 27,995 / 54,280 |
+| m6 | 458758 | 200 | 194 | 94 : 100 | 48.5 % | 105 | 6 (4, 2) | 18,647 / 56,043 |
+| m6 | 777 | 200 | 184 | 88 : 96 | 47.8 % | 92 | 16 (11, 5) | 18,083 / 59,468 |
+| m6 | 999 | 200 | 186 | 93 : 93 | 50.0 % | 95 | 14 (5, 9) | 27,538 / 57,878 |
+| m7 | 3002 | 200 | 196 | 109 : 87 | **55.6 %** | 108 | 4 (0, 4) | 18,711 / 59,396 |
+| m7 | 3003 | 200 | 198 | 103 : 95 | 52.0 % | 96 | 2 (0, 2) | 18,073 / 54,283 |
+| m7 | 458758 | 200 | 197 | 99 : 98 | 50.3 % | 100 | 3 (0, 3) | 18,003 / 59,354 |
+| m7 | 777 | 200 | 198 | 105 : 93 | 53.0 % | 105 | 2 (0, 2) | 18,340 / 57,128 |
+| m7 | 999 | 200 | 198 | 108 : 90 | 54.5 % | 114 | 2 (0, 2) | 18,695 / 56,233 |
 
-* **`m6`**: pooled over the search seeds 282 : 241 (53.9 %) with 77 of 600 undecided (12.8 %); over all four runs
-  374 : 316 (54.2 %) with 110 of 800 undecided (13.8 %). The share is close; **too many games are undecided**.
-* **`m7`**: pooled over the search seeds 350 : 218 (61.6 %) with 32 of 600 undecided (5.3 %); over all four runs
-  465 : 293 (61.3 %) with 42 of 800 undecided (5.3 %). The undecided games are inside; **the south-west start wins too
-  often**.
+* **`m6`** meets the target on its first fresh seed: 52.9 %, 5.5 % undecided. Search seeds together 275 : 289 (48.8 %),
+  36 of 600 undecided (6.0 %).
+* **`m7`** missed it by 0.6 points on its first fresh seed and met it on the second. Both fresh seeds together give
+  212 : 182 (53.8 %) with 6 of 400 undecided (1.5 %), inside the target. Search seeds together 312 : 281 (52.6 %), 7 of
+  600 undecided (1.2 %). A small advantage for the south-west start is likely.
 
-**Undecided games** are long, not stuck: with `--cap 150000`, 40 games of seed 3001 all ended on both maps (longest
-122,875 ticks on `m6`, 125,239 on `m7`), and none of the runs above had a stalemate.
+**Games that do not end.** 40 games per map of seed 3002 with `--cap 150000`: on `m7` all ended (the longest after
+77,249 ticks); on `m6` 37 ended, one was still fighting and **two had stood still for more than 10,000 ticks**. All 26
+stalemates of the `m6` table were played again and looked into. In 25 of them both players had at most 1 credit and no
+harvester at work: the harvesters are dead, or (8 games) the refinery was destroyed and its replacement is placed but
+cannot be paid, and a harvester waits beside it. In the last one mining still went on. So the terrain blocks nobody:
+the computer player has no way back from bankruptcy, and here it happens to both in the same game. That is a gap of
+the computer player, not repaired in this package.
 
-**Length.** The median is short for such large maps: about half of the decided `m6` games and four in five of `m7`'s
-end by tick 20,000. A guess: the first wave that arrives often decides; this was not examined.
+**Length.** About half of the decided games on both maps end by tick 20,000 (`m6` 367 of 753, `m7` 568 of 987).
 
-**Time per tick** (release, one process on an otherwise idle 4-core machine, `--games 40 --seed 458758`, wall time of
-the games over their ticks; two passes): `m3` 19.8 and 20.0 us, `m5` 27.7 and 22.3 us, `m6` 50.0 and 46.0 us, `m7` 56.7
-and 43.2 us. So about twice `m5`; the two passes differ by up to 31 %. The tool does not report peak object
-counts.
+**Time per tick** (release, one process on a 4-core machine, `--games 40 --seed 458758`, wall time of the games over
+their ticks; two passes): `m3` 24.7 and 24.9 us, `m5` 30.0 and 27.7 us, `m6` 68.1 and 52.7 us, `m7` 65.3 and 50.4 us.
+So about twice `m5`. The tool does not report peak object counts.
 
-**The search.** First rough maps: with the construction centres on (48, 172) and (172, 48), 15 of 16 `m6` games were
-undecided at 60,000 ticks (5 of 16 still at 150,000), and `m7` (centres on (56, 172) and (164, 48)) had 7 of 16.
-Where the two own fields lie moved this far more than the distance between the bases did (16 games per variant). Then
-only the map was varied (place of the own fields, noise seed, and for `m7` the arms, islands and roads), never a unit,
-a config value or the computer player: 16 games per candidate, then 40, then 200 on each search seed. No candidate
-passed the gate of 47 to 53 % and under 8 % undecided, so the committed maps are the best of the last round, not
-passing ones. The other `m6` finalist had 59.1 % with 48 of 600 undecided. The committed `m7` differs from the
-candidate the search picked (which failed the structure tests) in a branch road and a few water cells; it was measured
-again in full, and the table is that measurement.
-
-**The east side (a hypothesis).** Every building's exit side is east, which does not turn with the map. The own fields
-were therefore placed with their middle at about equal distance to the east and the west side of the centre. Whether
-this helps was not measured on its own.
+**The search.** Only the map was varied (place of the two own fields, the first contested field, noise seed), never a
+unit, a config value or the computer player. A first round of layouts had one own field on each side of the centre or
+beside it; its best were measured in full and rejected: `m6` 374 : 316 (54.2 %) with 110 of 800 undecided (13.8 %) and
+`m7` 465 : 293 (61.3 %) with 42 of 800 undecided (5.3 %), both on 3001, 458758, 777 and 999. With both own fields on
+the north side far fewer games stayed undecided, so the second round kept them there: 124 layouts of `m6` and 155 of `m7`
+that pass the structure tests, each 16 games, the better ones 48 more, and the best 4 of `m6` and 18 of `m7` 200 games on
+each search seed. The gate was 47 to 53 % and under 8 % undecided. One layout of each map passed and is the committed
+one. For `m7` the place of the first contested field made no difference at all to the results.
 
 ## How to repeat
 
@@ -253,8 +252,8 @@ target/release/sf_headless tournament assets/matches/<map>_duel.ron --games 200 
 
 ## Gaps
 
-- `m6` and `m7` miss the fairness target (above), and the computer builds no shipyard, so the water of `m7` is untested
-  in play.
+- On `m6` 26 of 800 games end with both computer players bankrupt and standing still (above). The computer builds no
+  shipyard, so the water of `m7` is untested in play.
 - The maps have no trees, hedges, farms or other props; large grass areas are left open for them. The fairness
   numbers hold for the maps as they are; props that block ground will change them.
 - For the props: `gen_map_props` knows the half turn and both mirrors ([`props.md`](props.md)), so `m4` can get

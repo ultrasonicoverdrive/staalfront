@@ -2463,6 +2463,7 @@ impl Runner {
             alert: self
                 .alerts
                 .line(now_ms, &crate::hud_layout::shipped_look().words.alerts),
+            objectives: self.mission.objectives(&self.snap, commands::LOCAL_PLAYER),
             motion_ms: (!self.menu.settings().reduce_motion).then_some(now_ms),
             groups: self
                 .replay
@@ -2761,6 +2762,9 @@ impl Runner {
         self.snap
             .menu()
             .units_for(function, sf_data::units::Faction::Meridian.bit())
+            .into_iter()
+            .filter(|&k| self.catalog.as_ref().is_none_or(|c| c.offers(k)))
+            .collect()
     }
 
     /// Production by key (WP6.5, [`crate::production_view`]): with a factory selected, U adds
@@ -4488,6 +4492,7 @@ impl App for Runner {
         // let the camera read the input the UI left over.
         let mut stats = self.frame_stats(now, ctx.scale_factor());
         stats.commands = self.command_bar(ctx.bindings());
+        stats.objectives = stats.objectives.map(|o| o.with_key(ctx.bindings()));
         // The build pictures of the local faction (WP11.17h), their team area in the player's colour as
         // the world's light mutes it. Loaded into the atlas once per faction.
         if self.catalog.is_some() {
@@ -4759,6 +4764,7 @@ impl App for Runner {
         } else {
             let keys = Keys::of(ctx);
             self.handle_replay_keys(&keys);
+            self.hud.objectives_key(ctx.actions());
             self.handle_play_before_selection(&keys, now);
             self.handle_selection(ctx);
             self.handle_play_after_selection(&keys, right_click);
@@ -5578,6 +5584,14 @@ fn match_scene_start(
     let mut views = Vec::new();
     world.snapshot().collect_into(&mut views);
     let units = views.len() as u32;
+    let mut build = BuildMode::for_faction(defs, local_faction());
+    let mut catalog = Catalog::build(
+        defs,
+        local_faction(),
+        crate::sidebar_view::shipped_look(),
+        crate::playfield::shipped_build_speed(),
+    );
+    crate::mission_roster::restrict(def, defs, &mut build, &mut catalog);
     SceneStart {
         world,
         looks: Looks::Roster {
@@ -5595,13 +5609,8 @@ fn match_scene_start(
             })
             .count() as u32,
         skirmish_units: 0,
-        build: BuildMode::for_faction(defs, local_faction()),
-        catalog: Some(Catalog::build(
-            defs,
-            local_faction(),
-            crate::sidebar_view::shipped_look(),
-            crate::playfield::shipped_build_speed(),
-        )),
+        build,
+        catalog: Some(catalog),
         focus: crate::matchplay::focus_metres(def, commands::LOCAL_PLAYER),
         ais,
         identity: Some(identity),

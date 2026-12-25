@@ -410,8 +410,8 @@ impl Canvas {
             let want = wander(seed, t, 11, amp).clamp(-room, room);
             off += (want - off).clamp(-1, 1);
             let c = (i64::from(across) + off) as u32;
-            // A bend of one cell shares only `width - 1` cells with the step before: a road one cell wide
-            // takes the old cell too.
+            // A bend of one cell shares only `width - 1` cells with the step before, so a road one cell wide would
+            // touch it only at a corner. Every road drawn here is 2 or 3 cells wide.
             let r = if along_x {
                 Rect::new(t, c, t, c + width - 1)
             } else {

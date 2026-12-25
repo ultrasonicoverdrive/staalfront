@@ -12,6 +12,7 @@
 
 mod ao_gpu;
 mod bloom_gpu;
+mod bridge_kit_pictures;
 mod bridge_look_pictures;
 mod camera_screenshot;
 mod concept_views;

@@ -12,6 +12,7 @@
 //!
 //! `fixtures` holds what several modules share: the generated model set, built once per run.
 
+mod bridge_kit;
 mod decor;
 mod design_sheets;
 mod far_levels;
