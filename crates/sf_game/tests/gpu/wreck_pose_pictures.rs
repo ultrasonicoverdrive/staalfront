@@ -27,11 +27,13 @@ use sf_render::{
 };
 
 /// The wrecks, Meridian first within each kind (the light tanks since WP11.12n-5).
-const STEMS: [&str; 4] = [
+const STEMS: [&str; 6] = [
     "meridian_wreck_heavy_tank",
     "veyran_wreck_heavy_tank",
     "meridian_wreck_light_tank",
     "veyran_wreck_light_tank",
+    "meridian_wreck_siege_artillery",
+    "veyran_wreck_siege_artillery",
 ];
 
 /// The four ways, in the order of the columns.
@@ -169,7 +171,7 @@ fn the_four_ways_side_by_side() {
         (0..4).map(|k| (i, at(k), z, 60, WAYS[k], v)).collect()
     };
     for v in [2, 5] {
-        for (i, stem) in STEMS.iter().enumerate() {
+        for (i, stem) in STEMS.iter().enumerate().take(4) {
             let img = s.shot(&row(i, 0.0, v), 0.12, 0.0);
             let name = format!("ways_{stem}_{v}_012.png");
             sf_render::image::write_png(&dir.join(name), &img).unwrap();
@@ -194,7 +196,7 @@ fn the_turret_beside_the_hull_close() {
     let dir = out_dir();
     let mut s = Stage::any(640, 540);
     s.light("clear_day");
-    for (i, stem) in STEMS.iter().enumerate() {
+    for (i, stem) in STEMS.iter().enumerate().take(4) {
         for (row, way) in WAYS[..3].iter().enumerate() {
             let mut sheet = Rgba8::new(2560, 1080, vec![0; 2560 * 1080 * 4]);
             for k in 0..8u32 {
@@ -206,4 +208,20 @@ fn the_turret_beside_the_hull_close() {
                 .unwrap();
         }
     }
+}
+
+/// The siege artillery's wreck has no turret to throw: its other three ways, `ways_siege_017.png`, Meridian above.
+#[test]
+#[ignore = "writes pictures only; run with SF_SAVE_SHOTS=<dir> and --ignored"]
+fn the_ways_of_the_siege_wrecks() {
+    let dir = out_dir();
+    let mut s = Stage::any(1920, 1080);
+    s.light("clear_day");
+    let row = |i: usize, z: f32| -> Vec<Put> {
+        (1..4)
+            .map(|k| (i, -16.0 + k as f32 * 8.0, z, 60, WAYS[k], 5))
+            .collect()
+    };
+    let img = s.shot(&[row(4, -5.0), row(5, 5.0)].concat(), 0.17, 0.0);
+    sf_render::image::write_png(&dir.join("ways_siege_017.png"), &img).unwrap();
 }

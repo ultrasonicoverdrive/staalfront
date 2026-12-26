@@ -73,6 +73,15 @@
         (name: "near_lead", min: (51, 9), max: (57, 15)),
         (name: "north_road", min: (42, 0), max: (47, 19)),
         (name: "exit", min: (43, 46), max: (46, 47)),
+        // The footbridge cell by cell (TR_10).
+        (name: "exit_1", min: (43, 46), max: (43, 46)),
+        (name: "exit_2", min: (44, 46), max: (44, 46)),
+        (name: "exit_3", min: (45, 46), max: (45, 46)),
+        (name: "exit_4", min: (46, 46), max: (46, 46)),
+        (name: "exit_5", min: (43, 47), max: (43, 47)),
+        (name: "exit_6", min: (44, 47), max: (44, 47)),
+        (name: "exit_7", min: (45, 47), max: (45, 47)),
+        (name: "exit_8", min: (46, 47), max: (46, 47)),
         // The patrol's round.
         (name: "patrol_start", min: (41, 26), max: (41, 26)),
         (name: "west_gate", min: (38, 26), max: (38, 26)),
@@ -398,11 +407,21 @@
         ),
         // TR_10. A trigger keeps what happened while its conditions did not hold, so an early visit of the footbridge
         // is put into a variable and forgotten again as long as a set is on the air: the win takes a unit that comes
-        // onto the bridge after both fell.
+        // onto the bridge after both fell. `EnterZone` is true while any unit is in its zone, so every cell of the
+        // bridge is a zone of its own: a unit parked on one does not keep the others from winning.
         (
             name: "exit_entered",
             lifetime: Persistent,
-            events: [EnterZone(zone: "exit", player: 0)],
+            events: [
+                EnterZone(zone: "exit_1", player: 0),
+                EnterZone(zone: "exit_2", player: 0),
+                EnterZone(zone: "exit_3", player: 0),
+                EnterZone(zone: "exit_4", player: 0),
+                EnterZone(zone: "exit_5", player: 0),
+                EnterZone(zone: "exit_6", player: 0),
+                EnterZone(zone: "exit_7", player: 0),
+                EnterZone(zone: "exit_8", player: 0),
+            ],
             actions: [
                 SetVariable(variable: "exit_hit", value: 1),
             ],

@@ -112,6 +112,8 @@ The event `TeamDestroyed(team)` (WP12.8-2) is described under *Teams*, the event
 * **State**, per event in file order: the length of the sighting that goes on (stopped at `seen_for + 1`) and the
   tick it last happened. Like all levels it is only looked at while the stage runs and the trigger is not done.
 * **Cost.** Each event walks the entities once per tick, until the first unit in sight. Not measured.
+* **Headless.** The scenario `trigger_detected` pins one detection by sight and, after the pause, one by a hit
+  (`tools/sf_headless/tests/trigger_missions.rs`).
 
 ## Conditions
 

@@ -460,4 +460,6 @@ pub(crate) fn coverage(t: &Triggers, out: &mut Vec<&'static str>) {
     team("teams.since", &|s| s.since != Tick::ZERO);
     team("teams.place", &|s| s.place.is_some());
     team("teams.came", &|s| s.came.is_some());
+    add("detect.seen", t.detect.iter().any(|d| d.seen > 0));
+    add("detect.last", t.detect.iter().any(|d| d.last.is_some()));
 }

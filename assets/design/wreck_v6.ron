@@ -56,5 +56,9 @@
         (stem: "veyran_wreck_heavy_tank", paint: (112, 117, 123), seed: 0),
         (stem: "meridian_wreck_light_tank", paint: (138, 124, 98), seed: 4177),
         (stem: "veyran_wreck_light_tank", paint: (116, 124, 132), seed: 9203),
+        (stem: "meridian_wreck_siege_artillery", paint: (134, 119, 92), seed: 15013),
+        (stem: "veyran_wreck_siege_artillery", paint: (108, 116, 122), seed: 21269),
+        (stem: "meridian_wreck_harvester", paint: (140, 120, 94), seed: 27103),
+        (stem: "veyran_wreck_harvester", paint: (118, 122, 126), seed: 33347),
     ],
 )

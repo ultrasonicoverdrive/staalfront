@@ -267,7 +267,11 @@ pub(super) struct Shell {
 }
 
 /// The barrel of a look: the lathe of its profile, with the muzzle brake when it has one, in the barrel frame.
-fn barrel_mesh(k: &VehicleConfig, look: &super::kit::config::UnitLook, lod: Lod) -> Mesh {
+pub(super) fn barrel_mesh(
+    k: &VehicleConfig,
+    look: &super::kit::config::UnitLook,
+    lod: Lod,
+) -> Mesh {
     let end = look.barrel.last().map_or(0, |p| p.1);
     let mut m = if lod.has(0) {
         lathe_x(
@@ -670,9 +674,9 @@ pub(super) fn light_shell(round: bool, lod: Lod) -> Shell {
 
 // ---- Siege artillery ---------------------------------------------------------------------
 
-const S_DECK: i32 = 1100;
+pub(super) const S_DECK: i32 = 1100;
 /// The barrel's axis above the gun mount's base: the mount is high, so the gun clears the casemate.
-const S_AXIS: i32 = 1450;
+pub(super) const S_AXIS: i32 = 1450;
 
 fn siege_artillery(
     k: &VehicleConfig,
@@ -691,7 +695,32 @@ fn siege_artillery(
         band: (1100, 1350),
         covered: (-2150, 2150),
     };
-    let mut hull = both_sides(side(g, lod, &chassis));
+    let hull = both_sides(side(g, lod, &chassis));
+    let hull = siege_hull(hull, k, look, style, lod, false);
+    let mount = siege_mount(lod);
+    // The barrel: breech block, cradle and tube (RON: `units.<stem>.barrel`).
+    let mut barrel = barrel_mesh(k, look, lod);
+    barrel.add(plain_box([-480, -230, -230], [0, 230, 230], PAINT2));
+    if !round && lod.has(0) {
+        barrel.add(plain_box([200, 250, -250], [900, 330, 250], PAINT2));
+    }
+    let barrel = Node::part("barrel", [300, S_AXIS, 0], barrel)
+        .child(Node::empty("muzzle", [look.muzzle_x, 0, 0]));
+    let turret = Node::part("turret", [-1000, S_DECK, 0], mount).child(barrel);
+    vec![Node::part("hull", [0, 0, 0], hull).child(turret)]
+}
+
+/// The siege artillery's hull above its running gear. Its wreck (`v6::wreck_other`) takes it too, `dead`: without the
+/// team colour, the stowage and everything thin, its windows black holes.
+pub(super) fn siege_hull(
+    mut hull: Mesh,
+    k: &VehicleConfig,
+    look: &super::kit::config::UnitLook,
+    style: Style,
+    lod: Lod,
+    dead: bool,
+) -> Mesh {
+    let round = style == Style::Round;
     hull.add(body(
         k,
         style,
@@ -709,30 +738,37 @@ fn siege_artillery(
             deck_front: (2650, 2350),
         },
     ));
-    hull.add(both_sides(skirts(
-        k,
-        lod,
-        (-2450, 2450),
-        (880, 1180),
-        1475,
-        5,
-    )));
-    // Team: thin stripes across the rear deck behind the gun mount.
-    for (i, (x0, x1)) in lod_stripes(&look.deck_stripes, lod).iter().enumerate() {
-        hull.add(team_strip(
-            [*x0, S_DECK, -look.deck_half_z],
-            [*x1, S_DECK + 18 + (i as i32 % 2) * 6, look.deck_half_z],
+    if !dead {
+        hull.add(both_sides(skirts(
+            k,
             lod,
-        ));
+            (-2450, 2450),
+            (880, 1180),
+            1475,
+            5,
+        )));
+        // Team: thin stripes across the rear deck behind the gun mount.
+        for (i, (x0, x1)) in lod_stripes(&look.deck_stripes, lod).iter().enumerate() {
+            hull.add(team_strip(
+                [*x0, S_DECK, -look.deck_half_z],
+                [*x1, S_DECK + 18 + (i as i32 % 2) * 6, look.deck_half_z],
+                lod,
+            ));
+        }
+        hull.add(both_sides(side_band(
+            lod,
+            look.side_band,
+            (900, 1160),
+            1499,
+        )));
     }
-    hull.add(both_sides(side_band(
-        lod,
-        look.side_band,
-        (900, 1160),
-        1499,
-    )));
-    hull.add(both_sides(plates::headlight(k, lod, [2700, 920, 1330])));
-    hull.add(both_sides(cable(lod, -1800, 1800, 960, 1545)));
+    if dead {
+        // One lamp left.
+        hull.add(plates::headlight(k, lod, [2700, 920, 1330]));
+    } else {
+        hull.add(both_sides(plates::headlight(k, lod, [2700, 920, 1330])));
+        hull.add(both_sides(cable(lod, -1800, 1800, 960, 1545)));
+    }
     if lod.has(0) {
         hull.add(both_sides(plain_box(
             [2840, 640, 450],
@@ -749,44 +785,58 @@ fn siege_artillery(
         None,
     ));
     let roof = cas.roof;
-    for (x0, x1) in lod_stripes(&look.roof_stripes, lod) {
+    for (x0, x1) in lod_stripes(&look.roof_stripes, lod)
+        .into_iter()
+        .filter(|_| !dead)
+    {
         hull.add(team_strip(
             [x0, roof, -look.roof_half_z],
             [x1, roof + 14, look.roof_half_z],
             lod,
         ));
     }
-    hull.add(flank_stripes(&cas.wall, &look.flank_stripes, lod));
-    hull.add(stowage::cupola(k, lod, [1950, roof, -480]));
-    hull.add(stowage::pintle_mg(k, lod, [2450, roof - 450, 500]));
-    if lod.has(0) {
-        hull.add(hatch([1950, roof, 480], 210, 8, PAINT2));
-        hull.add(hatch([1250, roof, 0], 170, 8, PAINT));
+    if !dead {
+        hull.add(flank_stripes(&cas.wall, &look.flank_stripes, lod));
+        hull.add(stowage::cupola(k, lod, [1950, roof, -480]));
+        hull.add(stowage::pintle_mg(k, lod, [2450, roof - 450, 500]));
+        if lod.has(0) {
+            hull.add(hatch([1950, roof, 480], 210, 8, PAINT2));
+            hull.add(hatch([1250, roof, 0], 170, 8, PAINT));
+        }
     }
     let front = if round { 2800 } else { 2850 };
-    hull.add(window_x(style, lod, front, (1250, 1450), (-350, 350)));
-    hull.add(both_sides(window_z(
+    let mut glass = window_x(style, lod, front, (1250, 1450), (-350, 350));
+    glass.add(both_sides(window_z(
         style,
         lod,
         1250,
         (1000, 1600),
         (1250, 1450),
     )));
-    hull.add(both_sides(window_z(
+    glass.add(both_sides(window_z(
         style,
         lod,
         1250,
         (2000, 2400),
         (1250, 1450),
     )));
-    hull.add(stowage::tool(k, lod, [-1000, S_DECK, 1250]));
-    hull.add(stowage::exhaust(k, lod, [-2450, S_DECK, 1050], 1100));
+    if !dead {
+        hull.add(glass);
+        hull.add(stowage::tool(k, lod, [-1000, S_DECK, 1250]));
+    } else if lod.has(0) {
+        hull.add(glass.toned(GONE));
+    }
+    if !dead || lod.has(1) {
+        hull.add(stowage::exhaust(k, lod, [-2450, S_DECK, 1050], 1100));
+    }
     // Stowage on the rear deck: two shells, crates and a brown tarp, a drum.
     let (cx, cy, cz) = k.stowage.crate_box;
-    hull.add(stowage::crate_box(k, lod, [-1750, S_DECK, 920]));
-    hull.add(stowage::tarp(k, lod, [-1750, S_DECK + cy, 920], (cx, cz)));
-    hull.add(stowage::crate_box(k, lod, [-1750, S_DECK, -1440]));
-    if round {
+    if !dead {
+        hull.add(stowage::crate_box(k, lod, [-1750, S_DECK, 920]));
+        hull.add(stowage::tarp(k, lod, [-1750, S_DECK + cy, 920], (cx, cz)));
+        hull.add(stowage::crate_box(k, lod, [-1750, S_DECK, -1440]));
+    }
+    if round && !dead {
         for z in [-950, 950] {
             hull.add(
                 lathe_x(
@@ -800,7 +850,7 @@ fn siege_artillery(
             );
         }
         // A railing round the rear platform and a spade: a blade on two arms.
-        if lod.has(1) {
+        if lod.has(1) && !dead {
             hull.add(railing(
                 [-2950, S_DECK, -1250],
                 [-2950, S_DECK, 1250],
@@ -810,7 +860,7 @@ fn siege_artillery(
             ));
         }
     }
-    if !round {
+    if !round && !dead {
         hull.add(stowage::drum(
             k,
             lod,
@@ -840,7 +890,14 @@ fn siege_artillery(
             hull.add(extrude_z1(&tooth, z - 55, z + 55, METAL));
         }
     }
-    hull.add(stowage::antenna(k, lod, [-2700, S_DECK, -1300], 1700));
+    if !dead {
+        hull.add(stowage::antenna(k, lod, [-2700, S_DECK, -1300], 1700));
+    }
+    hull
+}
+
+/// The siege artillery's gun mount.
+pub(super) fn siege_mount(lod: Lod) -> Mesh {
     // The gun mount (the `turret`): a base disc, a pedestal, two raked cheeks with sloped side shields, the
     // recoil cylinders under the barrel and recuperators over it; it carries the barrel.
     let mut mount = lathe_z_disc(lod);
@@ -889,16 +946,7 @@ fn siege_artillery(
             );
         }
     }
-    // The barrel: breech block, cradle and tube (RON: `units.<stem>.barrel`).
-    let mut barrel = barrel_mesh(k, look, lod);
-    barrel.add(plain_box([-480, -230, -230], [0, 230, 230], PAINT2));
-    if !round && lod.has(0) {
-        barrel.add(plain_box([200, 250, -250], [900, 330, 250], PAINT2));
-    }
-    let barrel = Node::part("barrel", [300, S_AXIS, 0], barrel)
-        .child(Node::empty("muzzle", [look.muzzle_x, 0, 0]));
-    let turret = Node::part("turret", [-1000, S_DECK, 0], mount).child(barrel);
-    vec![Node::part("hull", [0, 0, 0], hull).child(turret)]
+    mount
 }
 
 /// The disc the gun mount turns on.
@@ -912,7 +960,7 @@ fn lathe_z_disc(lod: Lod) -> Mesh {
     )
 }
 
-fn casemate(round: bool, lod: Lod) -> Shell {
+pub(super) fn casemate(round: bool, lod: Lod) -> Shell {
     let c = |v: i32| lod.bevel(v);
     let (rings, wall, roof) = if round {
         (
@@ -945,12 +993,15 @@ fn casemate(round: bool, lod: Lod) -> Shell {
 
 // ---- Harvester ---------------------------------------------------------------------------
 
-const H_DECK: i32 = 900;
+pub(super) const H_DECK: i32 = 900;
+/// The tone of a window that is gone, and of the burnt-out inside of the bin.
+const GONE: u16 = 90;
+const BURNT_BIN: u16 = 800;
 /// The bin's mouth and the cab's roof (the harvester's recipe and the stripes by `x` share them).
-const H_BIN_TOP: i32 = 2700;
-const H_CAB_ROOF: i32 = 2350;
+pub(super) const H_BIN_TOP: i32 = 2700;
+pub(super) const H_CAB_ROOF: i32 = 2350;
 /// The bonnet's top, and the `x` where it begins: a roof stripe from here on lies on the bonnet.
-const H_BONNET_TOP: i32 = 1450;
+pub(super) const H_BONNET_TOP: i32 = 1450;
 const H_BONNET_X: i32 = 1650;
 
 /// The harvester. Meridian follows its concept as a half-track truck: rear tracks under the bin, a front axle
@@ -963,6 +1014,26 @@ fn harvester(
     style: Style,
     lod: Lod,
 ) -> Vec<Node> {
+    let hull = harvester_hull(k, g, look, style, lod, false);
+    let turret = Node::empty("turret", [0, 1580, 0]).child(Node::empty("barrel", [0, 0, 0]));
+    let load = super::load::node(&k.load, lod);
+    vec![
+        Node::part("hull", [0, 0, 0], hull)
+            .child(turret)
+            .child(load),
+    ]
+}
+
+/// The harvester's hull with its scoop. Its wreck (`v6::wreck_other`) takes them too, `dead`: without
+/// the running gear and the tyres, the team colour, the stowage and the antennas, its windows black holes and the scoop dropped on one arm, askew.
+pub(super) fn harvester_hull(
+    k: &VehicleConfig,
+    g: &VehicleConfig,
+    look: &super::kit::config::UnitLook,
+    style: Style,
+    lod: Lod,
+    dead: bool,
+) -> Mesh {
     let round = style == Style::Round;
     let c = |v: i32| lod.bevel(v);
     let mut hull;
@@ -980,7 +1051,11 @@ fn harvester(
             band: (1200, 1450),
             covered: (0, 0),
         };
-        hull = both_sides(side(g, lod, &chassis));
+        hull = if dead {
+            Mesh::new()
+        } else {
+            both_sides(side(g, lod, &chassis))
+        };
         // The rear body over the tracks and the front frame over the axle.
         let mut rings = vec![
             (shifted(&chamfer_rect(1550, 1100, c(120)), -1250, 0), 250),
@@ -1043,7 +1118,9 @@ fn harvester(
             }
             m.moved([2100, 560, 1250])
         };
-        hull.add(both_sides(tyre(lod)));
+        if !dead {
+            hull.add(both_sides(tyre(lod)));
+        }
         // Fenders over the tyres.
         hull.add(both_sides(plain_box(
             [1400, 1150, 1180],
@@ -1065,7 +1142,11 @@ fn harvester(
             band: (1200, 1450),
             covered: (0, 0),
         };
-        hull = both_sides(side(g, lod, &chassis));
+        hull = if dead {
+            Mesh::new()
+        } else {
+            both_sides(side(g, lod, &chassis))
+        };
         let mut rings = vec![
             (chamfer_rect(2600, 1100, c(120)), 250),
             (chamfer_rect(2700, 1150, c(150)), 650),
@@ -1113,15 +1194,16 @@ fn harvester(
     hull.add(loft(&cab, &vec![PAINT; cab.len() - 1], Some(PAINT), None));
     // Tinted windows: the windscreen (two panes) on the front face, a window and a door each side.
     let half = if round { 820 } else { 450 };
-    hull.add(window_x(style, lod, cab_front, (1300, 1850), (-half, -40)));
-    hull.add(window_x(style, lod, cab_front, (1300, 1850), (40, half)));
-    hull.add(both_sides(window_z(
+    let mut glass = window_x(style, lod, cab_front, (1300, 1850), (-half, -40));
+    glass.add(window_x(style, lod, cab_front, (1300, 1850), (40, half)));
+    glass.add(both_sides(window_z(
         style,
         lod,
         1000,
         (cb + 250, cb + 800),
         (1350, 1850),
     )));
+    hull.add(if dead { glass.toned(GONE) } else { glass });
     if lod.has(0) {
         // The door: an outline on the cab's side below the window.
         hull.add(both_sides(plain_box(
@@ -1199,7 +1281,12 @@ fn harvester(
         .iter()
         .map(|&y| (bin(130, y), y))
         .collect();
-    hull.add(flipped(loft(&inner, &[STOWAGE], None, None)));
+    let lining = flipped(loft(&inner, &[STOWAGE], None, None));
+    hull.add(if dead {
+        lining.toned(BURNT_BIN)
+    } else {
+        lining
+    });
     if lod.has(1) {
         // The tipping rams: two hydraulic cylinders from the frame up to the bin's belly.
         for z in [-420, 420] {
@@ -1221,9 +1308,12 @@ fn harvester(
         .collect();
     let mut floor = Mesh::new();
     floor.face(&pts, STOWAGE, [0, 1, 0]);
-    hull.add(floor);
+    hull.add(if dead { floor.toned(BURNT_BIN) } else { floor });
     // Team: thin stripes across the bin's mouth, on the cab roof and the bonnet, down the bin's flanks.
-    for (x0, x1) in lod_stripes(&look.deck_stripes, lod) {
+    for (x0, x1) in lod_stripes(&look.deck_stripes, lod)
+        .into_iter()
+        .filter(|_| !dead)
+    {
         hull.add(team_strip(
             [x0, H_BIN_TOP, -look.deck_half_z],
             [x1, H_BIN_TOP + 18, look.deck_half_z],
@@ -1240,7 +1330,7 @@ fn harvester(
         .into_iter()
         .chain(lod_stripes(&bonnet, lod))
         .collect();
-    for (x0, x1) in roof_all {
+    for (x0, x1) in roof_all.into_iter().filter(|_| !dead) {
         let y = if x0 >= H_BONNET_X {
             H_BONNET_TOP
         } else {
@@ -1253,23 +1343,26 @@ fn harvester(
         ));
     }
     let wall = [(1000, 1150), (1500, 1268), (2200, 1432), (H_BIN_TOP, 1550)];
-    hull.add(flank_stripes(&wall, &look.flank_stripes, lod));
+    if !dead {
+        hull.add(flank_stripes(&wall, &look.flank_stripes, lod));
+    }
     // The scoop at the front, after the concept: a toothed roller between side plates on two arms, with a thin
     // back plate behind it, rings of teeth round the drum and spikes along its lower front.
     let sx = bonnet_front + 200;
-    hull.add(both_sides(plain_box(
+    let mut scoop = Mesh::new();
+    scoop.add(both_sides(plain_box(
         [bonnet_front - 100, 300, 1000],
         [sx + 200, 480, 1160],
         PAINT2,
     )));
-    hull.add(extrude_z1(
+    scoop.add(extrude_z1(
         &[[sx, 300], [sx + 90, 300], [sx + 90, 1000], [sx, 1000]],
         -1300,
         1300,
         PAINT2,
     ));
     if lod.has(1) {
-        hull.add(both_sides(extrude_z1(
+        scoop.add(both_sides(extrude_z1(
             &[[sx, 150], [sx + 750, 100], [sx + 850, 950], [sx, 1050]],
             1300,
             1350,
@@ -1277,7 +1370,7 @@ fn harvester(
         )));
     }
     let (rx, ry) = (sx + 420, 560);
-    hull.add(
+    scoop.add(
         lathe_z(
             &[(330, -1250), (330, 1250)],
             lod.segs(8),
@@ -1291,7 +1384,7 @@ fn harvester(
         // Rings of teeth round the roller: a disc each with a toothed rim (a coarse lathe), and spikes below.
         for i in 0..5 {
             let z = -1000 + i * 500;
-            hull.add(
+            scoop.add(
                 lathe_z(
                     &[(450, z - 45), (450, z + 45)],
                     lod.segs(8),
@@ -1304,7 +1397,7 @@ fn harvester(
         }
         for i in 0..6 {
             let z = -1100 + i * 440;
-            hull.add(extrude_z1(
+            scoop.add(extrude_z1(
                 &[[sx + 650, 120], [sx + 950, 80], [sx + 700, 320]],
                 z - 70,
                 z + 70,
@@ -1312,11 +1405,22 @@ fn harvester(
             ));
         }
     }
+    hull.add(if dead {
+        // About the foot of the scoop: rolled onto one side, turned aside, its arms bent.
+        let at = [2900, 390, 0];
+        scoop
+            .moved(at.map(|v: i32| -v))
+            .turned(0, -1, 22)
+            .turned(1, 1, 16)
+            .moved([at[0] - 60, at[1] + 80, 0])
+    } else {
+        scoop
+    });
     // Pipes and fittings: exhaust stacks beside the cab, a drum at the rear, a crate under a brown tarp, a
     // shovel, the antennas.
     let ex = cb - 150;
     hull.add(stowage::exhaust(k, lod, [ex, H_DECK, 1100], 1900));
-    if lod.has(0) {
+    if lod.has(0) && !dead {
         hull.add(stowage::exhaust(k, lod, [ex, H_DECK, -1100], 1900));
         hull.add(hatch([cb + 400, H_CAB_ROOF, 0], 220, 8, PAINT2));
     }
@@ -1325,23 +1429,19 @@ fn harvester(
         lod,
         [-2900, H_DECK + k.stowage.drum.0, 1350],
     ));
-    let (cx, cy, cz) = k.stowage.crate_box;
-    let cx0 = if round { 1900 } else { 1850 };
-    hull.add(stowage::crate_box(k, lod, [cx0, H_BONNET_TOP, -cz / 2]));
-    hull.add(stowage::tarp(
-        k,
-        lod,
-        [cx0, H_BONNET_TOP + cy, -cz / 2],
-        (cx, cz),
-    ));
-    hull.add(stowage::tool(k, lod, [-2000, H_DECK, -1130]));
-    hull.add(stowage::antenna(k, lod, [cb + 350, H_CAB_ROOF, 700], 900));
-    hull.add(stowage::antenna(k, lod, [cb + 350, H_CAB_ROOF, -700], 600));
-    let turret = Node::empty("turret", [0, 1580, 0]).child(Node::empty("barrel", [0, 0, 0]));
-    let load = super::load::node(&k.load, lod);
-    vec![
-        Node::part("hull", [0, 0, 0], hull)
-            .child(turret)
-            .child(load),
-    ]
+    if !dead {
+        let (cx, cy, cz) = k.stowage.crate_box;
+        let cx0 = if round { 1900 } else { 1850 };
+        hull.add(stowage::crate_box(k, lod, [cx0, H_BONNET_TOP, -cz / 2]));
+        hull.add(stowage::tarp(
+            k,
+            lod,
+            [cx0, H_BONNET_TOP + cy, -cz / 2],
+            (cx, cz),
+        ));
+        hull.add(stowage::tool(k, lod, [-2000, H_DECK, -1130]));
+        hull.add(stowage::antenna(k, lod, [cb + 350, H_CAB_ROOF, 700], 900));
+        hull.add(stowage::antenna(k, lod, [cb + 350, H_CAB_ROOF, -700], 600));
+    }
+    hull
 }

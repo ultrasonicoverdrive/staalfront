@@ -417,9 +417,9 @@ fn the_order_of_the_records_does_not_change_the_buildings() {
 /// barracks) and has the opponent's structures, and the ai_fog scenario (WP9.1a, a copy of `match_defs`)
 /// has structures of both players, and the ai_base scenarios (WP9.1b-1) let the AI build its whole base, and the
 /// ai_economy, ai_rebuild and ai_deadlock scenarios (WP9.1b-2) are copies of those, and the ai_scout scenario
-/// (WP9.1c-1) is a copy of the shipped file, and so are the ai_vs_passive and ai_raid scenarios (WP9.1c-2) and ai_raid_guard (WP9.2a), and ai_bounce and ai_harvest_raid (WP9.3a-1), and goal_roles (WP10.1b) and trigger_hold and trigger_ford (WP10.2e) are copies of `match_defs`, and step_back (WP5.7), f1_m01_win (WP12.8-1), f1_m02_win (WP12.9-6) and trigger_teams (WP12.8-4) are copies of the shipped file.
+/// (WP9.1c-1) is a copy of the shipped file, and so are the ai_vs_passive and ai_raid scenarios (WP9.1c-2) and ai_raid_guard (WP9.2a), and ai_bounce and ai_harvest_raid (WP9.3a-1), and goal_roles (WP10.1b) and trigger_hold and trigger_ford (WP10.2e) are copies of `match_defs`, and step_back (WP5.7), f1_m01_win (WP12.8-1), f1_m02_win (WP12.9-6) and trigger_teams (WP12.8-4) are copies of the shipped file, and trigger_detected (WP12.9-3) is a copy of `trigger_hold_defs`.
 /// Every other copy predates the block.
-const COPIES_WITH_BLOCKS: [&str; 32] = [
+const COPIES_WITH_BLOCKS: [&str; 33] = [
     "placement_defs",
     "harvest_defs",
     "match_defs",
@@ -444,6 +444,7 @@ const COPIES_WITH_BLOCKS: [&str; 32] = [
     "trigger_ford_defs",
     "trigger_actions_defs",
     "trigger_teams_defs",
+    "trigger_detected_defs",
     "props_shelling_defs",
     "props_order_defs",
     "props_crush_defs",
@@ -752,6 +753,24 @@ fn a_footprint_of_zero_or_too_big_is_refused() {
         "footprint: (width: 16, height: 16), sight: 5,",
     )
     .unwrap();
+}
+
+/// WP12.9-5: only objects and structures without weapons may see nothing.
+#[test]
+fn sight_0_is_refused_on_an_armed_structure_and_on_a_unit() {
+    for (from, to) in [
+        (
+            "footprint: (width: 1, height: 1), sight: 8,\n            weapons: [\"automated_gun\"]",
+            "footprint: (width: 1, height: 1), sight: 0,\n            weapons: [\"automated_gun\"]",
+        ),
+        // A harvester has no weapon and is no structure.
+        (
+            "size: 1.5, body: 2.2, sight: 4,\n            flags: (harvests: true)",
+            "size: 1.5, body: 2.2, sight: 0,\n            flags: (harvests: true)",
+        ),
+    ] {
+        refused(from, to, "sight must be above 0");
+    }
 }
 
 #[test]
