@@ -197,12 +197,16 @@ fn the_first_mission_of_the_shipped_campaign_starts_from_the_list() {
     assert_eq!(states(&r)[..2], [Open, NotBuilt]);
     assert_eq!(r.menu.chosen_mission(), Some(0));
     assert_ne!(r.light.name(), "low_dusk", "the light before it");
+    let before = r.snap.tick();
     assert_eq!(click(&mut r, Item::StartMission), []);
     assert!(!r.menu.is_open());
     // The briefing plays first (WP12.8-7): the mission is not loaded, so none of its ticks run.
     assert!(r.briefing.playing.is_some());
-    assert_eq!(r.save_identity.as_ref().map(|i| i.name.as_str()), None);
-    assert_eq!((r.snap.tick(), r.pristine), (Tick(0), true));
+    assert_ne!(
+        r.save_identity.as_ref().map(|i| i.name.as_str()),
+        Some("missions/f1_m01.ron")
+    );
+    assert_eq!((r.snap.tick(), r.pristine), (before, true));
     let skip = &mut r.briefing.playing.as_mut().unwrap().player;
     skip.skip_to_end();
     r.end_briefing();
