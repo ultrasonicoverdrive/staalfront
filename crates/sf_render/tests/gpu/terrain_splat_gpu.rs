@@ -482,9 +482,12 @@ fn three_grass_one_road_corner_groups_grass_weight() {
     );
 }
 
-/// M6: wear == 1.0 makes grass draw pure mud everywhere; write_rect updates only the stamped patch.
+/// M6: the strongest wear any use may leave (0.8, the limit of `wear.mud.cap` and `wear.ditch.mud`) makes grass draw pure
+/// mud; write_rect updates only the stamped patch. Above that lies what only a ditch writes: 1.0 is standing water
+/// (WP12.9-8), dark over the mud.
 #[test]
-fn uniform_wear_of_one_is_mud_everywhere() {
+fn the_most_used_wear_is_mud_everywhere_and_full_wear_is_water() {
+    let most_used = (0.8f32 * 255.0).round() as u8;
     let side = 32u32;
     let map = flat_map(4, 4, vec![0; 16]);
     let weights = WeightMask::from_raw(16, 16, vec![0; 16 * 16 * 4]);
@@ -510,7 +513,7 @@ fn uniform_wear_of_one_is_mud_everywhere() {
 
     // Stamp a non-square sub-rect (x=0..8, y=0..10 on the 16x16 m map) to verify row stride and bounds.
     let (rx, ry, rw, rh) = (0u32, 0u32, 8u32, 10u32);
-    r.write_terrain_wear_rect(rx, ry, rw, rh, &vec![255u8; (rw * rh) as usize]);
+    r.write_terrain_wear_rect(rx, ry, rw, rh, &vec![most_used; (rw * rh) as usize]);
     let patch = r.render_to_image().unwrap();
     let stamped = mean_rgb(&patch, 25, 25, 65, 60);
     let unstamped_right = mean_rgb(&patch, 95, 25, 135, 60);
@@ -528,12 +531,21 @@ fn uniform_wear_of_one_is_mud_everywhere() {
         "below wear rect must remain green: {unstamped_bottom:?}"
     );
 
-    r.fill_terrain_wear(255);
+    r.fill_terrain_wear(most_used);
     let worn = r.render_to_image().unwrap();
     let wm = mean_rgb(&worn, 40, 30, 120, 90);
     assert!(
         wm[0] > 120.0 && wm[2] > 120.0 && wm[1] < 50.0,
-        "wear=1.0 must be mud everywhere: {wm:?}"
+        "wear=0.8 must be mud everywhere: {wm:?}"
+    );
+
+    r.fill_terrain_wear(255);
+    let flooded = r.render_to_image().unwrap();
+    let water = mean_rgb(&flooded, 40, 30, 120, 90);
+    println!("mud {wm:?}, water {water:?}");
+    assert!(
+        water[0] < wm[0] * 0.8 && water[2] < wm[2] * 0.8,
+        "wear=1.0 must be water, darker than the mud: {water:?} against {wm:?}"
     );
 }
 

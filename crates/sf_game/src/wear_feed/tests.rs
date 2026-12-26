@@ -600,3 +600,29 @@ fn a_ditch_has_mud_and_water_and_its_road_is_grass_to_the_picture() {
     assert_eq!(cell(&map, 5, 20), Some(road), "the game's map stays");
     assert_eq!(cell(&picture_map(&map, &[ditch], false), 5, 20), Some(road));
 }
+
+/// WP12.9-8: under a scrub patch lies spotted dark litter from the start, up to `litter.high`, and none away from it.
+#[test]
+fn a_scrub_patch_has_litter_under_it() {
+    let map = map(|_, _| false);
+    let mut f = WearFeed::new(&look(), &UnitDefs::embedded());
+    f.start(
+        &map,
+        &Dressing {
+            scrub: vec![Patch {
+                cell: (20, 20),
+                size: (4, 3),
+            }],
+            ..Dressing::default()
+        },
+    );
+    let l = look().litter;
+    let patch: Vec<f32> = (80..92)
+        .flat_map(|z| (80..96).map(move |x| (x, z)))
+        .map(|(x, z)| f.at(x, z))
+        .collect();
+    assert!(patch.iter().all(|&v| v <= l.high));
+    assert!(patch.iter().filter(|&&v| v >= l.low).count() > patch.len() / 2);
+    let away = (0..64).flat_map(|z| (0..192).map(move |x| (x, z)));
+    assert!(away.into_iter().all(|(x, z)| f.at(x, z) == 0.0));
+}

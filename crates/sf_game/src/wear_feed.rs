@@ -11,7 +11,8 @@
 //! | Mud | against the walls, at the dock of a refinery, on the way of its harvesters | in patches (`WearFeed::heaviest`) use goes on to `mud.cap` |
 //!
 //! What the local player does not see writes nothing, so worn ground gives nothing away; what was written stays, as ground
-//! remembers. Nothing but the places of mud wears further than `cap`, which lies under the wear that makes mud. It is not saved: after a load, and when the
+//! remembers. Of what use writes, nothing but the places of mud wears further than `cap`, which lies under the wear that makes mud. What the map's props file
+//! names goes its own way: the litter of scrub up to `litter.high`, a ditch to its mud (`ditch.mud`) and to [`STANDING_WATER`]. It is not saved: after a load, and when the
 //! viewer of a replay takes another player's sight or goes back in time, the skirts and paths come back, the traffic does not.
 
 use std::borrow::Cow;

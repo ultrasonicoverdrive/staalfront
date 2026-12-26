@@ -115,7 +115,7 @@ pub struct Traffic {
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WornMud {
-    /// The most wear there, at least `wear.cap`.
+    /// The most wear there, `wear.cap..=0.8`; more would read as water.
     pub cap: f32,
     /// Mud lies only where a noise with this spacing is over `from`, and is whole `soft` over it.
     pub patch_m: f32,
@@ -389,7 +389,7 @@ impl DecalLook {
             2.0,
             64.0,
         )?;
-        range("wear.mud.cap", w.mud.cap, w.cap, 1.0)?;
+        range("wear.mud.cap", w.mud.cap, w.cap, 0.8)?;
         range("wear.mud.patch_m", w.mud.patch_m, 0.5, 16.0)?;
         range("wear.mud.from", w.mud.from, 0.0, 1.0)?;
         range("wear.mud.soft", w.mud.soft, 0.01, 1.0)?;
@@ -689,6 +689,7 @@ mod tests {
                 "wear.ditch.wander_every_m",
             ),
             ("mud: (cap: 0.54", "mud: (cap: 0.41", "wear.mud.cap"),
+            ("mud: (cap: 0.54", "mud: (cap: 0.81", "wear.mud.cap"),
             ("patch_m: 1.9", "patch_m: 0.0", "wear.mud.patch_m"),
             ("from: 0.40", "from: 1.1", "wear.mud.from"),
             ("soft: 0.15", "soft: 0.0", "wear.mud.soft"),

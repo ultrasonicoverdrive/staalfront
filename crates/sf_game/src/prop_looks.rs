@@ -714,12 +714,20 @@ mod tests {
             ok.replacen("id: \"pine\"", "id: \"sapling\"", 1),
             // An unknown field.
             ok.replacen("palette:", "paletta: [],\n    palette:", 1),
+            // Scrub that spreads out of its cell; reeds with more gaps than there is bank; a tone the wrong way round.
+            ok.replacen("spread: 640", "spread: 1001", 1),
+            ok.replacen("gaps: 360", "gaps: 1001", 1),
+            ok.replacen("tone: (620, 1000)", "tone: (1000, 620)", 1),
         ];
         for (i, text) in by_itself.iter().enumerate() {
             assert_ne!(text, ok, "edit {i} did not apply");
             assert!(PropLooks::from_ron(text).is_err(), "edit {i} was accepted");
         }
         let against = [
+            // Scrub or reeds of a kind there is not.
+            ok.replacen("scrub: (of: \"hedge\"", "scrub: (of: \"gorse\"", 1),
+            ok.replacen("reeds: (of: \"broadleaf\"", "reeds: (of: \"rush\"", 1),
+            ok.replacen("(\"sapling\", (500, 900))", "(\"gorse\", (500, 900))", 1),
             // A kind without a look: rename one.
             ok.replacen("id: \"cliff\"", "id: \"cliffs\"", 1),
             // A destructible kind without a fallen look.

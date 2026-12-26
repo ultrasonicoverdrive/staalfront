@@ -14,7 +14,8 @@ use sf_data::map::Map;
 use sf_data::mission::MissionDef;
 use sf_data::units::UnitDefs;
 use sf_game::fog_view::GhostBook;
-use sf_game::looks::{Looks, PROP_COLOUR_BASE, PROP_GENERATION, PROP_SLOT_BASE};
+use sf_game::ground_dress::DressBook;
+use sf_game::looks::{DRESS_SLOT_BASE, Looks, PROP_COLOUR_BASE, PROP_GENERATION, PROP_SLOT_BASE};
 use sf_game::matchplay;
 use sf_game::population::Population;
 use sf_game::prop_events::{self, PropEvent, PropQueue, STANDING};
@@ -1170,4 +1171,113 @@ fn a_hedge_in_a_scrub_patch_is_drawn_as_bushes() {
     let bush = |kind| rig.roster().prop_shape(kind, PropPiece::Standing);
     assert_eq!(Some(drawn[0].shape), bush(2), "a small oak");
     assert_eq!(Some(drawn[7].shape), bush(0), "a sapling");
+    let outside = (0..rig.world.prop_count() as u32)
+        .find(|&i| {
+            i != hedge
+                && rig.world.prop(i).is_some_and(|p| p.kind == 3)
+                && rig.motion_of(i).is_some()
+        })
+        .expect("a hedge outside the patch");
+    let whole: Vec<_> = scene_motions_with(&rig.looks, &rig.snap, &rig.ghosts, Some(&rig.book))
+        .filter(|m| prop_index_of(m.id) == Some(outside))
+        .collect();
+    assert_eq!(whole.len(), 1);
+    assert_eq!(Some(whole[0].shape), bush(3), "the hedge");
+}
+
+/// WP12.9-8: scrub seen being crushed goes down as its bushes, with the pose of the fall, and no whole hedge appears until
+/// it lies.
+#[test]
+fn scrub_goes_down_as_its_bushes() {
+    let rule = PropFx::shipped().fall_of("hedge").unwrap().clone();
+    let mut rig = Rig::new(demo_world(), shipped_looks());
+    let hedge = prop_index_at(&rig.world, 16, 73);
+    rig.book.set_scrub(&[sf_data::props::Patch {
+        cell: (16, 73),
+        size: (1, 1),
+    }]);
+    rig.book.install(&prop_events::table_of(&rig.world));
+    rig.book.update(&rig.snap, &rig.looks);
+    let drawn = |rig: &Rig| -> Vec<sf_render::Motion> {
+        scene_motions_with(&rig.looks, &rig.snap, &rig.ghosts, Some(&rig.book))
+            .filter(|m| prop_index_of(m.id) == Some(hedge))
+            .collect()
+    };
+    let standing: Vec<_> = drawn(&rig).iter().map(|m| m.shape).collect();
+    let start = rig.snap.tick().0;
+    let event = fall_event(&rig, hedge, 4);
+    rig.book.apply(&[event]);
+    rig.book.update(&rig.snap, &rig.looks);
+    for n in 0..rule.ticks {
+        let elapsed = rig.snap.tick().0 - start;
+        let now = drawn(&rig);
+        assert_eq!(
+            now.iter().map(|m| m.shape).collect::<Vec<_>>(),
+            standing,
+            "n {n}"
+        );
+        for m in &now {
+            assert_eq!(m.fall_at(1.0), rule.pose_at(elapsed), "n {n}");
+        }
+        rig.step();
+    }
+    let lies = drawn(&rig);
+    assert_eq!(lies.len(), 1);
+    assert_eq!(
+        Some(lies[0].shape),
+        rig.roster().prop_shape(3, PropPiece::Fallen)
+    );
+}
+
+/// WP12.9-8: the growth along the banks of f1_m02: none beside the footbridge, dark in the fog, none in the shroud, in the
+/// slots from the far end of the range, and there without the kit of the outcrops.
+#[test]
+fn growth_stands_along_the_channel_but_not_beside_the_bridge() {
+    let map = Map::load(&assets().join("maps/f1_m02")).unwrap();
+    let file = sf_data::props::PropsFile::from_ron(
+        &std::fs::read_to_string(assets().join("maps/f1_m02/props.ron")).unwrap(),
+    )
+    .unwrap();
+    let looks = shipped_looks();
+    let mut book = DressBook::new(&map, sf_render::ground_dress::Dress::embedded());
+    book.set_reeds(looks.roster().unwrap(), &map, &file.ditches);
+    book.update_with(&|_| Visibility::Visible);
+    let all = book.motions().to_vec();
+    let clumps: usize = file
+        .ditches
+        .iter()
+        .map(|d| PropLooks::shipped().reeds.clumps_of(d).len())
+        .sum();
+    assert!(
+        all.len() > 100 && all.len() < clumps,
+        "{} of {clumps}",
+        all.len()
+    );
+    let layer = map.terrain().unwrap();
+    let bridge = sf_data::terrain::TerrainTypes::embedded().id_of("bridge");
+    let decks: Vec<(f32, f32)> = (0..layer.height())
+        .flat_map(|z| (0..layer.width()).map(move |x| (x, z)))
+        .filter(|&(x, z)| layer.get(x, z) == bridge)
+        .map(|(x, z)| (x as f32 * 4.0, z as f32 * 4.0))
+        .collect();
+    assert!(!decks.is_empty());
+    for (i, m) in (0u32..).zip(&all) {
+        let at = m.at(1.0).0;
+        assert!(
+            decks
+                .iter()
+                .all(|d| at[0] < d.0 - 4.0 || at[0] >= d.0 + 8.0 || (at[1] - d.1).abs() > 8.0),
+            "{at:?}"
+        );
+        assert_eq!(m.dim(), 1.0);
+        assert_eq!(
+            m.id.index(),
+            DRESS_SLOT_BASE + sf_sim::props::MAX_PROPS as u32 - 1 - i
+        );
+    }
+    book.update_with(&|_| Visibility::Fog);
+    assert_eq!(book.motions().len(), all.len());
+    assert!(book.motions().iter().all(|m| (m.dim() - 0.45).abs() < 1e-6));
+    book.update_with(&|_| Visibility::Shroud);
+    assert!(book.motions().is_empty());
 }

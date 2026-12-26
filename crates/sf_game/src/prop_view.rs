@@ -515,8 +515,8 @@ impl PropBook {
                     now: a.fall.pose_at(elapsed),
                 }
             });
-            // Scrub stands as bushes; broken it looks as the hedge it is.
-            if self.is_scrub[i] && matches!(seen, Seen::Standing(_)) {
+            // Scrub stands as bushes, which also go down as such; once down it looks as the hedge it is.
+            if self.is_scrub[i] && (matches!(seen, Seen::Standing(_)) || watched.is_some()) {
                 self.motions.extend(bush_motions(
                     roster,
                     row,
@@ -581,7 +581,7 @@ fn best_visibility(snap: &SimSnapshot, row: &Row) -> Visibility {
     best
 }
 
-/// The bushes a standing scrub prop is drawn as (WP12.9-8): all have the prop's id.
+/// The bushes a standing or falling scrub prop is drawn as (WP12.9-8): all have the prop's id.
 fn bush_motions<'a>(
     roster: &'a crate::roster::Roster,
     row: &'a Row,

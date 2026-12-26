@@ -275,7 +275,7 @@ pub fn terrain() -> Vec<&'static str> {
 /// channel (rows 46 and 47, metres 184 to 192) lies lower than everything else, with a sloping bank whose brow
 /// wanders along it.
 fn height(x: i64, z: i64) -> i64 {
-    // The brow of the north bank stands 2 to 4 m north of the flat bed.
+    // The brow of the north bank stands 3 to 5 m north of the flat bed.
     let brow = 182 + lattice(SEED + 8, x.div_euclid(5), 0) % 3 - 1;
     match z {
         186..=190 => 0,

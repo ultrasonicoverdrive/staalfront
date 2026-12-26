@@ -240,7 +240,7 @@ impl DressBook {
     }
 
     /// The growth along the ditches of the map (WP12.9-8, `reeds` in `prop_looks.ron`): none on a bridge or off the map.
-    /// It is known where its cell is, as a piece of rock is; without the outcrops' kit (no rock on the map) there is none.
+    /// It is known where its cell is, as a piece of rock is; it needs no kit of the outcrops, so a map without rock has it too.
     pub fn set_reeds(&mut self, roster: &crate::roster::Roster, map: &Map, ditches: &[Patch]) {
         let looks = crate::prop_looks::PropLooks::shipped();
         let types = sf_data::terrain::TerrainTypes::embedded();

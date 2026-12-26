@@ -81,8 +81,8 @@ and along the service path after the alarm, is not part of this; the channel is 
   made from a copy of the map in which those road cells are grass (`sf_game::wear_feed::picture_map`); the wear map holds
   wet mud there from the start (`decal_look.ron` `wear.ditch`) and a wear of 1.0 along a wandering strip, which
   `terrain.wgsl` draws as standing water (only a ditch wears that high). Clusters of knee-high tufts (the oak drawn
-  small) with long gaps and a bush here and there grow along both banks (`prop_looks.ron` `reeds`): no prop, no cover, none beside the bridge. The north bank slopes over 2 to 4 m with a
-  wandering brow. Without the splat tiles the channel looks as the road did. The minimap still shows road.
+  small) with long gaps and a bush here and there grow along both banks (`prop_looks.ron` `reeds`): no prop, no cover, none beside the bridge. The north bank slopes over 3 to 5 m with a
+  wandering brow; the south bank rises in two steps (a quarter of the height at metre 191, half at 192). Without the splat tiles the channel looks as the road did. The minimap still shows road.
 * **The footbridge** is 2 x 2 cells of bridge terrain in the channel: a man on the bridge and one under it share
   the cell. Without water the picture shows the deck and its ramps, no sides or floats.
 * **Scrub** is the `hedge` prop on every cell of the three patches: infantry stands in it, a tank crushes it.
