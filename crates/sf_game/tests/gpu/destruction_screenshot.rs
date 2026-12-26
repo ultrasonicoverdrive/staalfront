@@ -4,7 +4,7 @@
 //! The world is the game's (`sf_game::playfield::with_combat`: weapons, units that pick their own targets,
 //! destruction), the units are roles of the shipped definitions drawn with their models, and the picture is
 //! built the way the runner does it (`Looks::wreck_motion` for the wrecks). Three Meridian light tanks meet a
-//! Veyran light tank, three riflemen and a relay transmitter (a structure). Pictures are taken at three
+//! Veyran light tank, three riflemen and a fuel depot (a structure). Pictures are taken at three
 //! ticks: before anyone has fired, in the middle of the fight, and when it is over with the wrecks and the
 //! rubble lying there; then again after they have expired.
 //!
@@ -144,7 +144,7 @@ impl Scene {
         Kind(self.defs.kind_of(role).unwrap())
     }
 
-    /// The scene: three Meridian tanks west, a Veyran tank, three riflemen and a relay transmitter east. They
+    /// The scene: three Meridian tanks west, a Veyran tank, three riflemen and a fuel depot east. They
     /// stand 9 cells apart (the game's units see 4 to 8 cells), so nothing fires on the first tick; the
     /// tanks are sent east on attack-move at tick 2 and the fight takes its course.
     fn cast(&mut self) {
@@ -152,7 +152,7 @@ impl Scene {
         let send = |w: &mut World, c: Command| w.schedule(tick, PlayerId(0), c).unwrap();
         let tank = self.kind("light_tank");
         let rifle = self.kind("rifleman");
-        let relay = self.kind("relay_transmitter");
+        let depot = self.kind("fuel_depot");
         for (i, y) in [28, 31, 34].into_iter().enumerate() {
             let _ = i;
             send(
@@ -185,7 +185,7 @@ impl Scene {
         send(
             &mut self.world,
             Command::PlaceStructure {
-                kind: relay,
+                kind: depot,
                 cell: Cell::new(39, 31),
                 owner: PlayerId(VEYRAN),
             },
@@ -200,7 +200,7 @@ impl Scene {
             .collect();
         assert_eq!(tanks.len(), 3);
         let tick = self.world.tick();
-        // Attack-move onto the east group, and one tank straight at the relay transmitter.
+        // Attack-move onto the east group, and one tank straight at the fuel depot.
         self.world
             .schedule(
                 tick,
@@ -381,8 +381,8 @@ fn a_small_fight_leaves_wrecks_and_rubble_that_are_drawn_and_then_go() {
     let mid = photo(&mut scene, &mut r, What::Everything);
     save(&format!("fight_t{:04}_first_wreck.png", middle.0), &mid);
 
-    // When it is over: the tanks and the riflemen have fought and the relay transmitter is shot down.
-    let relay = scene.kind("relay_transmitter");
+    // When it is over: the tanks and the riflemen have fought and the fuel depot is shot down.
+    let depot = scene.kind("fuel_depot");
     let tank = scene.kind("light_tank");
     scene.until(6000, |w| {
         let alive = |kind: Kind, owner: u8| {
@@ -390,11 +390,11 @@ fn a_small_fight_leaves_wrecks_and_rubble_that_are_drawn_and_then_go() {
                 .iter()
                 .any(|v| v.kind == kind && v.owner == PlayerId(owner))
         };
-        // Both sides' tanks cannot all be dead and the relay transmitter must have fallen too: send the
+        // Both sides' tanks cannot all be dead and the fuel depot must have fallen too: send the
         // survivors at it once the riflemen are gone.
-        !alive(relay, VEYRAN) && (!alive(tank, VEYRAN))
+        !alive(depot, VEYRAN) && (!alive(tank, VEYRAN))
     });
-    let _ = &relay;
+    let _ = &depot;
     // The rubble comes up under the falling structure (WP11.14l-3): until all of it lies in its place.
     let lies = u64::from(
         sf_game::wreck_looks::WreckLooks::shipped()
@@ -417,7 +417,7 @@ fn a_small_fight_leaves_wrecks_and_rubble_that_are_drawn_and_then_go() {
     );
     assert!(
         wrecks.iter().any(|w| w.kind == WreckKind::Rubble),
-        "the relay transmitter left rubble: {wrecks:?}"
+        "the fuel depot left rubble: {wrecks:?}"
     );
     // Where each wreck lies, the picture changes against the same scene without the wrecks.
     for w in &wrecks {
