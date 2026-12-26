@@ -17,7 +17,7 @@
 //! | section `W` | the bytes of `World::save`, whole |
 //! | section `A` | `u8` count, then per AI ascending by player: `u8` player, the bytes of `Ai::save` |
 //! | section `L` | `u32` count, then per command: `u64` arrived, `u64` effective, `u8` player, `sf_sim::save::write_command` |
-//! | section `H` | `u32` host version ([`HOST_VERSION`]), then a byte run: the host's own state (version 2: the game's remembered ghosts and camera, `sf_game::save_host`; empty for a scenario) |
+//! | section `H` | `u32` host version ([`HOST_VERSION`]), then a byte run: the host's own state (version 3: the game's remembered ghosts and camera, `sf_game::save_host`; empty for a scenario) |
 //! | trailer | `u64` FNV-1a 64 over every byte before it |
 //!
 //! Reading ([`read_header`], then [`load`]) is all-or-nothing: nothing is handed back unless every part passed.
@@ -41,7 +41,7 @@ pub const CONTAINER_VERSION: u32 = 1;
 /// The version of the host section this build writes and reads. Version 1 (WP13.1e-1) held no host state;
 /// version 2 (WP13.1e-3) holds the game's host state (`sf_game::save_host`: the ghosts of structures under fog
 /// and the camera), or nothing for a scenario. Any other version is refused, never guessed at.
-pub const HOST_VERSION: u32 = 2;
+pub const HOST_VERSION: u32 = 3;
 
 /// Section tags.
 const IDENTITY: u8 = b'I';
@@ -454,6 +454,19 @@ pub fn read_header(bytes: &[u8]) -> Result<Header, SaveFileError> {
     identity_section(&mut r)
 }
 
+/// [`read_header`], and the host version of section `H` as [`load`] checks it: what the game's load list and
+/// quick load ask, so a file of another host version is not offered. The sections between are passed over by
+/// their length. Never panics, whatever the bytes.
+pub fn read_offered(bytes: &[u8]) -> Result<Header, SaveFileError> {
+    let mut r = body(bytes)?;
+    let header = identity_section(&mut r)?;
+    r.section(WORLD)?;
+    r.section(AIS)?;
+    r.section(LOG)?;
+    host_section(&mut r)?;
+    Ok(header)
+}
+
 /// The first field in which `saved` is not `expected`.
 fn differs(saved: &Identity, expected: &Identity) -> Option<&'static str> {
     if saved.kind != expected.kind {
@@ -635,7 +648,7 @@ mod tests {
     fn the_numbers_of_the_layout_are_pinned() {
         assert_eq!(MAGIC, [0x53, 0x46, 0x53, 0x47]);
         assert_eq!(CONTAINER_VERSION, 1);
-        assert_eq!(HOST_VERSION, 2);
+        assert_eq!(HOST_VERSION, 3);
         assert_eq!(
             [IDENTITY, WORLD, AIS, LOG, HOST],
             [0x49, 0x57, 0x41, 0x4c, 0x48]
