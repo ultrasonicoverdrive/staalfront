@@ -128,6 +128,8 @@ pub struct Motion {
     true_size: bool,
     /// The share of its light it shows ([`Motion::with_dim`]).
     dim: f32,
+    /// Fire has singed it ([`Motion::with_singe`]): the colour it goes to, how far, and the share of leaves left.
+    singe: Option<([f32; 3], f32, f32)>,
     /// How the turret and the guns lie, for a wreck ([`Motion::with_wreck`]).
     wreck: Option<WreckPose>,
 }
@@ -149,6 +151,14 @@ impl FallPose {
     /// Whether this is a model that stands.
     pub fn is_upright(&self) -> bool {
         self.tilt == 0.0 && self.roll == 0.0 && self.sink == 0.0
+    }
+}
+
+/// The value of `model[3][3]`: the dim, or for a singed model `-(steps + keep)` with the share in 64 steps.
+fn singe_code(singe: Option<([f32; 3], f32, f32)>, dim: f32) -> f32 {
+    match singe {
+        Some((_, share, keep)) => -((share * 64.0).round() + keep.min(0.99)),
+        None => dim,
     }
 }
 
@@ -183,6 +193,7 @@ impl Motion {
             size: 1.0,
             true_size: false,
             dim: 1.0,
+            singe: None,
             wreck: None,
         }
     }
@@ -216,6 +227,19 @@ impl Motion {
     pub fn with_dim(mut self, dim: f32) -> Self {
         self.dim = dim.clamp(0.0, 1.0);
         self
+    }
+
+    /// The same motion singed by fire (WP11.12u): its materials go `share` of the way to `colour` (linear), and of
+    /// the leaves (vertices that sway) the share `keep` is drawn. A `share` of 0 is no singe. It replaces the dim.
+    pub fn with_singe(mut self, colour: [f32; 3], share: f32, keep: f32) -> Self {
+        let share = share.clamp(0.0, 1.0);
+        self.singe = (share > 0.0).then_some((colour, share, keep.clamp(0.0, 1.0)));
+        self
+    }
+
+    /// The colour, share and leaves left of [`Motion::with_singe`].
+    pub fn singe(&self) -> Option<([f32; 3], f32, f32)> {
+        self.singe
     }
 
     /// The share of its light the model shows ([`Motion::with_dim`]).
@@ -1643,7 +1667,12 @@ impl Instancer {
                     };
                     // The alpha is the model weight (1 in play, below 1 only for the
                     // debug display): the fragment shader keeps that share of the pixels.
-                    let color = [r, g, b, weight];
+                    // A singed model sends its colour where the player's goes (a tree has no team vertices), and the
+                    // shares where the dim goes, below zero (`singe_code`, read by `scene.wgsl`).
+                    let color = match m.singe {
+                        Some(([r, g, b], _, _)) => [r, g, b, weight],
+                        None => [r, g, b, weight],
+                    };
                     // Hazed like the ground (WP11.11t): a structure, or an object without a contact shadow
                     // and so without a clear island of the haze (an ore field).
                     let hazed = m.structure || m.shadow_class == ShadowClass::None;
@@ -1662,7 +1691,7 @@ impl Instancer {
                             model =
                                 self.with_gear(unit, mesh, level, slot, view.alpha, drawn_size[0]);
                         }
-                        model[3][3] *= m.dim;
+                        model[3][3] = singe_code(m.singe, model[3][3] * m.dim);
                         let list = &mut self.lists[mesh.index()];
                         drawn.model_mesh = mesh.0;
                         drawn.model_index = list.len() as u32;
@@ -1714,7 +1743,7 @@ impl Instancer {
                                     drawn_size[0],
                                 );
                             }
-                            model[3][3] *= m.dim;
+                            model[3][3] = singe_code(m.singe, model[3][3] * m.dim);
                             let list = &mut self.lists[part.mesh.index()];
                             let at = (part.mesh.0, list.len() as u32);
                             list.push(Instance { model, color });

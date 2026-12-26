@@ -768,6 +768,10 @@ impl Roster {
                         }
                     }
                 }
+                if let Some(burnt) = &look.burnt {
+                    let source = one(&mut loader, burnt);
+                    prop_sources.insert((def.kind, PropPiece::Burnt), (look.id.clone(), source));
+                }
                 if let Some(fallen) = &look.fallen {
                     let source = one(&mut loader, fallen);
                     prop_sources.insert((def.kind, PropPiece::Fallen), (look.id.clone(), source));
@@ -1677,6 +1681,7 @@ mod tests {
             let footprint = prop_defs.get(&l.id).map(|d| d.footprint);
             std::iter::once(&l.standing)
                 .chain(l.fallen.as_ref())
+                .chain(l.burnt.as_ref())
                 .filter_map(move |p| {
                     p.model.clone().map(|m| {
                         (
@@ -2866,15 +2871,15 @@ mod tests {
         assert!(roster.wreck_way(&heavy).is_some());
     }
 
-    /// WP11.12n-3, -5 and -5b: every entry of the shipped `by_unit` table loads without a warning, and the heavy and
-    /// light tank, siege artillery and harvester of each faction leave their own model (eight different shapes, all apart
-    /// from the size classes); the other vehicles and the rubble are as before.
+    /// WP11.12n-3, -5, -5b and -6: every entry of the shipped `by_unit` table loads without a warning, and every
+    /// listed unit of each faction leaves its own model (fourteen different shapes, all apart from the size
+    /// classes); an owner without a faction takes the size class, and rubble is as before.
     #[test]
     fn the_shipped_by_unit_entries_load_and_each_faction_has_its_own() {
         let (defs, roster) = built(true);
         assert!(roster.warnings.is_empty(), "{:?}", roster.warnings);
         let table = &WreckLooks::shipped().by_unit;
-        assert_eq!(table.len(), 8);
+        assert_eq!(table.len(), 14);
         let at = |unit: &str, owner: u8| {
             let mut w = wreck_view(&defs, unit, false);
             w.owner = sf_sim::PlayerId(owner);
@@ -2891,6 +2896,12 @@ mod tests {
             ("siege_artillery", sandbox::VEYRAN),
             ("harvester", sandbox::MERIDIAN),
             ("harvester", sandbox::VEYRAN),
+            ("light_transport", sandbox::MERIDIAN),
+            ("amphibious_transport", sandbox::MERIDIAN),
+            ("repair_truck", sandbox::MERIDIAN),
+            ("repair_truck", sandbox::VEYRAN),
+            ("transport_truck", sandbox::VEYRAN),
+            ("supply_truck", sandbox::NEUTRAL),
         ]
         .into_iter()
         .enumerate()
@@ -2904,8 +2915,9 @@ mod tests {
             shapes.insert(shape);
             assert!(roster.wreck_way(&w).is_some());
         }
-        assert_eq!(shapes.len(), 8);
-        let truck = at("repair_truck", sandbox::MERIDIAN);
+        assert_eq!(shapes.len(), 14);
+        // An owner without a faction has no entry: the wreck takes its size class.
+        let truck = at("repair_truck", 7);
         assert_eq!(roster.wreck_kind(&truck), vehicle_wreck_kind(2));
         assert_eq!(roster.wreck_way(&truck), None);
         let rubble = wreck_view(&defs, "heavy_tank", true);
@@ -2968,7 +2980,10 @@ mod tests {
             let w = wreck_view(&defs, "repair_truck", rubble);
             assert_eq!(pose_of(&w).unwrap_or_default(), WreckPose::REST);
         }
-        let truck = wreck_view(&defs, "repair_truck", false);
+        // Without an entry (an owner without a faction): no way.
+        let mut truck = wreck_view(&defs, "repair_truck", false);
+        truck.owner = sf_sim::PlayerId(7);
+        assert_eq!(roster.wreck_way(&truck), None);
         assert_eq!(pose_of(&truck), Some(WreckPose::REST));
     }
 

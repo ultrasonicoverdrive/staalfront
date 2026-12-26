@@ -49,6 +49,8 @@ pub(in crate::fx) enum On {
     Structure,
     Wreck,
     Rubble,
+    /// A tree (WP11.12u), its flames in `tree_fire.ron`.
+    Tree,
 }
 
 /// One thing that burns this frame.
@@ -73,6 +75,9 @@ pub(in crate::fx) struct Burn {
     pub smoke: f32,
     /// For what lies: since when, on the clock of the fires, and how long in all, seconds.
     pub life: Option<(f64, f64)>,
+    /// A crown to burn all through: its radius and the lowest and highest height over `at`, metres. The flames
+    /// stand through it and not on the anchors.
+    pub crown: Option<(f32, f32, f32)>,
 }
 
 /// An [`Emitter`] resolved.
@@ -118,7 +123,7 @@ struct Piece {
 /// Every fire of the picture.
 pub(in crate::fx) struct Fires {
     /// By [`On`].
-    fires: [Fire; 4],
+    fires: [Fire; 5],
     trail: Gives,
     flame: u8,
     /// One round of the looping flame, seconds.
@@ -263,6 +268,7 @@ impl Fires {
                 fire(&f.damage_structure)?,
                 fire(&f.wreck)?,
                 fire(&f.rubble)?,
+                fire(&crate::tree_fire::TreeFireCfg::shipped().flames)?,
             ],
             trail: gives(&f.trail)?,
             flame: flame as u8,
@@ -413,6 +419,13 @@ impl Fires {
             let pace = f64::from(0.8 + 0.4 * dice.next());
             let phase = f64::from(dice.next());
             // The first is the largest; a fire that burns down has smaller ones.
+            // Through a crown: by golden angle round it, the heights going through it in another order.
+            let in_crown = b.crown.map(|(radius, low, high)| {
+                let turn = n as f32 * 2.399_963 + dice.next();
+                let out = radius * (n as f32 / count as f32).sqrt();
+                let up = (n as f32 * 0.618_034 + 0.3).fract();
+                b.at + Vec3::new(turn.cos() * out, low + (high - low) * up, turn.sin() * out)
+            });
             let size = (1.0 - 0.45 * worth) * (0.55 + 0.65 * dice.next()) * (0.5 + 0.5 * burning);
             // It licks up and sinks, never in step with its neighbours.
             let hz = f64::from(1.7 + 1.9 * dice.next());
@@ -422,7 +435,7 @@ impl Fires {
                 born: self.now,
                 live: Live {
                     entry: self.flame,
-                    start: foot + Vec3::new(turn.cos(), 0.0, turn.sin()) * out,
+                    start: in_crown.unwrap_or(foot + Vec3::new(turn.cos(), 0.0, turn.sin()) * out),
                     vel: Vec3::ZERO,
                     gravity: 0.0,
                     drag: 0.0,
@@ -460,7 +473,11 @@ impl Fires {
             let dip = 0.5 + 0.2 * wave(1.3) + 0.2 * wave(3.1) + 0.1 * wave(7.3);
             let flicker = 1.0 - l.flicker * dip;
             self.glows.push(FxLight::new(
-                b.fire_at[0].unwrap_or(by_rule) + Vec3::Y,
+                // A crown fire lights from just under the crown, so that trunk and ground take it.
+                b.crown.map_or_else(
+                    || b.fire_at[0].unwrap_or(by_rule) + Vec3::Y,
+                    |(_, low, _)| b.at + Vec3::Y * (low * 0.6),
+                ),
                 l.radius_m * big.sqrt() * flicker,
                 fire.light.map(|c| c * flicker * burning),
             ));

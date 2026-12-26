@@ -102,6 +102,13 @@ impl DecalFeed {
         &self.blockers
     }
 
+    /// Scorches the ground under the trees that caught (WP11.12u), at game time `now`.
+    pub fn burns(&mut self, burns: Vec<([f32; 2], f32)>, now: f64, ground: &dyn Ground) {
+        for (pos, size) in burns {
+            self.book.add_scorch(pos, size, now, ground);
+        }
+    }
+
     /// Forgets everything (a new scene).
     pub fn clear(&mut self) {
         self.book.clear();

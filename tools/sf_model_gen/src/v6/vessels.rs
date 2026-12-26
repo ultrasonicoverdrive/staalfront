@@ -50,6 +50,7 @@ pub fn model(stem: &str) -> Model {
             style,
             neutral: faction == "neutral",
             lod,
+            dead: false,
         };
         if stem == "veyran_gunboat" {
             gunboat(&b)

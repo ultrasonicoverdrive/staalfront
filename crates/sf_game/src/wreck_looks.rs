@@ -345,12 +345,42 @@ mod tests {
                     Some(Faction::Veyran),
                     "set_v6/veyran_wreck_harvester.glb"
                 ),
+                (
+                    "light_transport",
+                    Some(Faction::Meridian),
+                    "set_v6/meridian_wreck_light_transport.glb"
+                ),
+                (
+                    "amphibious_transport",
+                    Some(Faction::Meridian),
+                    "set_v6/meridian_wreck_amphibious_transport.glb"
+                ),
+                (
+                    "repair_truck",
+                    Some(Faction::Meridian),
+                    "set_v6/meridian_wreck_repair_truck.glb"
+                ),
+                (
+                    "repair_truck",
+                    Some(Faction::Veyran),
+                    "set_v6/veyran_wreck_repair_truck.glb"
+                ),
+                (
+                    "transport_truck",
+                    Some(Faction::Veyran),
+                    "set_v6/veyran_wreck_transport_truck.glb"
+                ),
+                (
+                    "supply_truck",
+                    Some(Faction::Neutral),
+                    "set_v6/neutral_wreck_supply_truck.glb"
+                ),
             ]
         );
         // WP11.12n-5b: the siege artillery never throws its gun mount; the harvester has no turret.
         use WreckWay::{BarrelDroop, SideTorn, TurretTwisted};
         for b in &w.by_unit[4..] {
-            let want: &[WreckWay] = if b.unit == "harvester" {
+            let want: &[WreckWay] = if b.unit != "siege_artillery" {
                 &[SideTorn]
             } else {
                 &[TurretTwisted, BarrelDroop, SideTorn]

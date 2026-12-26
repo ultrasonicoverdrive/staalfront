@@ -423,6 +423,12 @@ pub struct FxPlayer {
     anchor_puffs: BTreeMap<(u32, u32), u64>,
     /// The animated sprites of the fight (WP11.11q1c). `None` (`--sprites off`): puffs and discs, as before.
     sprites: Option<SpriteBook>,
+    /// The hits and deaths since [`FxPlayer::prop_effects`] that may set trees alight (WP11.12u).
+    heat: Vec<crate::tree_fire::Heat>,
+    /// The burning trees of this frame.
+    trees: Vec<crate::prop_view::TreeFlame>,
+    /// By weapon kind: its hit is heavy enough to set a tree alight.
+    hot: Vec<bool>,
 }
 
 impl FxPlayer {
@@ -446,6 +452,13 @@ impl FxPlayer {
     ) -> Result<FxPlayer, EffectsError> {
         damage.check_against(&effects).map_err(EffectsError)?;
         let tables = Tables::new(effects, defs)?;
+        let heavy = &crate::tree_fire::TreeFireCfg::shipped()
+            .impacts
+            .damage_types;
+        let mut hot = vec![false; tables.fire.len()];
+        for w in defs.weapons() {
+            hot[usize::from(w.kind)] = heavy.contains(&w.damage_type);
+        }
         let burst = |name: &str| BurstDef::from(&tables.effects.effects[name]);
         let puffs_of = |structure: bool| {
             let (smoke, fire) = damage.puff_effects(structure);
@@ -477,6 +490,9 @@ impl FxPlayer {
             dust_sources: Vec::new(),
             anchor_puffs: BTreeMap::new(),
             sprites: None,
+            heat: Vec::new(),
+            trees: Vec::new(),
+            hot,
             tables,
         })
     }
@@ -699,6 +715,7 @@ impl FxPlayer {
         if self.sprites.is_some() {
             self.collapse_dust(snap, ground, scene, band, f);
             self.wreck_fires(snap, ground, anchors, band, f);
+            self.tree_fires(ground, band, f);
         } else {
             self.wreck_smoke(snap, ground, band, dt);
         }
@@ -794,6 +811,8 @@ impl FxPlayer {
         for (i, ev) in batch.iter().enumerate() {
             nth = if ev.tick == tick { nth + 1 } else { 0 };
             tick = ev.tick;
+            // Before the age check: a late event still lights the same trees.
+            self.note_heat(ev);
             if now.saturating_sub(ev.tick) > max_age {
                 self.counters.expired += 1;
                 continue;
@@ -834,6 +853,57 @@ impl FxPlayer {
             );
         }
         self.ready = batch;
+    }
+
+    /// Keeps what may set a tree alight: seen or not, a tree burns.
+    pub(crate) fn note_heat(&mut self, ev: &FxEvent) {
+        use crate::tree_fire::{Heat, Source, TreeFireCfg};
+        let source = match ev.kind {
+            FxKind::Impact { .. } if self.hot.get(usize::from(ev.weapon)) == Some(&true) => {
+                Source::Impact
+            }
+            FxKind::Death { .. } if ev.size >= TreeFireCfg::shipped().deaths.min_m => Source::Death,
+            _ => return,
+        };
+        self.heat.push(Heat {
+            tick: ev.tick,
+            pos: ev.pos,
+            source,
+        });
+    }
+
+    /// The flames of the burning trees.
+    fn tree_fires(&mut self, ground: &dyn Ground, band: ZoomBand, f: &FxFrame) {
+        let Some(book) = &mut self.sprites else {
+            return;
+        };
+        if band == ZoomBand::Strategic {
+            return;
+        }
+        let per_s = f64::from(sf_math::TICKS_PER_SECOND);
+        for t in &self.trees {
+            let [x, z] = t.at;
+            let at = Vec3::new(x, ground.height(f64::from(x), f64::from(z)) as f32, z);
+            if !near_the_screen(at, self.damage.limits.cull_margin, f) {
+                continue;
+            }
+            let high = |m: f32| Some(at + Vec3::Y * m);
+            book.fires.burn(&Burn {
+                on: On::Tree,
+                crown: Some((t.tree.crown_radius_m, t.tree.crown.0, t.tree.crown.1)),
+                seed: t.seed,
+                length_m: t.tree.body_m,
+                at,
+                facing: Vec3::X,
+                vel: Vec3::ZERO,
+                fire_at: [high(t.tree.crown.0), high(t.tree.crown.1)],
+                smoke_at: high(t.tree.crown.1),
+                reach_m: f32::INFINITY,
+                fire: 1.0,
+                smoke: 1.0,
+                life: Some((t.lit as f64 / per_s, f64::from(t.tree.burn_ticks) / per_s)),
+            });
+        }
     }
 
     /// The bursts, or the sprites, of one event. `hit` is where an instant shot landed; `when` is the event's seed and the
@@ -1100,6 +1170,7 @@ impl FxPlayer {
                 None => [0, 1].map(|n| anchor(&e.fire_anchor, n)),
             };
             book.fires.burn(&Burn {
+                crown: None,
                 on,
                 seed: own_seed(
                     wreck.born.0,
@@ -1306,6 +1377,7 @@ impl FxPlayer {
                 let (from, to) = (v.prev_facing.raw(), v.facing.raw());
                 let turned = f32::from(to.wrapping_sub(from) as i8) * f.alpha;
                 book.fires.burn(&Burn {
+                    crown: None,
                     on: if structure {
                         On::Structure
                     } else {

@@ -60,5 +60,12 @@
         (stem: "veyran_wreck_siege_artillery", paint: (108, 116, 122), seed: 21269),
         (stem: "meridian_wreck_harvester", paint: (140, 120, 94), seed: 27103),
         (stem: "veyran_wreck_harvester", paint: (118, 122, 126), seed: 33347),
+        // The wheeled wrecks (WP11.12n-6).
+        (stem: "meridian_wreck_light_transport", paint: (136, 121, 95), seed: 41011),
+        (stem: "meridian_wreck_amphibious_transport", paint: (114, 102, 82), seed: 47129),
+        (stem: "meridian_wreck_repair_truck", paint: (112, 99, 76), seed: 52201),
+        (stem: "veyran_wreck_repair_truck", paint: (110, 118, 125), seed: 58313),
+        (stem: "veyran_wreck_transport_truck", paint: (114, 119, 124), seed: 64403),
+        (stem: "neutral_wreck_supply_truck", paint: (112, 110, 104), seed: 70501),
     ],
 )

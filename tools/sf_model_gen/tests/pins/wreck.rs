@@ -10,7 +10,7 @@ use sf_model_gen::v6::wreck::{self, STEMS};
 use sf_render::glb::{self, AxisConvention};
 
 /// `(stem, length, FNV-1a 64)`, from `cargo run -p sf_model_gen -- --set v6 --only wrecks`.
-const PINS: [(&str, usize, u64); 8] = [
+const PINS: [(&str, usize, u64); 14] = [
     ("meridian_wreck_heavy_tank", 827224, 0xa1ae_1ae6_c172_5649),
     ("veyran_wreck_heavy_tank", 795312, 0xfc4a_b5c6_70f9_0585),
     ("meridian_wreck_light_tank", 735164, 0x4983_8dd4_18b3_e670),
@@ -27,6 +27,24 @@ const PINS: [(&str, usize, u64); 8] = [
     ),
     ("meridian_wreck_harvester", 750988, 0xff1d_4e2d_2028_b3a1),
     ("veyran_wreck_harvester", 729284, 0x7a11_8c8f_3fd7_3dbd),
+    (
+        "meridian_wreck_light_transport",
+        589308,
+        0x3e74_bd5f_17f6_c124,
+    ),
+    (
+        "meridian_wreck_amphibious_transport",
+        664408,
+        0x7c4d_057c_c722_c554,
+    ),
+    ("meridian_wreck_repair_truck", 665412, 0xc77c_ede3_87a9_c730),
+    ("veyran_wreck_repair_truck", 652528, 0x87e9_3ad2_4a92_4793),
+    (
+        "veyran_wreck_transport_truck",
+        714720,
+        0x61a9_c401_37e4_7b9c,
+    ),
+    ("neutral_wreck_supply_truck", 609468, 0xa2b3_f642_5eea_d475),
 ];
 
 fn fnv1a(bytes: &[u8]) -> u64 {
@@ -46,7 +64,7 @@ fn committed(stem: &str) -> Vec<u8> {
 
 fn fresh() -> &'static [Vehicle] {
     static V: OnceLock<Vec<Vehicle>> = OnceLock::new();
-    V.get_or_init(|| wreck::all().map(|(k, s)| wreck::vehicle(k, s)).collect())
+    V.get_or_init(wreck::vehicles)
 }
 
 #[test]
@@ -102,7 +120,8 @@ fn the_engine_loads_the_parts_a_pose_needs() {
                 .map(|p| (p.name.as_str(), p.parent))
                 .collect();
             // The harvester has no turret.
-            let turret = !stem.ends_with("harvester");
+            let turret = !stem.ends_with("harvester")
+                && !sf_model_gen::v6::wreck::wheeled::STEMS.contains(&stem);
             let want: &[(&str, Option<usize>)] = if turret {
                 &[("hull", None), ("turret", Some(0)), ("barrel", Some(1))]
             } else {

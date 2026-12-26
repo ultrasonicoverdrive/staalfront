@@ -234,7 +234,7 @@ fn trial_role_shapes(r: &Runner) -> (u16, u16) {
 /// barracks, refinery, power plant, radar and ore silo with their two damage stages each (WP11.12l-2 to l-5), and the
 /// foundation and scaffolding of all but the center (built on the field; the deployed center has no build stages in the list), sorted: every one
 /// carries a texture.
-const PAINTED_UNITS_AND_STRUCTURES: [&str; 98] = [
+const PAINTED_UNITS_AND_STRUCTURES: [&str; 104] = [
     "meridian_amphibious_transport",
     "meridian_barracks",
     "meridian_barracks_damaged",
@@ -287,9 +287,12 @@ const PAINTED_UNITS_AND_STRUCTURES: [&str; 98] = [
     "meridian_vehicle_factory_heavily_damaged",
     "meridian_vehicle_factory_ruin",
     "meridian_vehicle_factory_scaffolding",
+    "meridian_wreck_amphibious_transport",
     "meridian_wreck_harvester",
     "meridian_wreck_heavy_tank",
     "meridian_wreck_light_tank",
+    "meridian_wreck_light_transport",
+    "meridian_wreck_repair_truck",
     "meridian_wreck_siege_artillery",
     "neutral_civilian",
     "neutral_ferry",
@@ -303,6 +306,7 @@ const PAINTED_UNITS_AND_STRUCTURES: [&str; 98] = [
     "neutral_rubble_4x5",
     "neutral_supply_truck",
     "neutral_technician",
+    "neutral_wreck_supply_truck",
     "veyran_barracks",
     "veyran_barracks_damaged",
     "veyran_barracks_foundation",
@@ -333,13 +337,16 @@ const PAINTED_UNITS_AND_STRUCTURES: [&str; 98] = [
     "veyran_wreck_harvester",
     "veyran_wreck_heavy_tank",
     "veyran_wreck_light_tank",
+    "veyran_wreck_repair_truck",
     "veyran_wreck_siege_artillery",
+    "veyran_wreck_transport_truck",
 ];
 
 /// The 40 prop models of art set v6 (WP11.12o: the 13 props and the damage stages of the ten that fall), sorted:
 /// every one carries a texture too, so the textured models of a scene are the vehicles above and these.
-const PAINTED_PROPS: [&str; 40] = [
+const PAINTED_PROPS: [&str; 43] = [
     "neutral_prop_broadleaf",
+    "neutral_prop_broadleaf_burnt",
     "neutral_prop_broadleaf_damaged",
     "neutral_prop_broadleaf_fallen",
     "neutral_prop_broadleaf_heavily_damaged",
@@ -361,6 +368,7 @@ const PAINTED_PROPS: [&str; 40] = [
     "neutral_prop_house_small_fallen",
     "neutral_prop_house_small_heavily_damaged",
     "neutral_prop_pine",
+    "neutral_prop_pine_burnt",
     "neutral_prop_pine_damaged",
     "neutral_prop_pine_fallen",
     "neutral_prop_pine_heavily_damaged",
@@ -371,6 +379,7 @@ const PAINTED_PROPS: [&str; 40] = [
     "neutral_prop_sandbag_wall_fallen",
     "neutral_prop_sandbag_wall_heavily_damaged",
     "neutral_prop_sapling",
+    "neutral_prop_sapling_burnt",
     "neutral_prop_sapling_damaged",
     "neutral_prop_sapling_fallen",
     "neutral_prop_sapling_heavily_damaged",

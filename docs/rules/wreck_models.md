@@ -1,7 +1,6 @@
-# The burnt-out models of set v6 (WP11.12n-2, WP11.12n-5, WP11.12n-5b)
+# The burnt-out models of set v6 (WP11.12n-2, WP11.12n-5, WP11.12n-5b, WP11.12n-6)
 
-Not a game rule: how the wreck of a vehicle is built and painted. Nothing here reaches `sf_sim`, and since WP11.12n-3 the game draws them for the heavy tank (`by_unit` of `wrecks.ron`, `destruction.md`), since WP11.12n-4 broken in one of four ways. WP11.12n-5 added the light tank, WP11.12n-5b the siege artillery and the harvester. Eight files:
-`<faction>_wreck_{heavy_tank,light_tank,siege_artillery,harvester}.glb` for `meridian` and `veyran`, from
+Not a game rule: how the wreck of a vehicle is built and painted. Nothing here reaches `sf_sim`, and the game draws them for the units of `by_unit` of `wrecks.ron` (`destruction.md`): the heavy tank since WP11.12n-3, broken in one of four ways since WP11.12n-4, the light tank (WP11.12n-5), the siege artillery and the harvester (WP11.12n-5b) and the wheeled vehicles (WP11.12n-6). Fourteen files: `<faction>_wreck_{heavy_tank,light_tank,siege_artillery,harvester}.glb` for `meridian` and `veyran`, and `meridian_wreck_{light_transport,amphibious_transport,repair_truck}`, `veyran_wreck_{repair_truck,transport_truck}` and `neutral_wreck_supply_truck`, from
 `cargo run -p sf_model_gen -- --set v6 --only wrecks`.
 
 ## What is broken
@@ -36,6 +35,16 @@ stowage or antennas, windows black), the rest is `v6/wreck/other.rs`; plans `SIE
 * The drooped stub of the siege artillery can dip some 14 cm into the casemate's roof. The harvester's bent rib and
   the plates of its bin are placed by hand, not cut from the wall.
 * Ways: the siege artillery `turret_twisted` (the gun mount), `barrel_droop`, `side_torn`; the harvester `side_torn`.
+
+## The wheeled vehicles (WP11.12n-6)
+
+`v6/wreck/wheeled.rs`: one model per wheeled vehicle and faction (light and amphibious transport, both repair trucks, the
+Veyran transport truck, the neutral supply truck). The body is the living recipe's own with its `dead` flag: black windows,
+no antennas, mirrors, lamps, machine gun or dish, the repair truck's arm fallen to the left; team and stowage triangles are
+dropped. It leans and sags to the left, has a hole in the cab roof and in the hood (lid thrown back) and doors hanging open
+on both sides; the right tyres are flat, the left ones burnt off their rims with a ring of char round them. Nodes `hull` with
+`fx_fire_turret` (cab), `fx_fire_engine`, `fx_smoke_0`; no turret, so the only way is `side_torn`. Where each is broken is in
+Rust. Same budget, paint and checks as the tracked wrecks. There is no cab-collapsed variant.
 
 ## The ring under the turret (WP11.12n-5)
 
