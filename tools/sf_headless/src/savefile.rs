@@ -454,6 +454,19 @@ pub fn read_header(bytes: &[u8]) -> Result<Header, SaveFileError> {
     identity_section(&mut r)
 }
 
+/// [`read_header`], and the host version of section `H` as [`load`] checks it: what the game's load list and
+/// quick load ask, so a file of another host version is not offered. The sections between are passed over by
+/// their length. Never panics, whatever the bytes.
+pub fn read_offered(bytes: &[u8]) -> Result<Header, SaveFileError> {
+    let mut r = body(bytes)?;
+    let header = identity_section(&mut r)?;
+    r.section(WORLD)?;
+    r.section(AIS)?;
+    r.section(LOG)?;
+    host_section(&mut r)?;
+    Ok(header)
+}
+
 /// The first field in which `saved` is not `expected`.
 fn differs(saved: &Identity, expected: &Identity) -> Option<&'static str> {
     if saved.kind != expected.kind {
