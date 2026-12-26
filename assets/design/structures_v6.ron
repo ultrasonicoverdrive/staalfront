@@ -639,6 +639,20 @@
         portal_mm: (-1300, -600, 4700, 3700),
         stack_mm: (2600, -1100, 340, 3200),
     ),
+    // The Veyran barracks (11.14v2, src/v6/structures/veyran_barracks.rs): a two-storey concrete dormitory with rows of
+    // small windows, a saw-tooth plate mess wing on +x, a steel watch tower at the back, a drill yard in front.
+    veyran_barracks: (
+        apron_mm: ((-3550, 3550), (-5600, 5600)),
+        hall_mm: (-3150, -5200, 250, 2800),
+        hall_h_mm: 4400,
+        gate_mm: (1200, 2200),
+        window_rows_mm: (1100, 1500),
+        window_pitch_mm: 1150,
+        mess_mm: (600, -2900, 3500, 1500),
+        mess_eave_mm: 2300,
+        tower_at_mm: (2200, -4500),
+        tower_h_mm: 5000,
+    ),
     // The Meridian radar (11.12l-5, src/v6/structures/radar.rs): a concrete bunker with a chamfered roof edge and
     // buttresses carrying the big dish on a pedestal and a radome, a lattice mast at the back corner, a small corrugated
     // hut with stove pipes and a radiator on +x, sandbag runs in front. Nothing turns the dish in the game (the engine
@@ -1089,6 +1103,27 @@
                     (1, Ash(at: (-2900, 3900), radius: 1300, height: 180)),
                     (0, Ash(at: (4500, 5600), radius: 1300, height: 160)),
                     (0, Ash(at: (1200, 6200), radius: 1100, height: 120)),
+                ],
+            ),
+            (
+                id: "veyran_barracks",
+                slab: Some(((-3550, 3550), (-5600, 5600), 100)),
+                tall: [(0, 0, 850), (0, 1, 640)],
+                scorch: [(-1600, -2600, 2400), (-1600, 1000, 2000), (2000, -700, 2000), (2200, -4500, 1400)],
+                litter: [
+                    // The fallen roof plates of the dormitory, the mess wing's saw-tooth sheets.
+                    (2, Sheet(at: (-1900, -2900), turn: 4, size: (1300, 1000))),
+                    (2, Sheet(at: (-1300, 400), turn: 57, size: (1100, 850))),
+                    (2, Sheet(at: (2000, -900), turn: 8, size: (1100, 700))),
+                    (1, Sheet(at: (2300, 800), turn: 47, size: (850, 600))),
+                    (1, Sheet(at: (-500, 3900), turn: 13, size: (800, 500))),
+                    // The watch tower, toppled.
+                    (2, Lattice(from: (2300, -4600), to: (-400, 4500), half: 330, bays: 4)),
+                    (1, Lumps(at: (-1700, -1200), reach: 1100, n: 14)),
+                    (1, Lumps(at: (-1400, 2200), reach: 900, n: 10)),
+                    (0, Beam(from: (1000, 120, 4300), to: (3200, 140, 2900), half: 90)),
+                    (2, Ash(at: (-1600, -900), radius: 1600, height: 200)),
+                    (1, Ash(at: (2000, -700), radius: 1300, height: 120)),
                 ],
             ),
             (
