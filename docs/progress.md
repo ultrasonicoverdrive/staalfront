@@ -6225,6 +6225,13 @@ from the menu its briefing comes only once it has one (`--briefing F1-M02` plays
 mission cannot be played). Ambience, music and effect cues in the scenes name no files and are silent. The voices were
 not judged by ear in this package. The image budget test of the briefings is removed (decision of 15-12-2026).
 
+### WP11.14v0 note: the Veyran shells (26-12-2026, `wp/11.14v0-veyran-shells`)
+
+* Shared Veyran shells (`v6/structures/veyran.rs`: concrete hall, plate shed, flat plate roof, lattice gantry) and two probes. Nothing of them is in the set or the game.
+* A broken Veyran structure is masonry on any record (heavy state and cold ruin); a Veyran cold ruin takes a yard `veyran_<record>` only, never the Meridian one.
+* Every state and the ruin of both probes fit the building budget at all three levels (`the_veyran_probes_keep_the_state_rules`).
+* Gaps: the masonry rubble still carries the brick-painted heap and a few beams of the shared heaps; level 2 is a much simpler shell.
+
 ### WP11.14l-5 note: the cold ruins of the seven Meridian structures (26-12-2026, `wp/11.14l-5-ruins`)
 
 * **Done.** A destroyed Meridian construction center, power plant, refinery, barracks, vehicle factory, radar or ore silo leaves its own ruin (`ruins` of `assets/config/wrecks.ron`, 14 files in `assets/set_v6`), swapped in under the collapse dust like the rubble it replaces. Any other structure or faction, or a model that cannot be loaded, leaves the rubble of its footprint. The refinery yard has more lumps and ash.

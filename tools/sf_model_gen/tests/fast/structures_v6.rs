@@ -1289,3 +1289,193 @@ fn write_some_structures() {
         }
     }
 }
+
+/// WP11.14v0: the two Veyran probes through the same `derive` and `paint_set` as the set; writes their files into
+/// `SF_OUT`. `SF_OUT=<dir> cargo test -p sf_model_gen --test fast -- write_the_veyran_probes --ignored`
+#[test]
+#[ignore = "writes files only; run with SF_OUT=<dir> and --ignored"]
+fn write_the_veyran_probes() {
+    use sf_model_gen::v6::structures::veyran_probe::{HALL, SHED};
+    let dir = std::path::PathBuf::from(std::env::var_os("SF_OUT").expect("set SF_OUT"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let f = fixture();
+    for s in [HALL, SHED] {
+        let (models, set) = sf_model_gen::v6::structures::paint_structure(&f.k, &f.c, &f.pal, &s);
+        for m in &models {
+            println!("{}: {:?}", m.stem, m.triangles());
+        }
+        std::fs::write(dir.join(&set.png_name), &set.png).unwrap();
+        for (name, bytes) in &set.glbs {
+            std::fs::write(dir.join(name), bytes).unwrap();
+        }
+    }
+}
+
+/// WP11.14v0: every measure of the Veyran shells as a literal, and a bad one refused with its field named.
+#[test]
+fn the_veyran_shell_measures_are_pinned_and_checked() {
+    let v = Config::shipped().veyran;
+    assert_eq!(
+        (
+            v.wall_mm,
+            v.lift_mm,
+            v.chamfer_mm,
+            v.parapet_mm,
+            v.tooth_rise_mm
+        ),
+        (450, 750, 1100, 550, 1300)
+    );
+    assert_eq!(v.buttress_mm, (600, 750, 250, 2800));
+    assert_eq!((v.plinth_mm, v.trim_mm), ((700, 180), (130, 60)));
+    assert_eq!(v.plate_mm, (1100, 60, 70, 360));
+    assert_eq!(v.lattice_mm, (900, 650, 70, 850, 800));
+    assert_eq!(v.check(), Vec::<String>::new());
+    let bad = RON.replacen(
+        "lift_mm: 750, chamfer_mm: 1100",
+        "lift_mm: 100, chamfer_mm: 1100",
+        1,
+    );
+    assert_ne!(bad, RON);
+    let e = Config::parse(&bad).expect_err("a lift of 100 mm");
+    assert!(format!("{e:?}").contains("veyran.lift_mm"), "{e:?}");
+}
+
+/// WP11.14v0: the two Veyran probes keep the harness's rules in every state and level, on the same `level` the set
+/// uses: team share in the band (finished), between the floor and the top (states) or none (ruin), no panel over the
+/// cap, inside the footprint, and every state and the ruin within the kit's building budget at every level.
+#[test]
+fn the_veyran_probes_keep_the_state_rules() {
+    use sf_model_gen::v6::structures::veyran_probe::{HALL, SHED};
+    let f = fixture();
+    let team = f.pal.team();
+    let (lo, hi) = f.c.team.band_permille;
+    for s in [HALL, SHED] {
+        let set = Setup {
+            k: &f.k,
+            c: &f.c,
+            pal: &f.pal,
+            s: &s,
+        };
+        let cells = f.c.record(s.record).cells;
+        for state in State::SHARED.into_iter().chain([State::Ruin]) {
+            for (l, budget) in sf_model_gen::v6::kit::arch_config::BUILDING_BUDGET
+                .into_iter()
+                .enumerate()
+            {
+                let (body, _) = level(&set, state, Lod(l as u8));
+                let share = team_share(&body.tris, team, 200);
+                let what = format!("{} {state:?} level {l}", s.stem());
+                let floor = if state == State::Finished {
+                    lo
+                } else {
+                    f.c.team.floor_permille
+                };
+                // A ruin carries no player colour.
+                let floor = if state == State::Ruin { 0 } else { floor };
+                assert!((floor..=hi).contains(&share), "{what}: team {share}");
+                for p in team_panels(&body.tris, team) {
+                    assert!(panel_width(p) <= f.c.team.panel_cap_mm, "{what}: {p:?}");
+                }
+                let (a, b) = bounds(&body.tris);
+                let (hx, hz) = (cells.0 * f.c.cell_mm / 2, cells.1 * f.c.cell_mm / 2);
+                assert!(
+                    a[0] >= -hx && b[0] <= hx && a[2] >= -hz && b[2] <= hz,
+                    "{what}: {a:?} {b:?}"
+                );
+                let n = body.tris.len();
+                assert!(n <= budget, "{what}: {n} triangles");
+            }
+        }
+    }
+}
+
+/// WP11.14v0: a Veyran structure on a Timber record (the barracks) breaks as masonry, heavy and ruin: no charred or
+/// plank wood of a timber house; the same recipe as Meridian does break as timber.
+#[test]
+fn a_veyran_house_on_a_timber_record_breaks_as_masonry() {
+    use sf_model_gen::v6::structures::{Faction, Structure, veyran_probe::SHED};
+    let f = fixture();
+    let meridian = Structure {
+        faction: Faction::Meridian,
+        ..SHED
+    };
+    // The heavy heap of masonry has its dust (a timber one earth); the timber ruin keeps planks.
+    let (dust, planks) = (f.pal.mat("ruin_rubble"), f.pal.mat("arch_planks_old"));
+    let used = |s: &Structure, state, mat| {
+        let set = Setup {
+            k: &f.k,
+            c: &f.c,
+            pal: &f.pal,
+            s,
+        };
+        level(&set, state, Lod(0))
+            .0
+            .tris
+            .iter()
+            .any(|t| t.mat == mat)
+    };
+    assert!(
+        used(&SHED, State::Heavy, dust),
+        "Veyran heavy: masonry dust"
+    );
+    assert!(
+        !used(&meridian, State::Heavy, dust),
+        "a timber heap has none"
+    );
+    assert!(!used(&SHED, State::Ruin, planks), "Veyran ruin: no planks");
+    assert!(
+        used(&meridian, State::Ruin, planks),
+        "the Meridian ruin has planks"
+    );
+}
+
+/// WP11.14v0: a yard `veyran_<record>` passes the load check (it stands on that record's footprint); an unknown id
+/// does not.
+#[test]
+fn a_veyran_yard_id_is_accepted_and_an_unknown_one_refused() {
+    // The last `id: "barracks",` of the file is the yard's (the first is the record's).
+    let at = RON.rfind("id: \"barracks\",").expect("the barracks yard");
+    let yard = |id: &str| {
+        let tail = RON[at..].replacen("barracks", id, 1);
+        format!("{}{tail}", &RON[..at])
+    };
+    let own = yard("veyran_barracks");
+    assert_ne!(own, RON);
+    let c = Config::parse(&own).expect("veyran_barracks names the barracks footprint");
+    use sf_model_gen::v6::structures::{Faction, Structure, remains, veyran_probe::SHED};
+    let meridian = Structure {
+        faction: Faction::Meridian,
+        ..SHED
+    };
+    assert!(remains::has_yard(&c, &SHED));
+    assert!(!remains::has_yard(&c, &meridian));
+    let bad = yard("veyran_shed");
+    let e = Config::parse(&bad).expect_err("no such record");
+    assert!(e.contains("veyran_shed"), "{e}");
+}
+
+/// WP11.14v0: the far (level 2) hall keeps its inner wall faces, looking into the hall.
+#[test]
+fn the_far_hall_has_inner_faces_that_look_inwards() {
+    use sf_model_gen::v6::structures::{Ctx, veyran};
+    let f = fixture();
+    let cx = Ctx {
+        k: &f.k,
+        c: &f.c,
+        pal: &f.pal,
+        lod: Lod(2),
+        wear: 0,
+        bare: false,
+    };
+    let s = veyran::Skin::new(&cx, &f.pal);
+    let (hx, t) = (4000, f.c.veyran.wall_mm);
+    let m = veyran::concrete_hall(&cx, s, (-hx, -hx, hx, hx), 3000, (2000, 2000));
+    // The inner face of the +x wall: at x = hx - wall, its normal towards -x.
+    let inner: Vec<_> = m
+        .tris
+        .iter()
+        .filter(|tri| tri.v.iter().all(|v| v[0] == hx - t))
+        .collect();
+    assert!(!inner.is_empty());
+    assert!(inner.iter().all(|tri| tri.normal()[0] < 0));
+}
