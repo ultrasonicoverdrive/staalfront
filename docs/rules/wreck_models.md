@@ -33,7 +33,7 @@ stowage or antennas, windows black), the rest is `v6/wreck/other.rs`; plans `SIE
 * Harvester: the bin's left wall torn down from the rim, the bin burnt and empty (no `load` node, no ore material), the
   bonnet blown, a hole in the cab's roof, the scoop dropped askew, one track thrown; Meridian's front tyres burnt off.
   Nodes: `hull` only, with `fx_fire_engine`, `fx_fire_turret` (in the cab) and `fx_smoke_0`: it never had a turret.
-* The drooped stub of the siege artillery can dip some 10 cm into the casemate's roof. The harvester's bent rib and
+* The drooped stub of the siege artillery can dip some 14 cm into the casemate's roof. The harvester's bent rib and
   the plates of its bin are placed by hand, not cut from the wall.
 * Ways: the siege artillery `turret_twisted` (the gun mount), `barrel_droop`, `side_torn`; the harvester `side_torn`.
 
@@ -103,7 +103,9 @@ model. This holds for every `*_wreck_*` file, the older hulks too.
 ## What is pinned
 
 * `tests/fast/wreck.rs`: both mesh tools; the node tree; how much of the living tank's outline from above is left and how much
-  lies beside it; what is open and dark, per level; the width of the tear in the strip beside the
+  lies beside it; what is open and dark, per level (the hatch, tear and ring checks are on the tanks only; the siege artillery and the
+  harvester have `the_siege_is_torn_at_the_front_and_the_harvester_in_its_bin`, `the_barrel_of_the_siege_wreck_is_broken`
+  and `the_harvester_wreck_holds_no_ore`); the width of the tear in the strip beside the
   turret and the plate over the track; the open ring with its floor and the underside of the turret; that the light wreck is
   smaller and torn elsewhere; where the tracks lie; the triangles; no team mask; the mean colour of what is
   seen from above at least 12 (CIE76) from the living tank without its team colour, and that much darker (it is 16 to 18); soot
@@ -119,7 +121,8 @@ model. This holds for every `*_wreck_*` file, the older hulks too.
 
 * Where a hole, a bent plate or a track link sits is in Rust, as in every recipe.
 * The colour distance is pinned on the top view only; over the whole texture it was 9.8 (CIE76) for the Meridian heavy tank in WP11.12n-2.
-* The two factions of one kind share their plan, so they are broken in the same places; the heavy and the light tank are not.
+* The two factions of one kind share their plan, so they are broken in the same places (the harvester has two plans, with the
+  damage in the same places); the heavy and the light tank are not.
 * The Meridian heavy tank has 45 triangles left at level 0 and 7 at level 1.
 * The living light tank has its drivers' hatches under the front of the turret; the wreck has them 250 mm further forward and
   further out, where one sees them.

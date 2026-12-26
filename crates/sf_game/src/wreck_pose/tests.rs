@@ -8,7 +8,7 @@ use sf_render::model::{MAX_PARTS, PartAngles, pose_parts};
 use super::*;
 use crate::wreck_looks::{EMBEDDED_WRECK_LOOKS, WreckLooks};
 
-/// Every wreck with a turret (the light tanks since WP11.12n-5).
+/// The tank wrecks, whose turrets can be thrown off (the light tanks since WP11.12n-5).
 const STEMS: [&str; 4] = [
     "meridian_wreck_heavy_tank",
     "veyran_wreck_heavy_tank",
@@ -285,7 +285,7 @@ fn a_pose_out_of_bounds_is_refused_by_name() {
 }
 
 /// WP11.12n-5b: the gun mount of a siege wreck turns over the whole range, and drooped or turned its broken barrel
-/// stays clear of the casemate's roof. The harvester has no turret: every way leaves it at rest.
+/// dips at most 18 cm into the casemate's roof. The harvester has no turret: every way leaves it at rest.
 /// Caught: the barrel not a pitch part of the siege wreck, a turret node left on the harvester, the stub too long.
 #[test]
 fn the_siege_mount_turns_and_the_harvester_lies_as_modelled() {

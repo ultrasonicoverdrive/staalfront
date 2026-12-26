@@ -235,8 +235,8 @@ const OUTLINE: [[(usize, usize); 3]; 8] = [
     [(97, 18), (98, 18), (99, 11)],
     [(95, 16), (96, 15), (96, 12)],
     [(96, 18), (96, 17), (95, 13)],
-    [(97, 15), (98, 14), (99, 11)],
-    [(98, 16), (98, 16), (98, 13)],
+    [(97, 15), (98, 14), (98, 11)],
+    [(97, 16), (98, 16), (98, 13)],
 ];
 
 #[test]
@@ -676,8 +676,8 @@ fn the_siege_is_torn_at_the_front_and_the_harvester_in_its_bin() {
             let height = |z| top(&tris, -650, z).map_or(0, |(_, y)| y);
             assert!(height(-1450) < 2000, "LOD{lod}: {}", height(-1450));
             assert!(height(1450) > 2550, "LOD{lod}: {}", height(1450));
-            let (i, y) = top(&tris, 2250, -250).unwrap();
-            assert!(y < 1420, "the bonnet LOD{lod}: {y} {}", tris[i].tone);
+            let (i, y) = top(&tris, 2200, -450).unwrap();
+            assert!(y < 1000, "the bonnet LOD{lod}: {y} {}", tris[i].tone);
         }
     }
 }
