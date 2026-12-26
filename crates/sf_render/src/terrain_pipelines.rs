@@ -1,4 +1,4 @@
-//! The three pipelines of the ground, made on threads of their own (WP11.11v). The driver takes seconds over the terrain
+//! The pipelines of the ground and the decals, made on threads of their own (WP11.11v). The driver takes seconds over the terrain
 //! shader, so a game with a menu starts them ([`TerrainPipelines::start`]), shows its menu and looks every frame whether they
 //! are there ([`TerrainPipelines::poll`]); one that comes when the ground is drawn already is taken by the next
 //! frame ([`TerrainPipelines::take_finished`]). Everybody else waits for them ([`TerrainPipelines::finish`]).
@@ -209,7 +209,7 @@ pub(crate) struct TerrainPipelines {
     full: Slot<wgpu::RenderPipeline>,
     water: Slot<wgpu::RenderPipeline>,
     decal: Slot<wgpu::RenderPipeline>,
-    /// How many threads of the ground's three were started so far (tests).
+    /// How many threads of the ground were started so far (tests).
     pub started: u32,
     /// Threads that still work for a key nobody wants any more, joined when the renderer goes (only with `join`).
     left: Vec<JoinHandle<()>>,

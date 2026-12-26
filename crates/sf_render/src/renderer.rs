@@ -4565,8 +4565,6 @@ fn msaa_color_texture(
     })
 }
 
-/// Upload a mesh: its vertices and indices, its UVs (or room in the shared
-/// zero buffer when it has none) and its texture through the cache.
 /// Uploads items `next..len` in order until `spent` reaches `budget`, at least one while there is one; gives the next to do.
 fn upload_batch(
     next: usize,
@@ -4586,6 +4584,8 @@ fn upload_batch(
     next
 }
 
+/// Upload a mesh: its vertices and indices, its UVs (or room in the shared
+/// zero buffer when it has none) and its texture through the cache.
 fn upload_mesh(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
