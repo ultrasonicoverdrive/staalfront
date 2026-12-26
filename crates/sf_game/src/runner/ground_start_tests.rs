@@ -80,11 +80,27 @@ fn every_step_is_taken_once_and_in_order() {
         assert!(next > *steps.last().unwrap(), "{next:?}");
         steps.push(next);
     }
-    assert_eq!(steps.len(), 9);
+    assert_eq!(steps.len(), 11);
+    // The order is the point: the models come up after the looks and before the scene that draws them.
+    use Step as S;
+    let order = [
+        S::Samples,
+        S::Icons,
+        S::Ground,
+        S::Marks,
+        S::Occlusion,
+        S::Haze,
+        S::Bloom,
+        S::Models,
+        S::Pictures,
+        S::Scene,
+        S::Pipelines,
+    ];
+    assert_eq!(steps, order);
     // The bar of the loading screen: a part for each, all of them light only when the ground can be drawn.
     let done: Vec<u8> = steps.iter().map(|s| s.done()).collect();
-    assert_eq!(done, [0, 1, 2, 3, 4, 5, 6, 7, 8]);
-    assert_eq!((Step::Done.done(), Step::ALL), (9, 9));
+    assert_eq!(done, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    assert_eq!((Step::Done.done(), Step::ALL), (11, 11));
     // Only the renderer's answer ends the start.
     assert_eq!(Step::Pipelines.next(), Step::Pipelines);
 }
@@ -257,7 +273,7 @@ fn the_loading_screen_shows_the_step_of_the_start() {
             columns: 2,
         };
         let p = r.menu.model(fit).unwrap().progress.expect("a bar");
-        assert_eq!((p.done, p.of), (step.done(), 9));
+        assert_eq!((p.done, p.of), (step.done(), 11));
     }
 }
 

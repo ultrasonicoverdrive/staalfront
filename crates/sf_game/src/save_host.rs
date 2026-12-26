@@ -1,5 +1,5 @@
 //! The game's own part of a save file (WP13.1e-3, `docs/rules/save.md` "Saving and loading in the game"): section
-//! `H` of `sf_headless::savefile`, host version 2. What the player remembers and where they looked, which the
+//! `H` of `sf_headless::savefile`, host version 3. What the player remembers and where they looked, which the
 //! world does not hold and cannot give back:
 //!
 //! * the ghosts of the other side's structures under fog ([`crate::fog_view::GhostBook`]), so that a structure
@@ -12,7 +12,7 @@
 //!
 //! | Part | Content |
 //! |---|---|
-//! | ghosts | `u32` count, then per ghost ascending by id: `u32` index, `u32` generation, `u16` kind, `u8` owner, `u32` anchor x, `u32` anchor y, `u8` width, `u8` height, `i64` x and `i64` y (raw fixed point), `u8` facing, `u8` stage ([`stage_code`]), `u8` shape |
+//! | ghosts | `u32` count, then per ghost ascending by id: `u32` index, `u32` generation, `u16` kind, `u8` owner, `u32` anchor x, `u32` anchor y, `u8` width, `u8` height, `i64` x and `i64` y (raw fixed point), `u8` facing, `u8` stage ([`stage_code`]), `u16` shape |
 //! | camera | `u64` focus x, `u64` focus y, `u64` zoom: the bits of each `f64` |
 //!
 //! Presentation state only: nothing here enters the simulation or its checksum. The camera is the one place a
@@ -27,7 +27,7 @@ use sf_sim::{Cell, EntityId, Kind, PlayerId};
 use crate::fog_view::{Ghost, GhostBook};
 
 /// The fewest bytes one ghost takes.
-const GHOST_BYTES: usize = 4 + 4 + 2 + 1 + 4 + 4 + 1 + 1 + 8 + 8 + 1 + 1 + 1;
+const GHOST_BYTES: usize = 4 + 4 + 2 + 1 + 4 + 4 + 1 + 1 + 8 + 8 + 1 + 1 + 2;
 
 /// Where the camera looked.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -93,8 +93,7 @@ pub fn encode(state: &HostState) -> Vec<u8> {
         w.i64(g.pos.y.raw());
         w.u8(g.facing.raw());
         w.u8(stage_code(g.stage));
-        // Always fits: `roster::MAX_ROLE_SHAPES`.
-        w.u8(u8::try_from(g.shape).unwrap_or(0));
+        w.u16(g.shape);
     }
     w.u64(state.camera.focus.0.to_bits());
     w.u64(state.camera.focus.1.to_bits());
@@ -117,7 +116,7 @@ pub fn decode(bytes: &[u8]) -> Result<HostState, SaveFileError> {
         let pos = Vec2::new(Fx::from_raw(r.i64()?), Fx::from_raw(r.i64()?));
         let facing = Facing::new(r.u8()?);
         let stage = stage_of(r.u8()?).ok_or(SaveFileError::Malformed("an unknown ghost stage"))?;
-        let shape = r.u8()?;
+        let shape = r.u16()?;
         if ghosts.last().is_some_and(|last| last.id >= id) {
             return Err(SaveFileError::Malformed(
                 "the ghosts are not ascending by id",
@@ -133,7 +132,7 @@ pub fn decode(bytes: &[u8]) -> Result<HostState, SaveFileError> {
             pos,
             facing,
             stage,
-            shape: u16::from(shape),
+            shape,
         });
     }
     let focus = (f64::from_bits(r.u64()?), f64::from_bits(r.u64()?));

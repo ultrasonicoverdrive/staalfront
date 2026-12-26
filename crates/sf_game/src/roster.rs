@@ -105,10 +105,6 @@ enum Source {
     Model(usize),
 }
 
-/// The most shapes the roles may take together with the primitives: a save writes the shape of a ghost as a byte. The pieces of
-/// the ruins (never a ghost), the outcrops and the parts of the bridges come after them, up to [`sf_render::MAX_SHAPES`].
-pub const MAX_ROLE_SHAPES: usize = 255;
-
 /// One role: what the game calls it and how it is drawn.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RoleLook {
@@ -431,7 +427,7 @@ impl Roster {
     /// one (or whose name the set does not have, which is a warning) gets the
     /// plain base shape of its `strategic_icon`.
     ///
-    /// Fails if the roles need more than [`MAX_ROLE_SHAPES`] shapes in all, and, with `use_models`, when
+    /// Fails if the roles and ruins need more than [`sf_render::MAX_SHAPES`] shapes in all, and, with `use_models`, when
     /// the `by_unit` table of `wrecks.ron` names a unit the definitions do not know (refused by name). A
     /// `by_unit` model that cannot be loaded is not a failure: it is a warning by name and the wreck of that
     /// unit takes its size class, while every other model stays. Without `use_models` the table is not read.
@@ -780,8 +776,7 @@ impl Roster {
         }
         // A structure with a ruin of its own (WP11.14l-5): refused by name when the structure is unknown; a model
         // that cannot be loaded is a warning and it leaves the rubble of its footprint. As `by_unit`, only with models.
-        // Loaded last: the ruins are no ghost, so their shapes come after [`MAX_ROLE_SHAPES`].
-        let before_ruins = loader.entries.len();
+        // Loaded last, so their shapes come after those of the roles.
         let mut ruin_by_unit: BTreeMap<(u16, Faction), u16> = BTreeMap::new();
         let ruins = if use_models {
             wreck_data.ruins.as_slice()
@@ -874,13 +869,6 @@ impl Roster {
         }
         let base_count = base.shape_count();
         let model_base = base_count + variants.len();
-        if model_base + before_ruins > MAX_ROLE_SHAPES {
-            return Err(format!(
-                "the roles need {} shapes, a save takes {}",
-                model_base + before_ruins,
-                MAX_ROLE_SHAPES
-            ));
-        }
         if model_base + entries.len() > sf_render::MAX_SHAPES {
             return Err(format!(
                 "the roles and ruins need {} shapes, a style takes {}",
@@ -1403,6 +1391,24 @@ mod tests {
         )
         .unwrap();
         (defs, roster)
+    }
+
+    /// WP13.1g: a ghost's shape is saved in two bytes, so only the style bounds the roster: it builds with more
+    /// than 255 shapes and is refused past 1024.
+    #[test]
+    fn the_roster_builds_past_255_shapes_up_to_the_style_limit() {
+        let padded = |n: usize| {
+            let mut shapes = base().shapes().to_vec();
+            shapes.resize(n, shapes[0]);
+            let style = base().with_shapes(shapes).unwrap();
+            let defs = UnitDefs::embedded();
+            Roster::build(&defs, &style, &icons(), &assets(), "", false)
+                .map(|roster| roster.style(&style).shape_count())
+        };
+        assert_eq!(sf_render::MAX_SHAPES, 1024);
+        assert!(padded(300).unwrap() > 300);
+        let e = padded(1024).unwrap_err();
+        assert!(e.ends_with("shapes, a style takes 1024"), "{e}");
     }
 
     /// WP0.114e: a second roster of the same files decodes no model file; the first may (or may not,
@@ -2638,7 +2644,7 @@ mod tests {
     }
 
     /// WP11.14l-5, on the shipped roster: each Meridian structure with a ruin leaves it, and the Veyran power plant
-    /// (WP11.14v1) its own; every other Veyran structure and a structure without a ruin the rubble of the footprint.
+    /// (WP11.14v1) its own and its barracks (WP11.14v2); every other Veyran structure and a structure without a ruin the rubble of the footprint.
     #[test]
     fn a_destroyed_structure_leaves_its_own_ruin_else_the_rubble_of_its_footprint() {
         let (defs, roster) = built(true);
@@ -2683,13 +2689,15 @@ mod tests {
             let (kind, rubble) = of(unit, veyran);
             if unit == "power_plant" {
                 assert_eq!(kind, ruin_wreck_kind(2), "{unit}");
+            } else if unit == "barracks" {
+                assert_eq!(kind, ruin_wreck_kind(8), "{unit}");
             } else {
                 assert_eq!(kind, rubble, "{unit}");
             }
         }
         let (kind, rubble) = of("defence_tower", meridian);
         assert_eq!(kind, rubble);
-        assert!(roster.wreck_looks().any(|(k, _)| k == ruin_wreck_kind(7)));
+        assert!(roster.wreck_looks().any(|(k, _)| k == ruin_wreck_kind(8)));
         assert_eq!(ruin_wreck_kind(0), Kind(0xFF40));
         assert_eq!(ruin_wreck_kind(63), Kind(0xFF7F));
     }
@@ -2866,7 +2874,7 @@ mod tests {
         let (defs, roster) = built(true);
         assert!(roster.warnings.is_empty(), "{:?}", roster.warnings);
         let table = &WreckLooks::shipped().by_unit;
-        assert_eq!(table.len(), 8);
+        assert_eq!(table.len(), 14);
         let at = |unit: &str, owner: u8| {
             let mut w = wreck_view(&defs, unit, false);
             w.owner = sf_sim::PlayerId(owner);
@@ -2883,6 +2891,12 @@ mod tests {
             ("siege_artillery", sandbox::VEYRAN),
             ("harvester", sandbox::MERIDIAN),
             ("harvester", sandbox::VEYRAN),
+            ("light_transport", sandbox::MERIDIAN),
+            ("amphibious_transport", sandbox::MERIDIAN),
+            ("repair_truck", sandbox::MERIDIAN),
+            ("repair_truck", sandbox::VEYRAN),
+            ("transport_truck", sandbox::VEYRAN),
+            ("supply_truck", sandbox::NEUTRAL),
         ]
         .into_iter()
         .enumerate()
@@ -2896,8 +2910,9 @@ mod tests {
             shapes.insert(shape);
             assert!(roster.wreck_way(&w).is_some());
         }
-        assert_eq!(shapes.len(), 8);
-        let truck = at("repair_truck", sandbox::MERIDIAN);
+        assert_eq!(shapes.len(), 14);
+        // An owner without a faction has no entry: the wreck takes its size class.
+        let truck = at("repair_truck", 7);
         assert_eq!(roster.wreck_kind(&truck), vehicle_wreck_kind(2));
         assert_eq!(roster.wreck_way(&truck), None);
         let rubble = wreck_view(&defs, "heavy_tank", true);
@@ -2960,7 +2975,10 @@ mod tests {
             let w = wreck_view(&defs, "repair_truck", rubble);
             assert_eq!(pose_of(&w).unwrap_or_default(), WreckPose::REST);
         }
-        let truck = wreck_view(&defs, "repair_truck", false);
+        // Without an entry (an owner without a faction): no way.
+        let mut truck = wreck_view(&defs, "repair_truck", false);
+        truck.owner = sf_sim::PlayerId(7);
+        assert_eq!(roster.wreck_way(&truck), None);
         assert_eq!(pose_of(&truck), Some(WreckPose::REST));
     }
 

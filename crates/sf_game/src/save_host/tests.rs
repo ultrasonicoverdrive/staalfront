@@ -11,7 +11,8 @@ fn ghost(index: u32, stage: Stage) -> Ghost {
         pos: Vec2::new(Fx::from_raw(-5), Fx::from_raw(0x1234)),
         facing: Facing::new(200),
         stage,
-        shape: 9,
+        // Above one byte (WP13.1g).
+        shape: 0x0109,
     }
 }
 
@@ -65,12 +66,12 @@ fn the_layout_and_the_stage_codes_are_pinned() {
     want.extend_from_slice(&[3, 2]); // footprint
     want.extend_from_slice(&(-5i64).to_le_bytes());
     want.extend_from_slice(&0x1234i64.to_le_bytes());
-    want.extend_from_slice(&[200, 2, 9]); // facing, stage, shape
+    want.extend_from_slice(&[200, 2, 0x09, 0x01]); // facing, stage, shape
     want.extend_from_slice(&1.0f64.to_bits().to_le_bytes());
     want.extend_from_slice(&2.0f64.to_bits().to_le_bytes());
     want.extend_from_slice(&0.5f64.to_bits().to_le_bytes());
     assert_eq!(encode(&one), want);
-    assert_eq!(GHOST_BYTES, 40);
+    assert_eq!(GHOST_BYTES, 41);
 }
 
 /// Every cut and every changed byte is refused or read, never a panic; a cut is always refused.

@@ -1,7 +1,6 @@
 # The burnt-out models of set v6 (WP11.12n-2, WP11.12n-5, WP11.12n-5b, WP11.12n-6)
 
-Not a game rule: how the wreck of a vehicle is built and painted. Nothing here reaches `sf_sim`, and since WP11.12n-3 the game draws them for the heavy tank (`by_unit` of `wrecks.ron`, `destruction.md`), since WP11.12n-4 broken in one of four ways. WP11.12n-5 added the light tank, WP11.12n-5b the siege artillery and the harvester. Eight files:
-`<faction>_wreck_{heavy_tank,light_tank,siege_artillery,harvester}.glb` for `meridian` and `veyran`, from
+Not a game rule: how the wreck of a vehicle is built and painted. Nothing here reaches `sf_sim`, and the game draws them for the units of `by_unit` of `wrecks.ron` (`destruction.md`): the heavy tank since WP11.12n-3, broken in one of four ways since WP11.12n-4, the light tank (WP11.12n-5), the siege artillery and the harvester (WP11.12n-5b) and the wheeled vehicles (WP11.12n-6). Fourteen files: `<faction>_wreck_{heavy_tank,light_tank,siege_artillery,harvester}.glb` for `meridian` and `veyran`, and `meridian_wreck_{light_transport,amphibious_transport,repair_truck}`, `veyran_wreck_{repair_truck,transport_truck}` and `neutral_wreck_supply_truck`, from
 `cargo run -p sf_model_gen -- --set v6 --only wrecks`.
 
 ## What is broken

@@ -339,8 +339,9 @@ fn the_save_file_of_ai_raid_at_tick_970_is_pinned() {
 /// [`the_v7_pin_comes_back_when_the_props_section_and_the_version_are_taken_off`]: the world format 7 -> 8, the
 /// section count 16 -> 17 and the empty section `p` (5 bytes) are the whole difference, to (55_306,
 /// 0xe32a_5e8b_0287_658e) ([`PINNED_V8`]). WP12.8-4 moved it once more: the world format 8 -> 9 alone, measured in
-/// [`the_v8_pin_comes_back_when_the_version_is_put_back`].
-const PINNED: (usize, u64) = (55_306, 0x51fa_a5d4_37d0_f5e0);
+/// [`the_v8_pin_comes_back_when_the_version_is_put_back`]. WP13.1g moved it with the host version alone (2 -> 3),
+/// [`the_host_2_pin_comes_back_when_the_version_is_put_back`].
+const PINNED: (usize, u64) = (55_306, 0x15aa_25e0_532f_40ab);
 
 /// Resuming from a save file (`run::resume`) ends where the run without a save ends, and the loaded game goes on
 /// with the same AI digests.
@@ -661,9 +662,9 @@ fn the_layout_is_magic_version_five_sections_and_a_hash() {
     let s = sections(&bytes);
     // The world section is `World::save`, whole.
     assert_eq!(&s[1].1[..4], b"SFSV");
-    // Two AIs (ascending), host section version 2 and empty (a scenario has no host state).
+    // Two AIs (ascending), host section version 3 and empty (a scenario has no host state).
     assert_eq!(s[2].1[0], 2);
-    assert_eq!(s[4].1, [2, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(s[4].1, [3, 0, 0, 0, 0, 0, 0, 0]);
 }
 
 /// Every cut of the file is refused, without a panic.
@@ -883,11 +884,15 @@ fn magic_and_versions_are_refused_with_their_messages() {
     );
     let b = edited(&bytes, b'H', |h| h[0] = 9);
     let e = refused(&scenario, &b);
-    assert_eq!(e.to_string(), "host format 9, this build reads 2");
+    assert_eq!(e.to_string(), "host format 9, this build reads 3");
     // A file of WP13.1e-1 (host version 1) is refused as such, not read as version 2 (WP13.1e-3).
     let b = edited(&bytes, b'H', |h| h[0] = 1);
     let e = refused(&scenario, &b);
-    assert_eq!(e.to_string(), "host format 1, this build reads 2");
+    assert_eq!(e.to_string(), "host format 1, this build reads 3");
+    // So is version 2 (a ghost's shape in one byte, before WP13.1g).
+    let b = edited(&bytes, b'H', |h| h[0] = 2);
+    let e = refused(&scenario, &b);
+    assert_eq!(e.to_string(), "host format 2, this build reads 3");
 }
 
 #[test]
@@ -1066,7 +1071,7 @@ fn read_log_refuses_what_a_load_refuses_before_it_restores() {
         SaveFileError::Version {
             what: "host",
             found: 9,
-            reads: 2
+            reads: 3
         }
     );
     // A log whose first command arrived after the save: the byte run of the section is `u32` count, then
@@ -1287,8 +1292,32 @@ fn the_v9_file_is_the_v6_file_with_the_versions_and_two_empty_sections() {
     w[4..8].copy_from_slice(&9u32.to_le_bytes());
     w[24..28].copy_from_slice(&17u32.to_le_bytes());
     w.extend_from_slice(&[b'T', 0, 0, 0, 0, b'p', 0, 0, 0, 0]);
+    set_host_version(&mut s, 2, 3);
     let (_, v9) = save_at("ai_raid", 970);
     assert!(assemble(&v6[..8], &s, &[]) == v9, "the v9 file");
+}
+
+/// Rewrites the host version in section `H`, which must be `from`.
+fn set_host_version(s: &mut [(u8, Vec<u8>)], from: u32, to: u32) {
+    let h = &mut s.iter_mut().find(|(t, _)| *t == b'H').unwrap().1;
+    assert_eq!(h[..4], from.to_le_bytes());
+    h[..4].copy_from_slice(&to.to_le_bytes());
+}
+
+/// The length and hash `PINNED` had with host version 2 (WP12.8-4 to WP13.1g).
+const PINNED_HOST2: (usize, u64) = (55_306, 0x51fa_a5d4_37d0_f5e0);
+
+/// The measured cause of the re-pin of `PINNED` in WP13.1g: this build's file with the host version 3 -> 2, hashed
+/// again, is the old pin. A scenario's host state is empty, so the two-byte ghost shape adds nothing to it.
+#[test]
+fn the_host_2_pin_comes_back_when_the_version_is_put_back() {
+    let (_, now) = save_at("ai_raid", 970);
+    let mut s = sections(&now);
+    set_host_version(&mut s, 3, 2);
+    let old = assemble(&now[..8], &s, &[]);
+    let mut h = Fnv1a64::new();
+    h.write_bytes(&old);
+    assert_eq!((old.len(), h.finish()), PINNED_HOST2);
 }
 
 /// The length and hash `PINNED` had in world format 8 (WP11.14d to WP12.8-2).
@@ -1307,6 +1336,7 @@ fn the_v8_pin_comes_back_when_the_version_is_put_back() {
     let w = &mut s.iter_mut().find(|(t, _)| *t == b'W').unwrap().1;
     assert_eq!(w[4..8], 9u32.to_le_bytes());
     w[4..8].copy_from_slice(&8u32.to_le_bytes());
+    set_host_version(&mut s, 3, 2);
     let v8 = assemble(&v9[..8], &s, &[]);
     let mut h = Fnv1a64::new();
     h.write_bytes(&v8);
@@ -1340,6 +1370,7 @@ fn the_v7_pin_comes_back_when_the_props_section_and_the_version_are_taken_off() 
     w.truncate(w.len() - 5);
     w[4..8].copy_from_slice(&7u32.to_le_bytes());
     w[24..28].copy_from_slice(&16u32.to_le_bytes());
+    set_host_version(&mut s, 3, 2);
     let v7 = assemble(&v9[..8], &s, &[]);
     let mut h = Fnv1a64::new();
     h.write_bytes(&v7);

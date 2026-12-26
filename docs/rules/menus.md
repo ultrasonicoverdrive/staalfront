@@ -61,8 +61,10 @@ The graphics driver takes seconds over the three pipelines of the ground (dry la
 * The window shows one dark colour as soon as there is a graphics device (`MenuLook::dimmed_fill`: the `loading.fill` of `menu_look.ron` through the menu's `dim`), then the menu
   on that same colour. The menu works. The rest of the renderer's set-up is done one step after each frame (`Step`), so a frame there can take as long as its step. The two
   long ones only take over what a thread made: the ground (`sf_render::GroundJob`: meshes, textures, tufts, the map of the water) and the mip chains of the models (`ModelMips`).
-  The pictures of the decals and of the relief of the craters are read on the thread of the scene and go to the graphics card in the step `Marks`, where their pipeline is made too: on the main thread, about 0.3 s
-  since the craters have relief (262 to 448 ms in six runs with other builds running, GTX 1650, release; 55 to 66 ms before).
+  The pictures of the decals and of the relief of the craters are read on the thread of the scene and go to the graphics card in the step `Marks`. Their pipeline is made once per sample count on a thread of
+  its own, beside those of the ground (WP11.12t), and the ground is not drawn before it is there.
+* The models go up in the step `Models`, a part each frame (`MODEL_UPLOAD_PER_FRAME`, 12 ms; a mesh that takes longer is finished), and none of them is drawn before all are there. The build pictures of the HUD
+  are read in the step `Pictures`. A new scene after the start is done still uploads its models in one frame.
 * The scene behind the menu appears when all of it can be drawn. Until then the HUD's panels are not drawn.
 * A game that is started, loaded or watched before that stands ready but its sim is not started: the **loading screen** (`Screen::Loading`) waits for the ground. **Back** or Esc gives it up and
   opens the start menu. When the ground is there the screen closes and the game runs from its first tick (or the tick it was saved at).
@@ -72,7 +74,7 @@ The graphics driver takes seconds over the three pipelines of the ground (dry la
   measurements are what they were. `--loading-screen` gives a start without a menu the loading screen too (not with `--shots`, `--bench` or `--gpu-times`).
 * `SF_GPU_TRACE=1` prints `sf_render start: <what> at <ms> ms` for the first frame, the menu, the ground, the scene behind the menu and the match.
 
-**The loading screen** has a bar under its title with one part for each step of the set-up (`Step`, nine): light when the step is done, so it is no estimate of the time (most of
+**The loading screen** has a bar under its title with one part for each step of the set-up (`Step`, eleven): light when the step is done, so it is no estimate of the time (most of
 the time goes into the ground and into the last part, its pipelines). A new scene sends the set-up back to the ground, and the bar with it. A small mark goes to and fro over the part that is being made, on the
 clock of the frames, never the sim's; with "Reduce motion" it stands still in the middle. The line "Preparing the ground" stands in the middle between the bar and Back. Sizes, time and
 paint are `loading.bar` in `menu_look.ron`. A step that is done in a frame of its own holds the mark for as long as that frame takes.

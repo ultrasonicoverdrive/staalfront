@@ -28,10 +28,11 @@ const MIN_TEAM_PX: u32 = 250;
 /// The FNV-1a hash of the hashes of the 47 cards (the first of `pngs`, in the order of `pictures.ron`). It moves when a
 /// card does: a change to the portraits alone leaves it.
 /// Re-pinned in WP11.19a (was 588d8fa2e7716356): the card of the gunboat alone, drawn again with its paler hull.
+/// Re-pinned in WP11.14v2 (was ca44a9d890c06d2a): the card of the Veyran barracks alone, its new model.
 /// Re-pinned in WP11.14v1 (was b439ab4bcbfea7d6): the card of the Veyran power plant alone, its new model.
 /// Re-pinned in WP11.14l-4 (was 3643b9411d202231): the cards of six Meridian structures (barracks, ore silo, power plant,
 /// radar, refinery, vehicle factory) alone; the finished models are the same, their shared image is packed anew.
-const CARDS_PIN: &str = "ca44a9d890c06d2a";
+const CARDS_PIN: &str = "8710d32c67f9f687";
 
 fn assets() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets")

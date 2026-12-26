@@ -1634,6 +1634,47 @@ fn identity_end(bytes: &[u8]) -> usize {
     13 + u32::from_le_bytes(bytes[9..13].try_into().unwrap()) as usize
 }
 
+/// WP13.1g: a file of another host version is not offered: "older version" or "newer version" on the list,
+/// and F9 passes it over for an older file it can load.
+#[test]
+fn a_file_of_another_host_version_is_not_offered() {
+    let d = dir("list_host2");
+    let mut r = game(BARE_LINE, &d, 0);
+    let good = saves_at(&mut r, &[100, 200]);
+    let host = |bytes: &[u8], v: u32| {
+        let mut b = bytes.to_vec();
+        let mut at = 8;
+        while b[at] != b'H' {
+            at += 5 + u32::from_le_bytes(b[at + 1..at + 5].try_into().unwrap()) as usize;
+        }
+        b[at + 5..at + 9].copy_from_slice(&v.to_le_bytes());
+        rehashed(b)
+    };
+    let f = files(&r);
+    let cases = [
+        (f.quick_path(), host(&good[1], 2)),
+        (f.auto_path(0), host(&good[1], 4)),
+        (f.auto_path(1), good[0].clone()),
+    ];
+    for (i, (path, bytes)) in cases.iter().enumerate() {
+        std::fs::write(path, bytes).unwrap();
+        set_time(path, 9_000 - i as u64);
+    }
+    step_to(&mut r, 260);
+    open_list(&mut r);
+    use crate::quick_save::RowStatus::{Newer, Ok, Older};
+    assert_eq!(
+        rows_of(&r),
+        [
+            ("Quick save".to_owned(), Older, 0),
+            ("Autosave 1".to_owned(), Newer, 0),
+            ("Autosave 2".to_owned(), Ok, 100),
+        ]
+    );
+    r.quick_load().unwrap();
+    assert_eq!(r.sim.latest().tick(), Tick(100));
+}
+
 /// A save whose match is not among the assets shows `MatchMissing` through the Runner's own read of the list;
 /// a save of a scenario (not a match) is damaged for the game; the world format and the AI format of a file,
 /// older or newer than ours, give "older version" and "newer version" as the container version does.
