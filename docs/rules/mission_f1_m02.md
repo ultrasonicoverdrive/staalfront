@@ -4,7 +4,7 @@
 
 * The map: `assets/maps/f1_m02`, drawn by
   `cargo run -p sf_headless --example gen_campaign_maps -- f1_m02 assets/maps/f1_m02`, props included.
-* Tests of both: `tools/sf_headless/tests/mission_f1_m02.rs`.
+* Tests of both, and of the whole games below: `tools/sf_headless/tests/mission_f1_m02.rs`.
 
 64 x 64 cells; the playable area is rows 0..47, rows 48..63 are rock. Cells are (x, y), x from the west, y from
 the north. Terrain: grass 2865, road 203, rock 1024, bridge 4. The ground is 1.2 m above the bed of the channel;
@@ -138,3 +138,42 @@ TR_15: undisturbed it was in the yard 5,066 ticks (253 s) after the alarm. A fig
 not flee; the guards keep sight 5 after the alarm; no fuel depot, so no blast (its cells stay free); the evidence
 flag `evidence_m02_frequency` is a variable of the mission and goes nowhere after it; TR_15 has no count of the
 living.
+
+## Whole games (WP12.9-6)
+
+Two games are pinned: `assets/scenarios/f1_m02_win` and `f1_m02_loss`, on frozen definitions (`f1_m02_win_defs`,
+with copies of the shipped mission and props). Player orders only; the commands are written by the ignored test
+`print_the_commands_of_the_pinned_games` from the plans in the test file. CI runs both against their checksums.
+
+| game | end | his losses | the garrison's | alarm |
+|---|---|---|---|---|
+| `f1_m02_win` | wins at tick 6,925 (5:46) | 0 | 6 | 4 |
+| `f1_m02_loss` | loses at tick 942 (0:47) | both engineers, which ends it; all 8 by tick 1,500 | 0 | 1 |
+
+**The win** follows the walkthrough of the design. The scouts lead up the service path; the four riflemen take the west
+gate while the patrol is at the north one (first sighting); the engineers wait south of the compound and charge the mast
+from there, through the fence, when the patrol has gone north (second step: the alarm); the yard is taken from the east
+side of the map, away from the road; the technician speaks, the second set falls, and the team goes down the east edge
+into the channel and along it to the footbridge. The script does not wait or hesitate as a player does, so a player
+takes longer than 5:46; how long, and whether it comes near the design's 15 minutes, is not measured.
+
+**The loss** is the whole team walking up the path and on to the mast, past the west gate. Doing nothing cannot lose
+this mission: the guards stay where they are.
+
+## Balance: fighting instead of sneaking
+
+Four plans that never use the channel to get in and never wait for the patrol, played on the shipped mission
+(`fighting_instead_of_sneaking_is_paid_for` holds that each ends and costs at least 4 of the 8, and that the plan of the
+pinned win costs nobody; no tick is held):
+
+| plan | shooters | end | his losses | alarm |
+|---|---|---|---:|---|
+| west gate, compound, yard, home by the east side | 4 riflemen | loses at tick 2,652 | 6 | 5 |
+| the same | 4 riflemen, 2 scouts | wins at tick 4,418 (3:41) | 4 | 4 |
+| yard first, then the compound from the south | 4 riflemen | wins at tick 6,887 (5:44) | 5 | 4 |
+| the same | 4 riflemen, 2 scouts | wins at tick 6,897 (5:45) | 5 | 4 |
+
+So the four riflemen can win by fighting alone, but not easily, and no such plan tried kept more than half the team. A
+fight can be quicker than the sneaking script (3:41 against 5:46); it pays in men. The garrison was therefore left as it
+was. These are scripts, not players: somebody who draws single guards out or uses the four rifles better than a script
+may do better, and no hand has played the mission yet.
