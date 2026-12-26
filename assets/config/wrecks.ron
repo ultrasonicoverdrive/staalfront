@@ -19,12 +19,17 @@
     // owner's faction) is listed takes this model instead of its size class; an entry without `faction` serves
     // every faction without an entry of its own. The way it is broken is a hash of where and when it was made, picked
     // from `ways` (`poses` below; a way the model has no turret or guns for is left out). A model that cannot be loaded is a warning and its wreck takes the size class.
-    // At most 64. WP11.12n-3: the burnt-out heavy tanks of set v6, one per faction (the living tank has one each); WP11.12n-5: the light tanks.
+    // At most 64. WP11.12n-3: the burnt-out heavy tanks of set v6, one per faction (the living tank has one each); WP11.12n-5: the light tanks;
+    // WP11.12n-5b: the siege artillery (no turret to throw: its gun mount stays on) and the harvester (no turret at all).
     by_unit: [
         (unit: "heavy_tank", faction: Some(Meridian), model: "set_v6/meridian_wreck_heavy_tank.glb", ways: [turret_off, turret_twisted, barrel_droop, side_torn]),
         (unit: "heavy_tank", faction: Some(Veyran), model: "set_v6/veyran_wreck_heavy_tank.glb", ways: [turret_off, turret_twisted, barrel_droop, side_torn]),
         (unit: "light_tank", faction: Some(Meridian), model: "set_v6/meridian_wreck_light_tank.glb", ways: [turret_off, turret_twisted, barrel_droop, side_torn]),
         (unit: "light_tank", faction: Some(Veyran), model: "set_v6/veyran_wreck_light_tank.glb", ways: [turret_off, turret_twisted, barrel_droop, side_torn]),
+        (unit: "siege_artillery", faction: Some(Meridian), model: "set_v6/meridian_wreck_siege_artillery.glb", ways: [turret_twisted, barrel_droop, side_torn]),
+        (unit: "siege_artillery", faction: Some(Veyran), model: "set_v6/veyran_wreck_siege_artillery.glb", ways: [turret_twisted, barrel_droop, side_torn]),
+        (unit: "harvester", faction: Some(Meridian), model: "set_v6/meridian_wreck_harvester.glb", ways: [side_torn]),
+        (unit: "harvester", faction: Some(Veyran), model: "set_v6/veyran_wreck_harvester.glb", ways: [side_torn]),
     ],
     // How far each way of breaking goes (WP11.12n-4), degrees and millimetres, each a range `(from, to)`; where in it a
     // wreck lies comes from the same hash as its way. All of it is on top of the lean and droop baked into the models.

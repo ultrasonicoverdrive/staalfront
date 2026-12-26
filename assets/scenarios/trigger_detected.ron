@@ -1,0 +1,25 @@
+// The event `Detected` in the simulation (WP12.9-3, docs/rules/triggers.md). Player 0's rifleman (slot 1)
+// walks to five cells from player 1's guard (slot 3): inside its sight of five, outside both rifles' range
+// of four. After 40 ticks of that the guard has detected it (one). It stays in sight, so the sighting counts
+// no second time. After the pause of 400 ticks it is told to attack: the first hit on the guard is the second
+// detection.
+//
+// `unit_defs` names a FROZEN copy of the definitions (`trigger_detected_defs`, copied from `trigger_hold_defs`).
+Scenario(
+    name: "trigger_detected",
+    seed: 458760,
+    map: (width: 96, height: 96),
+    map_name: Some("m1"),
+    unit_defs: Some("trigger_detected_defs"),
+    match_file: Some("mission.ron"),
+    buildings: true,
+    combat: true,
+    targeting: true,
+    destruction: true,
+    vision: Some((legacy_sight_milli: 5000, acquire_needs_sight: true)),
+    ticks: 700,
+    commands: [
+        (tick: 10, player: 0, command: OrderMove(ids: [Id(1, 0)], target: (61, 38))),
+        (tick: 640, player: 0, command: OrderAttack(ids: [Id(1, 0)], target: (3, 0))),
+    ],
+)

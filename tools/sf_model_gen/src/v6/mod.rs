@@ -8,7 +8,7 @@
 //! * [`bridge`]: the wooden pontoon bridge kit (WP11.19b).
 //! * [`outcrop`]: the rock outcrop kit (WP11.20d-1).
 //! * [`infantry`]: the painted rifleman of both factions (WP11.13a).
-//! * [`wreck`]: the burnt-out heavy and light tanks (WP11.12n-2, WP11.12n-5).
+//! * [`wreck`]: the burnt-out tanks, siege artillery and harvesters (WP11.12n-2, n-5, n-5b).
 //! * [`structures::ruin`]: the rubble of destroyed buildings (WP11.14l-1).
 //! * [`sheet`]: the design sheets (`assets/design/sheets/*.ron`) and the likeness measure.
 
