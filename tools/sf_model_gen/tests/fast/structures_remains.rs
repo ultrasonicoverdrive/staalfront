@@ -37,8 +37,8 @@ impl Fixture {
     }
 }
 
-/// The highest and the lowest share of the roof level a stump may have (the brief: 8 to 55 per cent).
-const LIMITS: (i32, i32) = (80, 550);
+/// The highest and the lowest share of the roof level a stump may have (8 per cent; the tall fragment 85).
+const LIMITS: (i32, i32) = (80, 860);
 
 /// The tops of the stumps in the model itself: the upward faces of the walls' materials over the wall lines.
 fn wall_tops(set: &Setup, body: &[Tri]) -> Vec<Tri> {
@@ -104,7 +104,7 @@ fn the_corners_stand_higher_than_the_middles() {
             let (first, last) = (mine[0], mine[mine.len() - 1]);
             assert_eq!((first.a.0, last.a.1), (l.lo, l.hi), "{l:?}");
             for h in [first.h.0, last.h.1] {
-                assert!(h >= roof * 430 / 1000, "LOD{lod} {l:?}: a corner of {h}");
+                assert!(h >= roof * 350 / 1000, "LOD{lod} {l:?}: a corner of {h}");
             }
             let third = (l.hi - l.lo) / 3;
             let mid: Vec<i32> = mine
@@ -120,6 +120,30 @@ fn the_corners_stand_higher_than_the_middles() {
                 last.h.1
             );
         }
+    }
+}
+
+/// The outline: one corner stands tall, one half as much, and between the corners the walls lie low.
+#[test]
+fn one_corner_stands_tall_and_the_rest_is_low() {
+    let f = fixture();
+    let set = f.center();
+    let roof = set.roof_level();
+    for lod in 0..3 {
+        let top = |x: i32, z: i32| {
+            let on = |p: &&sf_model_gen::v6::structures::remains::Piece| {
+                p.line.vol == 0 && p.line.k == 0 && p.line.at == z
+            };
+            let all = pieces(&set, Lod(lod));
+            let p = all.iter().filter(on).find(|p| p.a.0 == x || p.a.1 == x);
+            p.map(|p| if p.a.0 == x { p.h.0 } else { p.h.1 }).unwrap() * 1000 / roof
+        };
+        assert!(top(-7400, -7500) >= 840, "LOD{lod}");
+        assert!((620..=650).contains(&top(1800, -7500)), "LOD{lod}");
+        assert!(
+            top(-7400, -2100) <= 480 && top(1800, -2100) <= 480,
+            "LOD{lod}"
+        );
     }
 }
 
@@ -255,7 +279,7 @@ fn the_smoke_stands_on_the_rubble() {
         ["fx_fire_0", "fx_smoke_0", "fx_fire_1", "fx_smoke_1"]
     );
     // A charred beam may lie over it, but not carry it.
-    let bed: Vec<Mat> = ["ruin_ash", "ruin_concrete", "ruin_brick"]
+    let bed: Vec<Mat> = ["ruin_ash", "ruin_rubble", "ruin_concrete", "ruin_brick"]
         .map(|n| f.pal.mat(n))
         .to_vec();
     let bed: Vec<Tri> = body
@@ -296,9 +320,9 @@ fn bad_numbers_of_the_ruins_are_refused_by_name() {
         assert!(e.iter().any(|m| m.contains(name)), "{name}: {e:?}");
     };
     field(|r| r.side = 100, "side");
-    field(|r| r.walls.limits_permille.1 = 900, "limits_permille.1");
+    field(|r| r.walls.limits_permille.1 = 950, "limits_permille.1");
     field(
-        |r| r.walls.corner_permille.0 = 300,
+        |r| r.walls.corner_permille.0 = 200,
         "the corners stand higher",
     );
     field(|r| r.fires.clear(), "fires");
@@ -317,7 +341,7 @@ fn bad_numbers_of_the_ruins_are_refused_by_name() {
         "litter",
     );
     // The file itself goes through the same check.
-    let from = "corner_permille: (450, 550)";
+    let from = "corner_permille: (360, 480)";
     assert!(STRUCTURES_RON.contains(from));
     let e = Config::parse(&STRUCTURES_RON.replacen(from, "corner_permille: (200, 550)", 1));
     assert!(e.unwrap_err().contains("the corners stand higher"));

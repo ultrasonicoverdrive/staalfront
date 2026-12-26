@@ -64,6 +64,8 @@ pub struct Stumps {
     pub blown_permille: u32,
     /// How far from a corner the wall has fallen to its middle height.
     pub corner_reach_mm: i32,
+    /// The same of a tall corner (`Yard::tall`), per mille of that.
+    pub tall_reach_permille: i32,
     /// The length of a piece, and how much its top falls along it.
     pub piece_mm: (i32, i32),
     pub slope_mm: (i32, i32),
@@ -85,13 +87,19 @@ pub struct Slab {
     pub gone_permille: i32,
 }
 
+/// A slab: x range, z range, height.
+pub type Apron = ((i32, i32), (i32, i32), i32);
+
 /// The yard of one structure (its record id).
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Yard {
     pub id: String,
     /// x range, z range and height of its slab; `None`: no slab.
-    pub slab: Option<((i32, i32), (i32, i32), i32)>,
+    pub slab: Option<Apron>,
+    /// The corners that still stand tall: the volume, the corner (bit 0: the +x one, bit 1: the +z one), its height per
+    /// mille of the roof level.
+    pub tall: Vec<(usize, usize, i32)>,
     /// Scorch marks: x, z, radius.
     pub scorch: Vec<(i32, i32, i32)>,
     /// What lies there, and the coarsest level that still has it.
@@ -154,7 +162,7 @@ pub fn check(r: &Remains, half: impl Fn(&str) -> Option<(i32, i32)>) -> Vec<Stri
             "walls.limits_permille.1",
             w.limits_permille.1,
             w.limits_permille.0 + 1,
-            700,
+            900,
         ),
         ("walls.back_permille", w.back_permille, 0, 500),
         ("walls.blown_permille", w.blown_permille as i32, 0, 600),
@@ -169,6 +177,12 @@ pub fn check(r: &Remains, half: impl Fn(&str) -> Option<(i32, i32)>) -> Vec<Stri
         ),
         ("skirt_pitch_mm", r.skirt_pitch_mm, 300, 5000),
         ("walls.corner_reach_mm", w.corner_reach_mm, 300, 10_000),
+        (
+            "walls.tall_reach_permille",
+            w.tall_reach_permille,
+            1000,
+            3000,
+        ),
         ("slab.plate_mm", r.slab.plate_mm, 800, 6000),
         ("slab.crack_mm", r.slab.crack_mm, 0, 300),
         ("slab.heave_mm", r.slab.heave_mm, 0, 300),
@@ -221,6 +235,12 @@ pub fn check(r: &Remains, half: impl Fn(&str) -> Option<(i32, i32)>) -> Vec<Stri
                 "remains.yards `{}`: the slab leaves the footprint",
                 y.id
             ));
+        }
+        if y.tall
+            .iter()
+            .any(|t| t.1 > 3 || !(w.corner_permille.0..=w.limits_permille.1).contains(&t.2))
+        {
+            e.push(format!("remains.yards `{}`: a tall corner", y.id));
         }
         for (i, (_, l)) in y.litter.iter().enumerate() {
             let ok = match *l {
@@ -402,8 +422,9 @@ pub fn pieces(set: &Setup, lod: Lod) -> Vec<Piece> {
         // A corner has one height, whichever of its two walls asks.
         let corner = |high: bool| {
             let c = usize::from(high) << (l.k / 2) | usize::from(l.sign > 0) << (o / 2);
+            let tall = yard_of(set).and_then(|y| y.tall.iter().find(|t| (t.0, t.1) == (l.vol, c)));
             let s = set.seed() ^ (l.vol as u32 * 97 + c as u32 * 31 + 5);
-            share(span(s, w.corner_permille))
+            tall.map_or_else(|| share(span(s, w.corner_permille)), |t| share(t.2))
         };
         let (c0, c1) = (corner(false), corner(true));
         // The back wall stands higher in its middle.
@@ -415,7 +436,13 @@ pub fn pieces(set: &Setup, lod: Lod) -> Vec<Piece> {
             } else {
                 (c1, l.hi - a)
             };
-            let reach = w.corner_reach_mm.min(length / 2).max(1);
+            // A tall fragment is wider too.
+            let grown = if c > share(w.corner_permille.1) {
+                w.tall_reach_permille
+            } else {
+                1000
+            };
+            let reach = (w.corner_reach_mm * grown / 1000).min(length / 2).max(1);
             let bump = if back {
                 share(w.back_permille) * (1000 - 2000 * (a - mid).abs() / length.max(1)).max(0)
                     / 1000
@@ -664,7 +691,7 @@ fn beams(set: &Setup, bed: &Mesh, lod: Lod) -> Mesh {
 }
 
 /// The slab in plates between crooked cracks, some gone; the outer edge broken.
-fn slab(set: &Setup, ((x0, x1), (z0, z1), h): ((i32, i32), (i32, i32), i32), lod: Lod) -> Mesh {
+fn slab(set: &Setup, ((x0, x1), (z0, z1), h): Apron, lod: Lod) -> Mesh {
     let s = &set.c.remains.slab;
     let (concrete, ash) = (set.pal.mat("st_concrete"), set.pal.mat("ruin_ash"));
     let up = [0, 1, 0];
@@ -693,12 +720,39 @@ fn slab(set: &Setup, ((x0, x1), (z0, z1), h): ((i32, i32), (i32, i32), i32), lod
     // The bed under it shows in the cracks and where a plate is gone: out to the same broken edge.
     let mut m = Mesh::new();
     let mid = [(x0 + x1) / 2, 12, (z0 + z1) / 2];
-    let rim: Vec<[i32; 2]> = (0..nx)
-        .map(|i| node(i, 0))
-        .chain((0..nz).map(|k| node(nx, k)))
-        .chain((0..nx).map(|i| node(nx - i, nz)))
-        .chain((0..nz).map(|k| node(0, nz - k)))
+    let corner = |i: i32, k: i32| (i == 0 || i == nx) && (k == 0 || k == nz);
+    let gone = |i: i32, k: i32| r(i, k, 3) < s.gone_permille;
+    let between =
+        |a: [i32; 2], b: [i32; 2], t: i32| [0, 1].map(|j| a[j] + (b[j] - a[j]) * t / 1000);
+    let round: Vec<(i32, i32)> = (0..nx)
+        .map(|i| (i, 0))
+        .chain((0..nz).map(|k| (nx, k)))
+        .chain((0..nx).map(|i| (nx - i, nz)))
+        .chain((0..nz).map(|k| (0, nz - k)))
         .collect();
+    // The corners of the bed are worn off and its edge between two nodes runs in and out.
+    let mut rim: Vec<[i32; 2]> = Vec::new();
+    for (n, &(i, k)) in round.iter().enumerate() {
+        let (b, c) = (
+            round[(n + round.len() - 1) % round.len()],
+            round[(n + 1) % round.len()],
+        );
+        let (p, before, after) = (node(i, k), node(b.0, b.1), node(c.0, c.1));
+        if corner(i, k) {
+            rim.push(between(p, before, 280 + r(i, k, 12) * 300 / 1000));
+            let cut = between(p, between(before, after, 500), 330 + r(i, k, 13) / 6);
+            rim.push(cut);
+            rim.push(between(p, after, 280 + r(i, k, 14) * 300 / 1000));
+        } else {
+            rim.push(p);
+        }
+        if !corner(c.0, c.1) && !corner(i, k) {
+            let q = between(p, after, 300 + r(i, k, 15) * 400 / 1000);
+            let to = [mid[0], mid[2]];
+            // Now a tongue of dirt past the slab, now a bite out of it.
+            rim.push(between(q, to, r(i, k, 16) * 110 / 1000 - 50));
+        }
+    }
     if lod.0 < 2 {
         for (a, b) in rim.iter().zip(rim.iter().cycle().skip(1)) {
             m.face(&[[a[0], 12, a[1]], [b[0], 12, b[1]], mid], ash, up);
@@ -716,12 +770,21 @@ fn slab(set: &Setup, ((x0, x1), (z0, z1), h): ((i32, i32), (i32, i32), i32), lod
         let mut k = 0;
         while k < nz {
             let (i1, k1) = ((i + step).min(nx), (k + step).min(nz));
-            if lod.0 == 0 && r(i, k, 3) < s.gone_permille {
+            let mut c = vec![node(i, k), node(i1, k), node(i1, k1), node(i, k1)];
+            let at = [(i, k), (i1, k), (i1, k1), (i, k1)];
+            // A corner of the slab is broken off at an angle: a little, or down to the last third of its plate.
+            if lod.0 < 2
+                && let Some(j) = at.iter().position(|q| corner(q.0, q.1))
+            {
+                let least = if gone(i, k) { 640 } else { 260 };
+                let cut = |salt: u32| least + r(i, k, salt) * 300 / 1000;
+                let (p, a, b) = (c[j], c[(j + 3) % 4], c[(j + 1) % 4]);
+                c.splice(j..=j, [between(p, a, cut(17)), between(p, b, cut(18))]);
+            } else if lod.0 == 0 && gone(i, k) {
                 k = k1;
                 continue;
             }
-            let c = [node(i, k), node(i1, k), node(i1, k1), node(i, k1)];
-            let mid = [0, 1].map(|a| c.iter().map(|p| p[a]).sum::<i32>() / 4);
+            let mid = [0, 1].map(|a| c.iter().map(|p| p[a]).sum::<i32>() / c.len() as i32);
             let top: Vec<P> = c
                 .iter()
                 .enumerate()
@@ -739,8 +802,8 @@ fn slab(set: &Setup, ((x0, x1), (z0, z1), h): ((i32, i32), (i32, i32), i32), lod
             let mut plate = Mesh::new();
             plate.face(&top, concrete, up);
             if lod.0 < 2 {
-                for j in 0..4 {
-                    let (a, b) = (top[j], top[(j + 1) % 4]);
+                for j in 0..top.len() {
+                    let (a, b) = (top[j], top[(j + 1) % top.len()]);
                     let out = [
                         i64::from(a[0] + b[0] - 2 * mid[0]),
                         0,
@@ -1105,18 +1168,30 @@ fn bed(set: &Setup, lod: Lod) -> Mesh {
     m
 }
 
-/// What fell outwards along the foot of the walls ([`Remains::skirt_mm`]).
+/// What fell along the foot of the walls ([`Remains::skirt_mm`]): a slope of brick rubble outside and (levels 0 and 1) a
+/// lower one inside, its rim running in and out, and loose brick on it and past it.
 fn skirt(set: &Setup, lod: Lod) -> Mesh {
     let r = &set.c.remains;
-    let ash = set.pal.mat("ruin_ash");
-    let mats = ["ruin_brick", "ruin_concrete", "ruin_brick", "ruin_brick"].map(|n| set.pal.mat(n));
-    let vols = volumes(&set.finished());
+    let dust = set.pal.mat("ruin_rubble");
+    let mats = [
+        "ruin_brick",
+        "ruin_brick",
+        "arch_brick",
+        "ruin_brick",
+        "ruin_concrete",
+    ]
+    .map(|n| set.pal.mat(n));
+    let whole = set.finished();
+    let vols = volumes(&whole);
     let lines = wall_lines(set);
     let foot = set.half();
     let mut m = Mesh::new();
     let step = [1, 2, 4][usize::from(lod.0)];
+    let sides: &[i32] = if lod.0 < 2 { &[1, -1] } else { &[1] };
     for (li, l) in lines.iter().enumerate() {
         let o = l.k ^ 2;
+        let wall = whole.frames.iter().find(|f| f.vol == l.vol).map(|f| f.wall);
+        let wall = wall.unwrap_or_else(|| set.k.d("wall.thick"));
         // At an end that is another volume's wall the slope stops against it; at a free one it runs round the corner.
         let taken = |a: i32| {
             vols.iter().enumerate().any(|(i, (lo, hi))| {
@@ -1125,42 +1200,62 @@ fn skirt(set: &Setup, lod: Lod) -> Mesh {
             })
         };
         let n = ((l.hi - l.lo) / r.skirt_pitch_mm).max(1);
-        let at = |i: i32| l.lo + (l.hi - l.lo) * i / n;
-        // The foot against the wall and the rim at point `i`; the two walls of a corner share its rim.
-        let point = |i: i32| -> (P, P) {
-            let s = set.seed() ^ (li as u32 * 773 + i as u32 * 59 + 7);
-            let end = if i == 0 {
-                -1
-            } else if i == n {
-                1
-            } else {
-                0
+        for &side in sides {
+            let at = |i: i32| {
+                let (lo, hi) = if side > 0 {
+                    (l.lo, l.hi)
+                } else {
+                    (l.lo + wall, l.hi - wall)
+                };
+                lo + (hi - lo) * i / n
             };
-            let s = if end == 0 {
-                s
-            } else {
+            // The foot against the wall and the rim at point `i`; the two walls of a corner share its rim.
+            let point = |i: i32| -> (P, P) {
+                let end = i32::from(i == n) - i32::from(i == 0);
+                let own = li as u32 * 773 + i as u32 * 59 + 7 + (side + 1) as u32 * 4001;
                 let c = [(at(i), l.at), (l.at, at(i))][l.k / 2];
-                set.seed() ^ (c.0 as u32).wrapping_mul(31) ^ (c.1 as u32).wrapping_mul(57)
+                let shared = (c.0 as u32).wrapping_mul(31) ^ (c.1 as u32).wrapping_mul(57);
+                let s = set.seed() ^ if end == 0 { own } else { shared };
+                let (mut out, high) = (span(s, r.skirt_mm), span(s ^ 0x3, r.skirt_high_mm));
+                // A tongue, then a bay.
+                if end == 0 && i % 2 == 0 {
+                    out = r.skirt_mm.0 + (out - r.skirt_mm.0) / 3;
+                }
+                if side > 0 {
+                    // Where the footprint ends close by the rim runs in and out inside it, never along its edge.
+                    let room = [foot.0, 0, foot.1][o] - l.at.abs();
+                    let near = room * span(s ^ 0xd, (450, 960)) / 1000;
+                    if l.at.signum() == l.sign {
+                        out = out.min(near);
+                    }
+                }
+                let face = if side > 0 { l.at } else { l.at - l.sign * wall };
+                let (mut a, mut b) = ([0; 3], [0; 3]);
+                (a[l.k], a[o], a[1]) = (at(i), face, high);
+                (b[l.k], b[o]) = (at(i), face + l.sign * side * out);
+                if end == 0 {
+                    b[l.k] += (hash(s ^ 0x9) as i32 - 500) * r.skirt_pitch_mm / 1500;
+                } else if !taken(at(i) + end * 200) || side < 0 {
+                    // Round the corner on the slant, so the rim has no square corner.
+                    b[o] = face + l.sign * side * out * 6 / 10;
+                    b[l.k] += end * side * out * 6 / 10;
+                }
+                if side < 0 {
+                    b[1] = whole.ground + r.skirt_high_mm.0 / 2;
+                }
+                for (k, f) in [(0, foot.0), (2, foot.1)] {
+                    b[k] = b[k].clamp(-f, f);
+                }
+                (a, b)
             };
-            let (out, high) = (span(s, r.skirt_mm), span(s ^ 0x3, r.skirt_high_mm));
-            let (mut a, mut b) = ([0; 3], [0; 3]);
-            (a[l.k], a[o], a[1]) = (at(i), l.at, high);
-            (b[l.k], b[o]) = (at(i), l.at + l.sign * out);
-            if end != 0 && !taken(at(i) + end * 200) {
-                b[l.k] += end * out;
+            let mut i = 0;
+            while i < n {
+                let j = (i + step).min(n);
+                let ((a, ra), (b, rb)) = (point(i), point(j));
+                m.face(&[a, b, rb], dust, [0, 1, 0]);
+                m.face(&[a, rb, ra], dust, [0, 1, 0]);
+                i = j;
             }
-            for (k, f) in [(0, foot.0), (2, foot.1)] {
-                b[k] = b[k].clamp(-f, f);
-            }
-            (a, b)
-        };
-        let mut i = 0;
-        while i < n {
-            let j = (i + step).min(n);
-            let ((a, ra), (b, rb)) = (point(i), point(j));
-            m.face(&[a, b, rb], ash, [0, 1, 0]);
-            m.face(&[a, rb, ra], ash, [0, 1, 0]);
-            i = j;
         }
     }
     let slope = m.clone();
@@ -1181,11 +1276,18 @@ fn skirt(set: &Setup, lod: Lod) -> Mesh {
         };
         let mut p = [0; 3];
         p[l.k] = l.lo + a;
-        p[l.k ^ 2] = l.at + l.sign * span(s ^ 0x5, (80, r.skirt_mm.1 * 11 / 10));
+        // Two of three outside, some past the rim.
+        let far = span(s ^ 0x5, (80, r.skirt_mm.1 * 13 / 10));
+        p[l.k ^ 2] = l.at + l.sign * if i % 3 == 2 { -400 - far * 7 / 10 } else { far };
+        let half = span(s ^ 0x7, (100, 240));
+        // Whole inside the footprint: one cut off by its edge would be a flat sliver.
+        for (k, f) in [(0, foot.0), (2, foot.1)] {
+            p[k] = p[k].clamp(2 * half - f, f - 2 * half);
+        }
         p[1] = surface_at(&slope.tris, p[0], p[2]).unwrap_or(0) - 30;
-        let half = span(s ^ 0x7, (90, 230));
-        let c = brick(p, half, s);
-        m.add(hull8(c, mats[i as usize % 4]).toned(hashed_tone(s ^ 0x9, (680, 1000))));
+        let mut b = hull8(brick(p, half, s), mats[i as usize % 5]);
+        b.tris.retain(|t| t.normal()[1] >= 0);
+        m.add(b.toned(hashed_tone(s ^ 0x9, (700, 1000))));
     }
     m
 }

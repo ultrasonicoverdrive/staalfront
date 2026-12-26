@@ -109,7 +109,7 @@
             dark: [(50, 47, 45), (62, 56, 52), (40, 38, 37)],
             dark_share: 170,
             patch_mm: 2300,
-            brick_share: (260, 780),
+            brick_share: (460, 900),
             edge_mm: 14,
             edge_depth: 300,
             shadow_mm: 26,
