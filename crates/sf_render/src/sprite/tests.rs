@@ -432,3 +432,23 @@ fn a_glow_lies_where_the_frame_is_brightest() {
     assert!((g.at[0] - 0.904).abs() < 0.01, "{:?}", g.at);
     assert!((g.at[1] - 0.5).abs() < 1e-3, "{:?}", g.at);
 }
+
+/// Mutations: a puff that costs its whole picture; the part not in the shader; a tracer cut as well.
+#[test]
+fn a_puff_costs_only_the_part_of_its_picture_it_shows() {
+    let mut c = Camera::new(CameraConfig::default(), 1920, 1080);
+    c.set_focus(DVec2::new(100.0, 100.0));
+    let (vp, size) = (c.view_proj(), (1920, 1080));
+    let e = entry("wisp");
+    let whole = SpriteInstance::along(0, Vec3::new(100.0, 1.0, 100.0), 2.0, Vec3::X, true);
+    for turn in [0.0, 1.0, 4.0] {
+        for mirrored in [false, true] {
+            let puff = whole.puff(vp, turn, mirrored, 0.6, 0.5);
+            let share = puff.fill_px(&e, vp, size) / whole.fill_px(&e, vp, size);
+            assert!((share - 0.3).abs() < 1e-4, "{share}");
+            assert_eq!(puff.anim[2] < 0.0, mirrored);
+        }
+    }
+    let shader = plain(include_str!("../../../../assets/shaders/sprite.wgsl"));
+    assert!(shader.contains("share.y = 0.5 + (share.y - 0.5) * abs(in.anim.z);"));
+}

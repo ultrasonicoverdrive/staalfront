@@ -14,7 +14,7 @@
 //!   `--units` have no role and keep the population's mapping.
 
 use sf_data::damage::Stage as DamageStage;
-use sf_render::{Motion, Style, UnitId};
+use sf_render::{FallPose, Motion, Style, UnitId};
 use sf_sim::{EntityView, WreckView};
 
 use crate::population::Population;
@@ -81,6 +81,11 @@ const WRECK_GENERATION: u32 = u32::MAX;
 /// nothing), never both. [`Looks::wreck_motion`] is given slots from this one.
 pub fn first_wreck_slot(snap: &crate::sim_snapshot::SimSnapshot) -> u32 {
     snap.views().last().map_or(0, |v| v.id.index() + 1)
+}
+
+/// How a structure comes down (`wrecks.ron`).
+fn collapse() -> &'static crate::collapse::CollapseLooks {
+    &crate::wreck_looks::WreckLooks::shipped().collapse
 }
 
 /// The mapping from entities to shapes of the scene being shown.
@@ -196,6 +201,11 @@ impl Looks {
             return None;
         };
         let shape = roster.wreck_shape(w)?;
+        // Rubble comes up under the falling structure and sinks away at the end (WP11.14l-3).
+        let [before, now] = collapse().rubble(w)?.map(|sink| FallPose {
+            sink,
+            ..FallPose::default()
+        });
         Some(
             Motion::from_fixed(shape, WRECK_COLOUR, w.pos, w.pos, w.facing, w.facing)
                 .with_id(UnitId::from_parts(slot, WRECK_GENERATION))
@@ -205,7 +215,33 @@ impl Looks {
                 // and gets none anyway.
                 .with_shadow_class(roster.shadow_class(w.unit).unwrap_or_default())
                 // The rubble of a structure is drawn at the structure scale.
-                .with_structure(w.footprint.is_some()),
+                .with_structure(w.footprint.is_some())
+                .with_fall(before, now),
+        )
+    }
+
+    /// The structure that rubble was, on its way down (WP11.14l-3): its heavily damaged model, or the one it has without
+    /// it, in its owner's look, where it stood. `None` for a vehicle and once it is down. It is no entity: `slot` is as in
+    /// [`Looks::wreck_motion`], and it is neither picked nor drawn as an icon.
+    pub fn shell_motion(&self, w: &WreckView, slot: u32) -> Option<Motion> {
+        let Looks::Roster { roster, .. } = self else {
+            return None;
+        };
+        let [before, now] = collapse().shell(w)?;
+        let faction = faction_of_owner(w.owner.0);
+        let shape = roster
+            .shape_damaged(w.unit, faction, DamageStage::Heavy)
+            .or_else(|| roster.shape_for(w.unit, faction))?;
+        Some(
+            Motion::from_fixed(shape, w.owner.0, w.pos, w.pos, w.facing, w.facing)
+                .with_id(UnitId::from_parts(slot, WRECK_GENERATION))
+                .with_structure(true)
+                .with_inert(true)
+                // The record does not say where its gun pointed: straight ahead, not to the demo's aim.
+                .with_turret(w.facing, w.facing)
+                .with_dim(now.dim)
+                .with_shift(before.shift, now.shift)
+                .with_fall(before.fall, now.fall),
         )
     }
 

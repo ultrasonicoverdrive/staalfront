@@ -138,6 +138,9 @@ pub struct Motion {
 pub struct FallPose {
     /// Radians the top has tipped toward the facing (0 = upright, a quarter turn = lying along the facing).
     pub tilt: f32,
+    /// Radians it has tipped to its side, toward the way a quarter turn on from the facing (WP11.14l-3: a building may
+    /// lean any way).
+    pub roll: f32,
     /// Metres the model has sunk below the ground.
     pub sink: f32,
 }
@@ -145,7 +148,7 @@ pub struct FallPose {
 impl FallPose {
     /// Whether this is a model that stands.
     pub fn is_upright(&self) -> bool {
-        self.tilt == 0.0 && self.sink == 0.0
+        self.tilt == 0.0 && self.roll == 0.0 && self.sink == 0.0
     }
 }
 
@@ -208,7 +211,8 @@ impl Motion {
         self
     }
 
-    /// The same motion showing this share of its light, 0 to 1 (WP11.19c): a piece of the ground in the fog of war. For models without moving parts.
+    /// The same motion showing this share of its light, 0 to 1 (WP11.19c): a piece of the ground in the
+    /// fog of war, a building that comes down (WP11.14l-3). All parts of a model show the same.
     pub fn with_dim(mut self, dim: f32) -> Self {
         self.dim = dim.clamp(0.0, 1.0);
         self
@@ -223,6 +227,16 @@ impl Motion {
     /// tick (WP11.14j); the instancer interpolates between them with the position.
     pub fn with_fall(mut self, prev: FallPose, now: FallPose) -> Self {
         self.fall = (prev, now);
+        self
+    }
+
+    /// The same motion this far off its place, metres, at the end of the previous and of the current tick (WP11.14l-3: a
+    /// building that shakes). Presentation only.
+    pub fn with_shift(mut self, prev: [f32; 2], now: [f32; 2]) -> Self {
+        for k in 0..2 {
+            self.prev[k] += prev[k];
+            self.pos[k] += now[k];
+        }
         self
     }
 
@@ -244,6 +258,7 @@ impl Motion {
         let (p, c) = self.fall;
         FallPose {
             tilt: p.tilt * (1.0 - a) + c.tilt * a,
+            roll: p.roll * (1.0 - a) + c.roll * a,
             sink: p.sink * (1.0 - a) + c.sink * a,
         }
     }
@@ -420,9 +435,9 @@ pub fn posed_matrix(
         return model_matrix(x, y, z, steps, size);
     }
     let placed = Mat4::from_cols_array_2d(&model_matrix(x, y - pose.sink, z, steps, [1.0; 3]));
-    // About the model's own across axis: +y turns toward +x, the facing.
-    (placed * Mat4::from_rotation_z(-pose.tilt) * Mat4::from_scale(Vec3::from(size)))
-        .to_cols_array_2d()
+    // About the model's own across axis: +y turns toward +x, the facing; the roll turns it toward +z.
+    let tipped = Mat4::from_rotation_z(-pose.tilt) * Mat4::from_rotation_x(pose.roll);
+    (placed * tipped * Mat4::from_scale(Vec3::from(size))).to_cols_array_2d()
 }
 
 /// `size` times the presentation scale `factor`.
@@ -1699,6 +1714,7 @@ impl Instancer {
                                     drawn_size[0],
                                 );
                             }
+                            model[3][3] *= m.dim;
                             let list = &mut self.lists[part.mesh.index()];
                             let at = (part.mesh.0, list.len() as u32);
                             list.push(Instance { model, color });
@@ -2336,6 +2352,7 @@ mod tests {
         // Facing 64 = +z. A quarter turn: the 6 m tall model's up axis points along +z, 6 m long.
         let quarter = FallPose {
             tilt: std::f32::consts::FRAC_PI_2,
+            roll: 0.0,
             sink: 0.0,
         };
         let m = posed_matrix(1.0, 2.0, 3.0, 64.0, size, quarter);
@@ -2344,6 +2361,13 @@ mod tests {
             "{m:?}"
         );
         assert_eq!(m[3], [1.0, 2.0, 3.0, 1.0], "the foot stays where it was");
+        // A roll tips it to its side, a quarter turn on from the facing: facing +x, toward +z.
+        let side = FallPose {
+            roll: std::f32::consts::FRAC_PI_2,
+            ..FallPose::default()
+        };
+        let m = posed_matrix(1.0, 2.0, 3.0, 0.0, size, side);
+        assert!((col(m, 1) - Vec3::new(0.0, 0.0, 6.0)).length() < 1e-4);
         let sunk = posed_matrix(
             1.0,
             2.0,
@@ -2352,6 +2376,7 @@ mod tests {
             size,
             FallPose {
                 tilt: 0.0,
+                roll: 0.0,
                 sink: 1.5,
             },
         );
@@ -2363,6 +2388,7 @@ mod tests {
                     FallPose::default(),
                     FallPose {
                         tilt: 1.0,
+                        roll: 0.0,
                         sink: 2.0,
                     },
                 );
@@ -2370,6 +2396,7 @@ mod tests {
             moving.fall_at(0.5),
             FallPose {
                 tilt: 0.5,
+                roll: 0.0,
                 sink: 1.0
             }
         );
@@ -3070,6 +3097,27 @@ mod tests {
         let both = muzzle(&mut inst, 0.4);
         assert!(demo.y > level.y, "the demo raises it: {demo} over {level}");
         assert!(both.y > demo.y + 0.1, "{both} over the demo's {demo}");
+    }
+
+    /// Mutations: only the hull goes dark, or no part does; the rest of the matrix changes with it (WP11.14l-3).
+    #[test]
+    fn every_part_of_a_dimmed_model_shows_the_same_share_of_its_light() {
+        let (mut inst, _) = tank_instancer();
+        let cam = camera(1.0, (164.0, 240.0), 512.0);
+        let frustum = Frustum::from_view_proj(cam.view_proj());
+        let mut drawn = |dim: f32| -> Vec<[[f32; 4]; 4]> {
+            inst.update_tick([moving_tank(0).with_dim(dim)]);
+            inst.build(&frustum, 1.0, |_, _| 0.0);
+            let lists = inst.lists.iter().flatten();
+            lists.map(|i| i.model).collect()
+        };
+        let (full, dark) = (drawn(1.0), drawn(0.4));
+        assert!(full.len() > 1 && full.len() == dark.len(), "hull and parts");
+        for (mut a, b) in full.into_iter().zip(dark) {
+            assert_eq!((a[3][3], b[3][3]), (1.0, 0.4));
+            a[3][3] = 0.4;
+            assert_eq!(a, b);
+        }
     }
 
     /// `has_anchor` answers from the model alone: the muzzle prefix is there, another is not, and a slot that is not

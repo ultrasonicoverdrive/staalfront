@@ -469,6 +469,46 @@ The GPU costs -0.1 and +0.2 ms in `close_up`. The higher CPU p99 of the first ro
 off, and its worst frames spend 11 to 15 of their 14 to 18 ms inside `present`. In a pair with the numbers in between, the work was 3.0 ms p99 with
 and 3.1 without. How many frames meet such a wait differs from run to run, on both sides. So nothing was repaired.
 
+### The dust of a collapse (WP11.14l-3)
+
+`fx/sprites/collapse.rs`, the rows `dust` of the block `collapse` of `wrecks.ron`; what else happens is in
+[`destruction.md`](destruction.md), "How a structure comes down". Worked out anew every frame from the age of the rubble.
+
+- Pieces start on the ground under them: along the four sides (`Sides`: two rings, the second 0.3 s later, rolling outward),
+  all over the footprint (`Floor`) and over its middle (`Middle`, the column that rises highest). Their number goes with the
+  footprint. Drawn from far to near, before all other sprites.
+- **A wisp is drawn as a puff** (`SpriteInstance::puff`): its picture is a flat streak in the middle of its cell, so it is
+  drawn 0.62 as wide, turned any way, and only from the middle 0.6 of the picture's height. The rest of the cell is empty; not
+  drawing it costs 0.37 of the pixels for the same cloud. Sizes go from 0.6 to 1.6 of the row's.
+- The foot shows half the light, from 7 m up all of it. A puff thins out from 0.35 of its life; the rings live shorter than
+  the middle, so the cloud goes from the outside in.
+- `opacity` may be over 1: thin parts of the picture get thicker. The shader keeps the cover at 1 at most.
+- **Fill.** A piece is at most `dust_max_px` (900) on the screen, whatever `entries` of `sprites.ron` says of its entry. All
+  dust of collapses is counted for at most `dust_fill_screens` (1.3 screens), over it every piece is drawn smaller. It comes out
+  of the 1.5 screens of the standing fires (so a number over 1.4 is refused), and shots, hits and deaths keep their 0.5. One
+  collapse of 2 x 3 cells reaches that limit at the zooms 0.12 to 0.30.
+- **The fires make room little by little**: each piece, and each cloud, grows into its share of the pixels over its first half
+  second and gives it back over its last. That follows from the ages alone. Dust and fires together are counted within
+  the 1.5 screens at every moment. A piece is counted before it is made smaller for the budget; near the edge more of it then
+  lies on the screen, so what is drawn may be a little more: at most 1.15 times the share in the test at zoom 0.17.
+- **Pieces.** 512 at most for all clouds. A collapse that cannot reach the screen (16 m past its footprint) has none. When the
+  others want more, every cloud leaves out the same share, evenly along each row. The share follows from the whole number of
+  pieces of all clouds, so a piece is in or out all its life while the number of clouds stays the same.
+
+Tests (`fx/collapse_tests.rs`): `the_dust_starts_low_along_all_four_sides_and_rolls_outward` (a side without dust, no way
+outward, one number for every footprint), `a_second_ring_follows_and_after_the_last_row_nothing_is_left`,
+`the_dust_stands_on_the_ground_under_it` (one height for all), `the_same_tick_gives_the_same_dust_whatever_came_before` (memory),
+`many_collapses_stay_within_the_budget_of_the_dust`, `five_large_collapses_share_the_room_evenly`,
+`what_falls_off_the_screen_takes_no_room`, `the_standing_fires_make_room_for_dust_little_by_little`, `dust_and_fires_together_leave_the_fight_its_share`,
+`the_fire_of_the_rubble_starts_late_and_small`; `sf_render` `a_puff_costs_only_the_part_of_its_picture_it_shows`.
+`what_the_dust_covers` (ignored) prints the fill by age and zoom.
+
+**Cost.** Four power plants coming down close up, 1920 x 1080: p99 6.96 to 6.99 ms before and 6.98 to 6.99 ms with the effect.
+
+**Gaps.** The dust throws no shadow and takes none. Two collapses side by side share
+the limit, so each has a smaller cloud. Earth dust
+also rises from the water at a shipyard. The dark smoke of the blast is drawn over the dust, not in it.
+
 ## Dust behind moving vehicles (WP11.11p)
 
 The `dust` block and the `dust_trail` effect of `effects.ron`; the rules, the draw order (on the ground, before the models), the pool share and drop order, the readability worst case and the tests are in `docs/rules/dust.md`.

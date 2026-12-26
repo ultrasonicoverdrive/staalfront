@@ -41,15 +41,58 @@
         // The guns hang down to the deck, the turret turned a little to either side.
         barrel_droop: (drop: (10, 13), yaw: (8, 24)),
     ),
-    // The rubble models by footprint (cells wide, cells deep): the broken buildings of set v6 up to 2 x 3
-    // (WP11.14l-1), the heaps of set v5 (WP11.6c) above that until they are rebuilt. A structure of another
+    // The rubble models by footprint (cells wide, cells deep): the broken buildings of set v6 (WP11.14l-1 up
+    // to 2 x 3, WP11.14l-2 the large ones). A structure of another
     // footprint takes the nearest by area (the smaller on a tie), scaled to fit its footprint.
     rubble: [
         (footprint: (1, 1), model: "set_v6/neutral_rubble_1x1.glb"),
         (footprint: (2, 2), model: "set_v6/neutral_rubble_2x2.glb"),
         (footprint: (2, 3), model: "set_v6/neutral_rubble_2x3.glb"),
-        (footprint: (3, 4), model: "set_v5/neutral_rubble_3x4.glb"),
-        (footprint: (4, 4), model: "set_v5/neutral_rubble_4x4.glb"),
-        (footprint: (4, 5), model: "set_v5/neutral_rubble_4x5.glb"),
+        (footprint: (3, 4), model: "set_v6/neutral_rubble_3x4.glb"),
+        (footprint: (4, 4), model: "set_v6/neutral_rubble_4x4.glb"),
+        (footprint: (4, 5), model: "set_v6/neutral_rubble_4x5.glb"),
     ],
+    // How a destroyed structure comes down (WP11.14l-3, sf_game::collapse, docs/rules/destruction.md). Everything is
+    // worked out from how long the rubble has lain; 20 ticks are a second.
+    collapse: (
+        // The structure's own heavily damaged model sinks `shell_sink_m` metres in `shell_ticks`, slowly at first (deeper
+        // than the tallest is high, 8.8 m), and tips over by an angle in `tilt_degrees`, any way (a hash of where and
+        // when). It shakes by `shake_m` metres at first, less and less until `shake_ticks`.
+        shell_ticks: 30,
+        shell_sink_m: 9.0,
+        tilt_degrees: (3.0, 7.0),
+        // It goes dark with dust and soot until it shows `shell_dim` of its light, when the rubble comes up.
+        shell_dim: 0.4,
+        shake_m: 0.12,
+        shake_ticks: 14,
+        // The rubble is not there before `rubble_from_ticks` and comes up from `rubble_sink_m` metres deep in
+        // `rubble_rise_ticks`. In its last `end_ticks` it sinks as deep again. Its fire starts small after `fire_from_ticks`,
+        // when the dust before it is thin, and has its full size `fire_grow_ticks` later.
+        rubble_from_ticks: 8,
+        rubble_rise_ticks: 14,
+        rubble_sink_m: 2.2,
+        fire_from_ticks: 46,
+        fire_grow_ticks: 20,
+        end_ticks: 40,
+        // A piece of this dust is at most `dust_max_px` pixels wide (the `max_px` of sprites.ron is not asked), and all of
+        // it covers at most `dust_fill_screens` screens (1.4 at most). That comes out of the share the standing
+        // fires have of `max_fill_screens` of sprites.ron (1.5 screens), so shots, hits and deaths keep theirs.
+        dust_max_px: 900.0,
+        dust_fill_screens: 1.3,
+        // `from`: Sides (along the four sides, going out) Floor (all over it) or Middle
+        // (the middle of it). `every_m`: a piece for so many metres of
+        // side, or a square of so many metres of floor. The other words are those of sprites.ron; `colour` is multiplied
+        // with that of the ground, and an `opacity` over 1 makes the thin parts of the picture thicker.
+        dust: [
+            // The two rings: low, rolling outward, one after the other. They thin out first.
+            (entry: "wisp", from: Sides, every_m: 3.4, size: 3.0, grow: 1.6, time_ms: 2400, delay_ms: 0, jitter_ms: 100, out_mps: 6.0, rise_mps: 0.4, gravity_mps2: 0.0, drag_per_s: 2.0, drift: 0.2, colour: (222, 200, 180), opacity: 1.5),
+            (entry: "wisp", from: Sides, every_m: 4.6, size: 3.6, grow: 1.5, time_ms: 2600, delay_ms: 300, jitter_ms: 150, out_mps: 3.0, rise_mps: 1.0, gravity_mps2: 0.0, drag_per_s: 1.5, drift: 0.3, colour: (216, 194, 174), opacity: 1.5),
+            // The mass that hides the structure as it goes, and the column in its middle, higher than the structure was.
+            (entry: "wisp", from: Floor, every_m: 2.4, size: 3.8, grow: 1.4, time_ms: 3500, delay_ms: 0, jitter_ms: 100, out_mps: 0.6, rise_mps: 0.6, gravity_mps2: 0.0, drag_per_s: 1.0, drift: 0.4, colour: (222, 200, 180), opacity: 1.8),
+            (entry: "wisp", from: Middle, every_m: 3.5, size: 3.4, grow: 1.7, time_ms: 3300, delay_ms: 50, jitter_ms: 250, out_mps: 0.8, rise_mps: 4.0, gravity_mps2: 0.0, drag_per_s: 1.0, drift: 0.5, colour: (228, 207, 188), opacity: 1.4),
+            // What is thrown: a skirt of fine dust before the cloud, and lumps.
+            (entry: "dust", from: Sides, every_m: 3.6, size: 1.7, grow: 1.8, time_ms: 1500, delay_ms: 0, jitter_ms: 150, out_mps: 11.0, rise_mps: 0.3, gravity_mps2: 0.0, drag_per_s: 2.2, drift: 0.2, colour: (255, 250, 240), opacity: 1.6),
+            (entry: "chunk", from: Sides, every_m: 1.6, size: 1.7, grow: 1.0, time_ms: 1700, delay_ms: 0, jitter_ms: 300, out_mps: 6.0, rise_mps: 7.5, gravity_mps2: 9.8, drag_per_s: 0.0, drift: 0.0, colour: (255, 255, 255), opacity: 1.0),
+        ],
+    ),
 )

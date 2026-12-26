@@ -395,6 +395,16 @@ fn a_small_fight_leaves_wrecks_and_rubble_that_are_drawn_and_then_go() {
         !alive(relay, VEYRAN) && (!alive(tank, VEYRAN))
     });
     let _ = &relay;
+    // The rubble comes up under the falling structure (WP11.14l-3): until all of it lies in its place.
+    let lies = u64::from(
+        sf_game::wreck_looks::WreckLooks::shipped()
+            .collapse
+            .rubble_lies_after(),
+    );
+    scene.until(200, |w| {
+        let mut rubble = w.snapshot().wrecks().filter(|r| r.footprint.is_some());
+        rubble.all(|r| r.lifetime - r.ticks_left > lies)
+    });
     let end = scene.world.tick();
     let over = photo(&mut scene, &mut r, What::Everything);
     save(&format!("fight_t{:04}_over.png", end.0), &over);

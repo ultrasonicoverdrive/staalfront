@@ -504,10 +504,10 @@ fn the_pack_set_v6_lists_exactly_the_folder_and_loads() {
     // and the seven roles of one side (WP11.13b-2).
     // and the nine parts of the pontoon bridge (WP11.19b).
     // and the six pieces of the rock outcrop kit (WP11.20d-1) and its second cap, `cap_b` (WP11.20d-2).
-    // and the rubble of three footprints (WP11.14l-1).
+    // and the rubble of three footprints (WP11.14l-1) and of three more (WP11.14l-2).
     assert_eq!(
         pack.set.models().len(),
-        16 + 40 + 5 + 5 + 5 + 5 + 15 + 2 + 6 + 7 + 9 + 6 + 1 + 3
+        16 + 40 + 5 + 5 + 5 + 5 + 15 + 2 + 6 + 7 + 9 + 6 + 1 + 6
     );
 }
 
