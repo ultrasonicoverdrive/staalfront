@@ -491,7 +491,7 @@ impl PropBook {
         for w in snap.wrecks() {
             if w.ticks_left > 0 && w.lifetime > 0 {
                 let at = sf_math::render_bridge::vec2_cells_to_metres(w.pos);
-                let key = (i64::from(w.pos.x.raw()), i64::from(w.pos.y.raw()));
+                let key = (w.pos.x.raw(), w.pos.y.raw());
                 self.fires.wreck(w.born.0, key, at);
             }
         }
@@ -906,6 +906,7 @@ fn bush_motions<'a>(
 }
 
 /// The picture of prop `index`, or `None` when it is not drawn (never seen, or the roster has no look for it).
+#[allow(clippy::too_many_arguments)]
 fn prop_motion(
     roster: &crate::roster::Roster,
     row: &Row,
