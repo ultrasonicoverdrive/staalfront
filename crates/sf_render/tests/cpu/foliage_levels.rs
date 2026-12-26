@@ -233,7 +233,10 @@ fn the_switch_sizes_are_pinned_and_only_the_plants_have_their_own() {
         .flat_map(|p| &p.models)
         .filter(|m| !m.lod_px.is_empty())
         .count();
-    assert_eq!(own, 19, "four kinds in four states and three burnt trees (WP11.12u)");
+    assert_eq!(
+        own, 19,
+        "four kinds in four states and three burnt trees (WP11.12u)"
+    );
     assert_eq!(
         plant(&file, "rock_large").models()[0].switch_px(),
         [60.0, 30.0]
