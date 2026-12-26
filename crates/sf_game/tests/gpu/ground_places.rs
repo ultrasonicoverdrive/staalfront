@@ -74,7 +74,7 @@ fn play_base(map: &Map, r: &mut Renderer) {
     let mut world = matchplay::configure(world, &def, &defs).unwrap();
     matchplay::schedule(&mut world, &def, &defs).unwrap();
     let mut feed = WearFeed::new(&DecalLook::embedded().wear, &defs);
-    feed.start(map, &[]);
+    feed.start(map, &Default::default());
     for _ in 0..600 {
         world.step();
         feed.frame(&SimSnapshot::capture(&world), &mut |rect, wear, ruts| {
