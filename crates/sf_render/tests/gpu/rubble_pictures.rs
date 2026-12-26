@@ -54,7 +54,7 @@ fn assets() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets")
 }
 
-struct Stage {
+pub(super) struct Stage {
     r: Renderer,
     inst: Instancer,
     map: Map,
@@ -62,6 +62,11 @@ struct Stage {
 
 impl Stage {
     fn on(w: u32, h: u32, options: &GpuOptions) -> Option<Stage> {
+        Stage::with(&FILES.map(|s| assets().join(s)), w, h, options)
+    }
+
+    /// With the models of `files`.
+    pub(super) fn with(files: &[PathBuf], w: u32, h: u32, options: &GpuOptions) -> Option<Stage> {
         let map = Map::load(&assets().join("maps/m2")).unwrap();
         let mut r = Renderer::headless(w, h, options).ok()?;
         r.set_scene(&[]);
@@ -74,11 +79,13 @@ impl Stage {
         r.set_ao(Some(AoLook::embedded())).unwrap();
         r.set_haze(Some(HazeLook::embedded())).unwrap();
         r.set_bloom(Some(BloomLook::embedded())).unwrap();
-        let models = FILES.map(|s| {
-            let path = assets().join(s);
-            glb::load_glb_file(&path, &AxisConvention::ENGINE)
-                .unwrap_or_else(|e| panic!("{s}: {e}"))
-        });
+        let models: Vec<_> = files
+            .iter()
+            .map(|path| {
+                glb::load_glb_file(path, &AxisConvention::ENGINE)
+                    .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+            })
+            .collect();
         let size = (map.width() as f32, map.height() as f32);
         let mut inst = Instancer::new(Style::embedded(), size);
         inst.set_models(glb::model_set(&models, &[60.0, 30.0]).unwrap());
@@ -92,7 +99,7 @@ impl Stage {
             .expect("NO GPU ADAPTER AVAILABLE")
     }
 
-    fn light(&mut self, name: &str) {
+    pub(super) fn light(&mut self, name: &str) {
         let (lights, grades) = (LightLook::embedded(), GradeLook::embedded());
         let p = lights.preset(name).unwrap();
         self.r.set_lighting(Lighting::from_params(&p.light));
@@ -104,7 +111,7 @@ impl Stage {
     }
 
     /// Draw `puts`; `near` is the closest eye distance (0: the game's).
-    fn shot(&mut self, puts: &[Put], zoom: f64, near: f64) -> Rgba8 {
+    pub(super) fn shot(&mut self, puts: &[Put], zoom: f64, near: f64) -> Rgba8 {
         let units = puts.iter().enumerate().map(|(i, &(shape, x, z, f))| {
             let p = Vec2::new(metres_to_cells(LAWN.0 + x), metres_to_cells(LAWN.1 + z));
             Motion::from_fixed(shape as u16, 0, p, p, Facing::new(f), Facing::new(f))
@@ -131,14 +138,14 @@ impl Stage {
     }
 }
 
-fn out_dir() -> PathBuf {
+pub(super) fn out_dir() -> PathBuf {
     let dir = std::env::var_os("SF_SAVE_SHOTS").expect("set SF_SAVE_SHOTS to the output folder");
     let dir = PathBuf::from(dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
 
-fn blit(dst: &mut Rgba8, src: &Rgba8, ox: u32, oy: u32) {
+pub(super) fn blit(dst: &mut Rgba8, src: &Rgba8, ox: u32, oy: u32) {
     for y in 0..src.height {
         let d = ((oy + y) * dst.width + ox) as usize * 4;
         let s = (y * src.width) as usize * 4;

@@ -27,9 +27,9 @@ One cell is 4000 mm.
 | finished | wear 0 | team candidates on until the record's aim |
 | foundation | no recipe body | a concrete slab with formwork and rebar, or a graded earth pad with pegs and string lines; setting-out stripes as team; anchors on the ground |
 | scaffolding | wear 0, bare | cut level at `scaffold_cut_permille` of the finished roof level, cut walls capped; poles (level 2 keeps the four corner poles, so the scaffold is as high at every level), one ledger (near only), planks; toe boards as team; no lamps |
-| damaged | wear 1 | soot round every scar (`scar_reach_permille` of its radius, char at the centre); team there burnt (`arch_dark`); debris round the hull; lamps kept |
-| heavily damaged | wear 2 | broken off jagged inside the volumes only (`states::break_cells`: every volume in `heavy_cells` cells, each at its own hashed height between the `heavy_jag_permille` shares of the roof level, the first cell of the first volume keeping its roof; the yard is not cut), capped; a soot band `break_band_mm` deep under each cell's break (`break_soot_permille`, inside the cell only); rubble inside; fallen team boards on the rubble; lamps dropped |
-| ruin (API only) | wear 2 | as heavily damaged, cut level at `ruin_cut_permille`; not written to the set (11.14l) |
+| damaged | wear 1 | a front corner of the first volume blown out (`states::breach_cells`, not at level 2), a small heap of rubble under it, rafters where the roof is open; soot round every scar and under the break; team there burnt (`arch_dark`); lamps kept |
+| heavily damaged | wear 2 | broken off in slants inside the volumes only (`states::break_cells`), capped; the first cells of the first volume keep their roof, the yard is not cut; rafters, fallen or broken off; rubble inside, spilling `spill_mm` past the walls; no team boards on it; lamps dropped |
+| ruin (API only) | wear 2 | every volume cut level at `ruin_cut_permille`, capped; boulders inside the shells, debris round them (`debris_heavy`) and fallen team boards; no rubble bed, rafters, ribs, teeth or roof sheets; the lighter soot under the break (`break_soot_permille`), as the heavy state; lamps dropped; not written to the set |
 
 The roof level is the height under which half of the top-down area of the upward faces above 100 mm lies.
 
@@ -38,6 +38,36 @@ middle of a volume of the building: `Built::hearts`, one per hut or wing; the mi
 gives none; the outside of a wall) gets a strip `max(cap_mm, wall.thick)` (400 mm, the kit's wall) wide in the plane, towards the inside, in its own material, so a broken wall
 has a top. Faces within about 30 degrees of flat get none, and the inner face of a wall gets none (its outer face's
 cap covers it, so no two caps fight).
+
+**The damaged states (WP11.14l-4).** Numbers in `states.wreckage`. Along the longer side of a volume the break runs up and
+down from cell line to cell line between the `heavy_jag_permille` shares of its wall's height; across it falls by
+`lean_permille` towards the front, so the camera looks in. Each cell is one slanted plane in whole numbers, and neighbours
+meet on the cell line, so there is no step and no open wall end. Level 2 takes one slope per volume. A recipe says where its
+gable roofs stand (`Built::frames`): there the dark sheet under a roof hole is dropped and rafters stand where the roof is
+open, up to `rafter_proud_mm` over the break, or lie fallen from the wall top into the shell. The rubble is the mound, the
+shards, the lumps and the beams of `ruin_models.md` (`ruin::rubble_bed`), in the recipe's own materials when it names them.
+
+- **Vaults** (`Frame::vault`: factory halls, power plant, radar hut): rusty steel ribs every `rib_pitch_mm` with purlins
+  between neighbours that stand; an arm whose wall is gone may lie bent in the shell. The kit's own ribs go, since they
+  are hidden. The gables show brick on the inside too, and an open hall has a concrete floor.
+- **Rubble per volume** falls with its share of the ground area. Towards another volume it spills a quarter of the gap
+  when that gap is 800 mm or wider (the alley of the barracks), else as elsewhere.
+- **Timber** (`wreck: Timber` on the record: the barracks): `wreckage.timber` in place of `heavy`, earth in place of brick
+  dust, and `sheets` rusty roof sheets per hut leaning on or hanging from the walls. The first hut keeps a piece of roof
+  over its kept cells.
+- **Teeth** (heavily damaged, level 0): wedges of the wall's own material on the broken tops (`tooth_mm`, planks
+  `splinter_mm`), only where a wall top lies in the break.
+- **Torn silos and tanks** end in one ragged rim (`yard.silo`: `teeth`, `tooth_mm`, `rim`), inside and outside; no loose
+  blocks stand on it. The teeth differ in width and height, and on the side `dip_at` the wall is torn `dip_mm` deeper. The
+  three sizes in the set give three different rims.
+- **Fixtures** (`Built::fixtures`: the radar's dish, radome and flag pole, the flag poles of the factory and the refinery)
+  are never sliced by the breach: one stands whole where the ground or roof under its foot does, else it is gone.
+- **Damage smoke and fire** (`fx_smoke*`, `fx_fire*`) stand on the wreck, at the same place at every level. The harness sets
+  an anchor `anchor_mm` over the surface under it when it belongs to a hole in a volume, hangs more than `anchor_far_mm`
+  over the ground, or is covered from nearer than that. In a torn silo they stand over its floor.
+- **Owner**: every damaged and heavily damaged state keeps `team.floor_permille` at every level, on standing parts: the
+  factory's generator, the power plant's first barrier and the radar's sandbag wall carry a cloth at wear 2.
+- Level 2 of the heavily damaged state drops the faces that lie on the ground looking down.
 
 **Soot** is painted per texel. `states::spots` gives a state's soot: a ball round every scar (`char_permille` at the
 centre, none at the reach) and, for a break, a band (`char_permille` at the plane, none `break_band_mm` below). A
@@ -241,7 +271,7 @@ load by `check_l4`, pinned as literals in `tools/sf_model_gen/tests/structures_l
   eight painted segments at the foot of each silo cone (drawn on the level-0 cone at every level, so the coarser cones
   lie under it and the team charts are shared), the hopper roof's front edge, the cloth over the crates.
 - **Wear.** 1: tears in silo 2 with ore at its foot, the belt hanging under the truss, one roof stack gone, a hole in
-  the lean-to roof. 2: silo 2 torn open (60 % stands, a jagged rim of seven teeth, dark inside), the conveyor bent down
+  the lean-to roof. 2: silo 2 torn open (60 % stands, a ragged rim of `yard.silo.teeth` teeth, dark inside), the conveyor bent down
   with its high end on the ground, both stacks, the walkway, the fan, the camo net and one floodlight gone. The harness
   breaks only the plant house (`Built.volumes`); the silos, conveyor, crusher and hopper keep their own forms
   (`the_heavy_break_leaves_the_yard_pieces_whole`: silo 1 whole with its cone, silo 2 at its kept share, the hopper
@@ -394,3 +424,54 @@ than muted: the undercoat under the paint); for the l7 look pass and the readabi
 team from above than the generator's share (worn edge and chips at alpha 128 and up): the finished power plant (level
 2, 4.66 %) and radar (level 0, 4.97 %) fall under its 5 % and carry `team-mask-top`; their numbers are pinned in
 `sf_asset_check` `the_finished_v6_structures_show_their_worn_paint_from_above`.
+
+## The damaged states in the set (WP11.14l-4, assets regenerated)
+
+All seven `meridian_*` structures are rewritten (`sf_model_gen --set v6 --only structures`): five glb and one basecolor
+PNG each. Measured by comparing the position and index data of the glb files before and after:
+
+- **Intact, foundation and scaffolding keep their geometry.** The 21 files have the same positions and indices as before
+  (every one compared); only the packing of the shared image and the texture coordinates changed, because the damaged
+  states joined the same atlas. Their bytes and hashes moved for that reason alone (pinned in `structures_*`).
+- **Nothing else in `assets/set_v6` changed** (git lists only the 42 structure files; the neutral heaps are the same bytes).
+
+Triangles per level 0 / 1 / 2 (the aim in the record is the finished model's; every state fits the budget 8000 / 2400 / 500):
+
+| Structure | aim | finished | damaged | heavily damaged |
+|---|---|---|---|---|
+| construction center | 7000 / 2400 / 500 | 6907 / 2388 / 475 | 7940 / 2346 / 473 | 6941 / 2304 / 447 |
+| vehicle factory | 7000 / 2400 / 500 | 6982 / 2188 / 432 | 6969 / 2283 / 432 | 7765 / 2381 / 458 |
+| barracks | 6100 / 2400 / 500 | 5813 / 2228 / 492 | 6573 / 2354 / 490 | 6303 / 2160 / 426 |
+| refinery | 6700 / 2400 / 450 | 6432 / 2248 / 408 | 7109 / 2318 / 406 | 6986 / 2222 / 394 |
+| power plant | 8000 / 2400 / 500 | 4377 / 1682 / 456 | 4970 / 1696 / 430 | 5456 / 2137 / 480 |
+| radar | 8000 / 2400 / 500 | 3154 / 899 / 393 | 3581 / 916 / 381 | 4679 / 1496 / 392 |
+| ore silo | 8000 / 2400 / 500 | 2860 / 798 / 268 | 3651 / 934 / 268 | 3988 / 1177 / 352 |
+
+The aims were **not** raised: the tests now hold the finished model to its aim (and, for the center, to 95 % of it) and
+every state to the budget. Four damaged or heavy states are over their record's aim (center 7940 against 7000, factory
+7765 against 7000, refinery 7109 against 6700, barracks 6573 against 6100); the nearest to the budget are the center's
+damaged state (7940 of 8000) and the factory's heavy state at level 1 (2381 of 2400).
+
+Team share (permille of the top-down view), level 0 / 1 / 2, damaged then heavily damaged: center 52 / 55 / 54 and
+19 / 22 / 22; factory 75 / 77 / 82 and 11 / 12 / 5; barracks 65 / 98 / 54 and 9 / 14 / 14; refinery 41 / 43 / 80 and
+22 / 23 / 15; power plant 14 / 15 / 41 and 21 / 8 / 8; radar 18 / 20 / 57 and 7 / 9 / 9; ore silo 105 / 94 / 118 and
+35 / 38 / 39. The floor (2) and the band's top (150) hold everywhere; the lowest is 5 (factory, heavy, level 2). The
+finished models are unchanged (67 / 70 / 62 for the center).
+
+Numbers moved in the RON (all pinned as literals): barracks `holes_2` (3600 -> 2700 and 2300 on the first two holes),
+`fallen_turn` 16 (radar, was 48), radar `fallen_flag_mm` (900, 3300, 1900, 3750), `fallen_flag_up_mm` 700,
+`fire_dish_mm` (300, -350), factory `machine_cloth_mm` (900, 1000, 250), power plant `barrier_cloth_mm` (900, 2200),
+the record `wreck` (barracks Timber, the others Masonry), `yard.silo.teeth` 14, `tooth_mm` 520 and `rim`.
+
+Asset checker (warnings only, no failure): new in the lists are `team-mask-top` on the center's finished model and
+`lod-size` on the damaged refinery; the factory's damaged state lost its three `team-mask-top` warnings. The full lists are pinned in the `the_engine_loads_the_files_and_the_checker_lists_its_warnings` tests of the four pin files.
+
+Size in the repository: the 42 files are 54.34 MB, were 51.40 MB at the base (+2.95 MB, measured by file size).
+
+Known gaps: the window panes of a wall cut by a slanted plane are cut diagonally (a pane that is half there); the
+refinery's heavy state still reads as a tall slice of a house; the radar's flag cloth and the dish read partly as cloth at
+zoom 0.12; the flame in the power plant's torn tank is partly hidden by its rim; the damaged radar's smoke stands over
+the roof hole. By level: only the teeth and the steel ribs are level 0 only. The heavy state at level 1 breaks in the full
+jagged cells and has rafters every 3000 mm; its rubble heaps and roof sheets exist at all three levels. The break is one
+slope for the damaged state at level 1 (level 2 has no break) and for the heavy state at level 2; the damaged state's
+rafters are level 0 only.

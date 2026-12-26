@@ -503,7 +503,9 @@ outward, one number for every footprint), `a_second_ring_follows_and_after_the_l
 `the_fire_of_the_rubble_starts_late_and_small`; `sf_render` `a_puff_costs_only_the_part_of_its_picture_it_shows`.
 `what_the_dust_covers` (ignored) prints the fill by age and zoom.
 
-**Gaps.** The GPU time of a collapse is not measured. The dust throws no shadow and takes none. Two collapses side by side share
+**Cost.** Four power plants coming down close up, 1920 x 1080: p99 6.96 to 6.99 ms before and 6.98 to 6.99 ms with the effect.
+
+**Gaps.** The dust throws no shadow and takes none. Two collapses side by side share
 the limit, so each has a smaller cloud. Earth dust
 also rises from the water at a shipyard. The dark smoke of the blast is drawn over the dust, not in it.
 

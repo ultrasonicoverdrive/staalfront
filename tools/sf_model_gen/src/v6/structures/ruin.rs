@@ -854,12 +854,31 @@ pub fn rubble_heap(r: &Ruin, h: &Heap, pal: &Palette, half: (i32, i32), lod: Lod
     }
 }
 
-/// The config with the ruins' materials behind the structures' own, and its palette.
+/// The loose pieces of heap `h` only, for a building that still stands (WP11.14l-4): the mound, the shards, the lumps
+/// and the beams, without walls or corner stones. `h.walls` says where the walls stand that the lumps fell off.
+pub fn rubble_bed(r: &Ruin, h: &Heap, pal: &Palette, half: (i32, i32), lod: Lod) -> Mesh {
+    let y = Yard {
+        r,
+        h,
+        pal,
+        lod,
+        half,
+    };
+    let mound = y.mound();
+    let mut m = mound.clone().with(y.shards(&mound)).with(y.lumps(&mound));
+    for b in y.beams(&mound) {
+        m.add(b);
+    }
+    for v in m.tris.iter_mut().flat_map(|t| t.v.iter_mut()) {
+        v[1] = v[1].max(0);
+    }
+    m.tris.retain(|t| t.normal() != [0, 0, 0]);
+    m
+}
+
+/// The config and its palette, which has the ruins' materials behind the structures' own.
 pub fn setup(k: &ArchConfig, c: &Config) -> (Config, Palette) {
-    let mut c = c.clone();
-    c.materials.extend(c.ruin.materials.iter().cloned());
-    let pal = Palette::new(k, &c);
-    (c, pal)
+    (c.clone(), Palette::new(k, c))
 }
 
 /// Heap `h` as a model, and its soot. `c` and `pal` are [`setup`]'s.

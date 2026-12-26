@@ -20,7 +20,7 @@ use crate::v6::props::geo::block;
 use super::cloth::draped_stack;
 use super::pieces::{Crane, dish, gantry, machine, mast, tank};
 use super::yard::dirt;
-use super::{Built, Ctx, Faction, Structure};
+use super::{Built, Ctx, Faction, Frame, Structure};
 
 /// The construction center on its record.
 pub const CONSTRUCTION_CENTER: Structure = Structure {
@@ -647,6 +647,7 @@ pub fn build(cx: &Ctx) -> Built {
         }
     }
     Built {
+        fixtures: Vec::new(),
         body,
         team: team_cands,
         anchors,
@@ -666,5 +667,15 @@ pub fn build(cx: &Ctx) -> Built {
         ground: apron_h,
         standing: Mesh::new(),
         rubble: Vec::new(),
+        frames: vec![Frame {
+            vol: 0,
+            axis: 0,
+            eave: wall_h,
+            ridge: wall_h + roof.ridge(),
+            floor: 0,
+            wall: t,
+            vault: false,
+            loft: true,
+        }],
     }
 }

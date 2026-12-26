@@ -10,13 +10,15 @@ use sf_model_gen::kit::{Lod, Mesh, Model, PLAIN, Tri};
 use sf_model_gen::v6::kit::arch_config::ArchConfig;
 use sf_model_gen::v6::props::geo::block;
 use sf_model_gen::v6::props::paint::TeamPaint;
-use sf_model_gen::v6::structures::config::{Foundation, Record, States, TeamRules};
+use sf_model_gen::v6::structures::config::{
+    Foundation, Loose, Record, Rim, States, TeamRules, Wreck, Wreckage,
+};
 use sf_model_gen::v6::structures::geom::{
     Plane, Spot, bounds, clip_capped, panel_width, roof_level, shade_of, team_panels, team_share,
 };
 use sf_model_gen::v6::structures::paint::paint_set;
 use sf_model_gen::v6::structures::probe::PROBE;
-use sf_model_gen::v6::structures::states::{Setup, State, derive, derive_all, spots};
+use sf_model_gen::v6::structures::states::{Setup, State, derive, derive_all, level, spots};
 use sf_model_gen::v6::structures::{Config, Palette};
 
 const RON: &str = include_str!("../../../../assets/design/structures_v6.ron");
@@ -105,6 +107,11 @@ fn the_shipped_file_has_these_numbers() {
         team_aim_permille: aim,
         foundation,
         tris,
+        wreck: if id == "barracks" {
+            Wreck::Timber
+        } else {
+            Wreck::Masonry
+        },
     };
     assert_eq!(
         c.records,
@@ -169,20 +176,93 @@ fn the_shipped_file_has_these_numbers() {
             earthwork_mm: 220,
             inset_mm: 250,
             scaffold_cut_permille: 600,
-            heavy_cells: (4, 2),
-            heavy_jag_permille: (350, 900),
+            heavy_cells: (6, 2),
+            heavy_jag_permille: (260, 900),
             ruin_cut_permille: 250,
             cap_mm: 260,
             soot_permille: 300,
-            char_permille: 110,
-            scar_reach_permille: 2200,
+            char_permille: 500,
+            scar_reach_permille: 1500,
             break_band_mm: 900,
-            break_soot_permille: 520,
-            debris_damaged: (6, 2, 0),
+            break_soot_permille: 760,
             debris_heavy: (10, 4, 1),
-            // Pinned by `the_site_numbers_are_these`.
+            wreckage: Wreckage {
+                lean_permille: 260,
+                breach_low_permille: 420,
+                breach_len_permille: 380,
+                breach_cells: 4,
+                breach_jag_mm: 420,
+                soot_max_mm: 2400,
+                rafter_pitch_mm: (900, 3000, 0),
+                rafter_half_mm: 65,
+                rafter_proud_mm: 700,
+                spill_mm: 1600,
+                spill_gap_mm: 800,
+                spill_gap_permille: 250,
+                share_permille: 1500,
+                anchor_mm: 300,
+                anchor_far_mm: 1500,
+                heavy: Loose {
+                    peak_mm: 900,
+                    shards: (4, 1, 0),
+                    lumps: (56, 3, 0),
+                    steel: (0, 0, 0),
+                    timber: (6, 1, 0)
+                },
+                timber: Loose {
+                    peak_mm: 420,
+                    shards: (0, 0, 0),
+                    lumps: (14, 2, 0),
+                    steel: (0, 0, 0),
+                    timber: (16, 3, 0)
+                },
+                sheets: (5, 2, 1),
+                sheet_mm: (1300, 2100),
+                sheet_lift_mm: 700,
+                sheet_drop_permille: 900,
+                sheet_run_permille: (250, 750),
+                sheet_sag_mm: (150, 45),
+                dust_tone: 700,
+                rib_pitch_mm: (1700, 0, 0),
+                rib_half_mm: 60,
+                purlins_at: (1, 2, 4, 5),
+                purlin_permille: 667,
+                rib_knee_permille: (180, 125),
+                rib_end_permille: (420, 200),
+                rib_rise_mm: (300, 350),
+                tooth_pitch_mm: 1500,
+                tooth_mm: (520, 380),
+                splinter_mm: (190, 620),
+                tooth_wide_permille: (400, 600),
+                tooth_high_permille: (300, 700),
+                tooth_low_permille: 250,
+                tooth_sink_mm: 260,
+                breach_heap_mm: 1800,
+                damaged: Loose {
+                    peak_mm: 650,
+                    shards: (2, 0, 0),
+                    lumps: (14, 0, 0),
+                    steel: (0, 0, 0),
+                    timber: (3, 0, 0)
+                },
+            },
             build_aim_div: c.states.build_aim_div,
+            // These two are pinned by `the_site_numbers_are_these`.
             site: c.states.site,
+        }
+    );
+    let silo = &c.yard.silo;
+    assert_eq!((silo.teeth, silo.tooth_mm), (14, 520));
+    assert_eq!(
+        silo.rim,
+        Rim {
+            tooth_permille: (550, 1000),
+            narrow_permille: 200,
+            dip_at: 11,
+            dip_half: 16,
+            dip_mm: 1200,
+            thick_mm: 30,
+            inner_mm: 600,
         }
     );
     assert_eq!(c.paint.side, 2048);
@@ -227,8 +307,20 @@ fn a_bad_file_is_refused_with_the_field_named() {
             "states.ruin_cut_permille",
         ),
         (
+            "purlins_at: (1, 2, 4, 5)",
+            "purlins_at: (1, 2, 4, 7)",
+            "states.wreckage.purlins_at.3",
+        ),
+        (
+            "tooth_sink_mm: 260",
+            "tooth_sink_mm: 0",
+            "states.wreckage.tooth_sink_mm",
+        ),
+        ("dip_at: 11", "dip_at: 64", "yard.silo.rim.dip_at"),
+        ("teeth: 14", "teeth: 2", "yard.silo.teeth"),
+        (
+            "char_permille: 500",
             "char_permille: 110",
-            "char_permille: 900",
             "states.char_permille",
         ),
         (
@@ -309,15 +401,21 @@ fn the_panel_cap_test_sees_a_wide_panel() {
 }
 
 #[test]
-fn no_state_has_more_triangles_than_its_finished_model() {
+fn every_state_of_the_probe_fits_the_budget_of_buildings() {
+    // WP11.14l-4: a broken state may have more triangles than the whole one (its rubble is loose pieces), never more
+    // than a building may have.
     let f = fixture();
-    let all = derive_all(&setup(&f));
-    let fin = all[0].triangles();
-    for m in &all[1..] {
-        for (lod, (n, cap)) in m.triangles().iter().zip(&fin).enumerate() {
-            assert!(n <= cap, "{} LOD{lod}: {n} > {cap}", m.stem);
+    for m in derive_all(&setup(&f)) {
+        for (lod, (n, cap)) in m.triangles().iter().zip([8000, 2400, 500]).enumerate() {
+            assert!(*n <= cap, "{} LOD{lod}: {n} > {cap}", m.stem);
         }
     }
+    // The finished, damaged and heavily damaged probe, exactly.
+    let models = derive_all(&setup(&f));
+    assert_eq!(
+        [0, 3, 4].map(|i| models[i].triangles()),
+        [[1690, 790, 164], [1402, 646, 164], [1662, 834, 154]]
+    );
 }
 
 #[test]
@@ -965,14 +1063,15 @@ fn player_sets() -> Vec<Vec<[u8; 3]>> {
 /// The looks of WP11.18a take less off it: `clear_day` and `grey_day` are clear of the looks they follow in all three
 /// cases, `low_dusk` in shadow only (upright 4.23 against 4.53). Without the grade `grey_day` reaches its floors (13.16 / 11.98 /
 /// 8.57), `clear_day` misses the one in shadow by 0.03 (12.86 / 10.47 / 6.78) and `low_dusk` all three (11.60 / 10.43 / 5.82).
+// WP11.14l-4: re-measured on the repacked image (every value within 0.1 dE of the old pin; the floors hold).
 const TEAM_DE: [[f64; 3]; 7] = [
-    [14.41, 11.79, 8.57],
-    [10.67, 8.66, 5.81],
-    [11.68, 10.28, 6.53],
-    [10.94, 8.57, 4.53],
-    [11.77, 9.49, 6.03],
-    [10.83, 9.62, 4.23],
-    [12.61, 11.20, 7.71],
+    [14.36, 11.75, 8.54],
+    [10.62, 8.62, 5.77],
+    [11.61, 10.23, 6.50],
+    [10.88, 8.54, 4.51],
+    [11.73, 9.46, 6.01],
+    [10.79, 9.58, 4.20],
+    [12.54, 11.14, 7.68],
 ];
 
 /// The closest pair of player colours per light preset of `light_look.ron` in three cases: (a) a face looking up in
@@ -1168,5 +1267,47 @@ fn the_team_marks_are_muted_worn_and_soft_edged() {
         g.sort_unstable();
         let spread = g[g.len() * 9 / 10] - g[g.len() / 10];
         assert!(spread >= 8, "{stem}: team texels flat (spread {spread})");
+    }
+}
+
+/// Writes the files of some structures of the set, for looking at a change without the whole run:
+/// `SF_OUT=<dir> SF_STEMS=meridian_barracks,...`.
+#[test]
+#[ignore = "writes files only; run with SF_OUT=<dir> and --ignored"]
+fn write_some_structures() {
+    let dir = std::path::PathBuf::from(std::env::var_os("SF_OUT").expect("set SF_OUT"));
+    let stems = std::env::var("SF_STEMS").expect("set SF_STEMS");
+    std::fs::create_dir_all(&dir).unwrap();
+    let f = fixture();
+    for s in sf_model_gen::v6::structures::SET {
+        if !stems.split(',').any(|x| x == s.stem()) {
+            continue;
+        }
+        let (models, set) = sf_model_gen::v6::structures::paint_structure(&f.k, &f.c, &f.pal, &s);
+        for m in &models {
+            println!("{}: {:?}", m.stem, m.triangles());
+        }
+        let team = f.pal.team();
+        let setup = Setup {
+            k: &f.k,
+            c: &f.c,
+            pal: &f.pal,
+            s: &s,
+        };
+        for state in State::SHARED {
+            let share = [0, 1, 2].map(|l| {
+                let (body, _) = level(&setup, state, Lod(l));
+                team_share(&body.tris, team, 200)
+            });
+            println!(
+                "team {} {state:?}: {share:?} (floor {})",
+                s.stem(),
+                f.c.team.floor_permille
+            );
+        }
+        std::fs::write(dir.join(&set.png_name), &set.png).unwrap();
+        for (name, bytes) in &set.glbs {
+            std::fs::write(dir.join(name), bytes).unwrap();
+        }
     }
 }
