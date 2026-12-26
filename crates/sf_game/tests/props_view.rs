@@ -1293,10 +1293,16 @@ fn mission_one_draws_ruins_and_closed_walls() {
     assert_eq!(looks.joined.size, 980);
     let mut rig = Rig::new(demo_world(), shipped_looks());
     let house = (0..rig.world.prop_count() as u32)
-        .find(|&i| rig.world.prop(i).is_some_and(|p| p.kind == 8) && rig.motion_of(i).is_some())
-        .expect("a large house");
+        .find(|&i| {
+            rig.world
+                .prop(i)
+                .is_some_and(|p| p.kind == 7 || p.kind == 8)
+                && rig.motion_of(i).is_some()
+        })
+        .expect("a house");
     let table = prop_events::table_of(&rig.world);
     let cell = table[house as usize].cell;
+    let kind = table[house as usize].kind;
     let drawn = |rig: &Rig| -> Vec<sf_render::Motion> {
         scene_motions_with(&rig.looks, &rig.snap, &rig.ghosts, Some(&rig.book))
             .filter(|m| prop_index_of(m.id) == Some(house))
@@ -1310,7 +1316,7 @@ fn mission_one_draws_ruins_and_closed_walls() {
     rig.book.install(&table);
     rig.book.update(&rig.snap, &rig.looks);
     let now = drawn(&rig);
-    let shape = |piece| rig.roster().prop_shape(8, piece);
+    let shape = |piece| rig.roster().prop_shape(kind, piece);
     assert_eq!(now.len(), 2);
     assert_eq!(
         Some(now[0].shape),
