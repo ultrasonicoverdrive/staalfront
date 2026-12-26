@@ -10,7 +10,9 @@ use sf_model_gen::v6::structures::remains::{Litter, Remains, paint_ruin, pieces,
 use sf_model_gen::v6::structures::ruin::surface_at;
 use sf_model_gen::v6::structures::states::{Setup, State, derive, level};
 use sf_model_gen::v6::structures::{
-    Config, Palette, config::STRUCTURES_RON, construction_center::CONSTRUCTION_CENTER,
+    Config, Palette, Structure, barracks::BARRACKS, config::STRUCTURES_RON,
+    construction_center::CONSTRUCTION_CENTER, power_plant::POWER_PLANT,
+    vehicle_factory::VEHICLE_FACTORY,
 };
 
 struct Fixture {
@@ -26,7 +28,19 @@ fn fixture() -> Fixture {
     Fixture { k, c, pal }
 }
 
+/// The other structures with a yard of their own.
+const MORE: [Structure; 3] = [BARRACKS, VEHICLE_FACTORY, POWER_PLANT];
+
 impl Fixture {
+    fn of<'a>(&'a self, s: &'a Structure) -> Setup<'a> {
+        Setup {
+            k: &self.k,
+            c: &self.c,
+            pal: &self.pal,
+            s,
+        }
+    }
+
     fn center(&self) -> Setup<'_> {
         Setup {
             k: &self.k,
@@ -347,18 +361,77 @@ fn bad_numbers_of_the_ruins_are_refused_by_name() {
     assert!(e.unwrap_err().contains("the corners stand higher"));
 }
 
-/// Writes the painted ruin of the construction center into `SF_OUT` (a look, not part of the set).
+/// Budget, footprint, no player colour, a yard, a tall corner and smoke on rubble, for the three further structures.
+#[test]
+fn the_further_ruins_keep_the_rules() {
+    let f = fixture();
+    let team = f.pal.team();
+    for st in &MORE {
+        let set = f.of(st);
+        let (hx, hz) = set.half();
+        let yard = f.c.remains.yards.iter().find(|y| y.id == st.record);
+        let yard = yard.expect("a yard");
+        let m = derive(&set, State::Ruin);
+        for (lod, (n, cap)) in m.triangles().iter().zip([4000, 1600, 400]).enumerate() {
+            assert!(*n <= cap, "{} LOD{lod}: {n} > {cap}", st.record);
+            let tris = m.lods[lod].world_tris();
+            let (lo, hi) = bounds(&tris);
+            assert_eq!((lo[0], hi[0], lo[2], hi[2]), (-hx, hx, -hz, hz));
+            assert!(tris.iter().all(|t| t.mat != team), "{}", st.record);
+        }
+        // Every wall of the building has its stumps, a quarter of its length at least (a front with a wide door has the least).
+        let all = pieces(&set, Lod(0));
+        for l in wall_lines(&set) {
+            let long: i32 = all
+                .iter()
+                .filter(|p| p.line == l)
+                .map(|p| p.a.1 - p.a.0)
+                .sum();
+            assert!(long * 4 > l.hi - l.lo, "{}: {l:?} {long}", st.record);
+        }
+        // The named corners stand well over the middling ones.
+        let roof = set.roof_level();
+        let top = pieces(&set, Lod(0));
+        let top = top.iter().flat_map(|p| [p.h.0, p.h.1]).max().unwrap();
+        let most = f.c.remains.walls.corner_permille.1;
+        assert!(top > roof * (most + 150) / 1000, "{}: {top}", st.record);
+        assert!(yard.tall.iter().any(|t| t.2 >= 800), "{}", st.record);
+        // And it is there in the model: over the roof level's half.
+        let high = bounds(&m.lods[0].world_tris()).1[1];
+        assert!(high * 1000 > roof * 600, "{}: {high} of {roof}", st.record);
+        let anchors = level(&set, State::Ruin, Lod(0)).1;
+        assert_eq!(anchors.len(), 4, "{}", st.record);
+    }
+}
+
+/// A timber ruin has no brick or concrete on its walls and in its rubble; the masonry ones have.
+#[test]
+fn a_timber_ruin_has_no_brick() {
+    let f = fixture();
+    let mats = ["ruin_brick", "ruin_concrete", "arch_brick"].map(|n| f.pal.mat(n));
+    let count = |st: &Structure| {
+        let body = level(&f.of(st), State::Ruin, Lod(0)).0;
+        // The chips and lumps of a slab are not asked about: the barracks has none.
+        body.tris.iter().filter(|t| mats.contains(&t.mat)).count()
+    };
+    assert_eq!(count(&BARRACKS), 0);
+    assert!(count(&VEHICLE_FACTORY) > 100);
+}
+
+/// Writes the painted ruin of every structure with a yard into `SF_OUT` (a look, not part of the set).
 #[test]
 #[ignore = "writes files: SF_OUT=<dir> cargo test -p sf_model_gen --test fast -- write_the_ruin --ignored"]
 fn write_the_ruin() {
     let dir = std::path::PathBuf::from(std::env::var_os("SF_OUT").expect("set SF_OUT"));
     std::fs::create_dir_all(&dir).unwrap();
     let f = fixture();
-    let (m, p) = paint_ruin(&f.center());
-    println!("{}: {:?}", m.stem, m.triangles());
-    println!("{:?}, {} per mille used", p.density, p.used_permille);
-    std::fs::write(dir.join(&p.png_name), &p.png).unwrap();
-    for (name, bytes) in &p.glbs {
-        std::fs::write(dir.join(name), bytes).unwrap();
+    for st in [CONSTRUCTION_CENTER].iter().chain(&MORE) {
+        let (m, p) = paint_ruin(&f.of(st));
+        println!("{}: {:?}", m.stem, m.triangles());
+        println!("{:?}, {} per mille used", p.density, p.used_permille);
+        std::fs::write(dir.join(&p.png_name), &p.png).unwrap();
+        for (name, bytes) in &p.glbs {
+            std::fs::write(dir.join(name), bytes).unwrap();
+        }
     }
 }

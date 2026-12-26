@@ -12,7 +12,7 @@
 
 use serde::Deserialize;
 
-use super::config::Loose;
+use super::config::{Loose, Wreck};
 use super::geom::{Spot, centroid};
 use super::ruin::surface_at;
 use super::states::{Setup, rubble_of, volumes};
@@ -85,6 +85,16 @@ pub struct Slab {
     pub ragged_mm: i32,
     /// The share of the plates that is gone (earth and dust show).
     pub gone_permille: i32,
+    /// The tones of the plates and of the bed in the cracks.
+    pub tone: (i32, i32),
+    pub bed_tone: i32,
+    /// Dirt painted on the slab: spots, their radius and tone.
+    pub dirt_spots: u32,
+    pub dirt_radius_mm: (i32, i32),
+    pub dirt_tone: u16,
+    /// Small chips of brick and concrete lying on it, and dark cracks across its plates, per level (0, 1).
+    pub chips: (u32, u32),
+    pub cracks: (u32, u32),
 }
 
 /// A slab: x range, z range, height.
@@ -133,6 +143,28 @@ pub enum Litter {
     Planks { at: (i32, i32), reach: i32, n: u32 },
     /// Lumps of brick and concrete round a point.
     Lumps { at: (i32, i32), reach: i32, n: u32 },
+    /// A rib of a vault: an arc of half span `half` and height `rise` in the plane turned by `turn`, standing from one
+    /// foot as far as `upto` per mille of the arc, laid over by `tilt` per mille (1000: flat on the ground).
+    Rib {
+        at: (i32, i32),
+        turn: i32,
+        half: i32,
+        rise: i32,
+        upto: i32,
+        tilt: i32,
+    },
+    /// The torn foot of a round tank or stack, `height` at its highest.
+    Ring {
+        at: (i32, i32),
+        radius: i32,
+        height: i32,
+    },
+    /// A bent roof sheet of half length and half width `size`.
+    Sheet {
+        at: (i32, i32),
+        turn: i32,
+        size: (i32, i32),
+    },
     /// A low heap of ash.
     Ash {
         at: (i32, i32),
@@ -189,6 +221,9 @@ pub fn check(r: &Remains, half: impl Fn(&str) -> Option<(i32, i32)>) -> Vec<Stri
         ("slab.ragged_mm", r.slab.ragged_mm, 0, 800),
         ("slab.gone_permille", r.slab.gone_permille, 0, 500),
         ("bed.peak_mm", r.bed.peak_mm, 100, 2000),
+        ("slab.bed_tone", r.slab.bed_tone, 300, 1000),
+        ("slab.dirt_tone", r.slab.dirt_tone.into(), 300, 1000),
+        ("slab.dirt_spots", r.slab.dirt_spots as i32, 0, 200),
     ] {
         within(name, v, lo, hi);
     }
@@ -205,6 +240,8 @@ pub fn check(r: &Remains, half: impl Fn(&str) -> Option<(i32, i32)>) -> Vec<Stri
             w.limits_permille.0,
             w.limits_permille.1,
         ),
+        ("slab.tone", r.slab.tone, 300, 1000),
+        ("slab.dirt_radius_mm", r.slab.dirt_radius_mm, 50, 3000),
         ("walls.piece_mm", w.piece_mm, 200, 5000),
         ("walls.slope_mm", w.slope_mm, 30, 1500),
         ("walls.bare_mm", w.bare_mm, 0, 3000),
@@ -268,9 +305,24 @@ pub fn check(r: &Remains, half: impl Fn(&str) -> Option<(i32, i32)>) -> Vec<Stri
                 Litter::Planks { at, reach, .. } | Litter::Lumps { at, reach, .. } => {
                     inside(at.0, at.1) && reach > 0
                 }
-                Litter::Ash { at, radius, height } => {
+                Litter::Rib {
+                    at,
+                    half,
+                    rise,
+                    upto,
+                    tilt,
+                    ..
+                } => {
+                    inside(at.0, at.1)
+                        && half > 0
+                        && rise > 0
+                        && (1..=1000).contains(&upto)
+                        && (0..=1000).contains(&tilt)
+                }
+                Litter::Ring { at, radius, height } | Litter::Ash { at, radius, height } => {
                     inside(at.0, at.1) && radius > 0 && height > 0
                 }
+                Litter::Sheet { at, size, .. } => inside(at.0, at.1) && size.0 > 0 && size.1 > 0,
             };
             if !ok {
                 e.push(format!("remains.yards `{}`: litter {i}: {l:?}", y.id));
@@ -458,13 +510,26 @@ pub fn pieces(set: &Setup, lod: Lod) -> Vec<Piece> {
             };
             c + (m - c) * d.min(reach) / reach
         };
-        let faces: Vec<Tri> = whole
+        // Boards do not all lie in one plane.
+        let proud = if timber(set) { 80 } else { 0 };
+        let mut faces: Vec<Tri> = whole
             .body
             .tris
             .iter()
-            .filter(|t| t.mat == l.mat && t.v.iter().all(|p| p[o] == l.at))
+            .filter(|t| t.mat == l.mat && t.v.iter().all(|p| (p[o] - l.at).abs() <= proud))
             .copied()
             .collect();
+        // A wall on a raised floor starts there, not on the ground.
+        let floor = whole
+            .frames
+            .iter()
+            .find(|f| f.vol == l.vol)
+            .map_or(0, |f| f.floor);
+        if timber(set) {
+            faces
+                .iter_mut()
+                .for_each(|t| t.v.iter_mut().for_each(|p| p[1] -= floor));
+        }
         let (low, high) = (
             share(w.limits_permille.0),
             share(w.limits_permille.1).min(vol.1[1]),
@@ -475,7 +540,14 @@ pub fn pieces(set: &Setup, lod: Lod) -> Vec<Piece> {
         for i in 0..length / STEP {
             let (a0, a1) = (l.lo + i * STEP, l.lo + (i + 1) * STEP);
             let a1 = if a1 + STEP > l.hi { l.hi } else { a1 };
-            let y = closed_to(&faces, &l, (a0 + a1) / 2, high);
+            let closed = |a: i32| closed_to(&faces, &l, a, high);
+            // Between two boards is no opening: a timber wall is asked beside the joint too.
+            let y = if timber(set) {
+                let mid = (a0 + a1) / 2;
+                closed(mid - 170).max(closed(mid)).max(closed(mid + 170))
+            } else {
+                closed((a0 + a1) / 2)
+            };
             match runs.last_mut() {
                 Some(r) if r.2 == y => r.1 = a1,
                 _ => runs.push((a0, a1, y)),
@@ -547,6 +619,61 @@ fn joined(p: &[Piece], n: usize) -> Vec<Piece> {
         }
     }
     out.into_iter().map(|q| q.0).collect()
+}
+
+/// Whether the structure is built of timber: charred planks and roof sheets, no brick.
+fn timber(set: &Setup) -> bool {
+    set.c.record(set.s.record).wreck == Wreck::Timber
+}
+
+/// The stumps of a timber wall: boards side by side, each broken off at its own height to a splinter.
+fn boards(set: &Setup, lod: Lod) -> Mesh {
+    let char = set.pal.mat("ruin_char");
+    let whole = set.finished();
+    let mut m = Mesh::new();
+    let wide = [350, 750, 100_000][usize::from(lod.0)];
+    for (i, p) in pieces(set, lod).iter().enumerate() {
+        let l = p.line;
+        let o = l.k ^ 2;
+        let frame = whole.frames.iter().find(|f| f.vol == l.vol);
+        let t = frame.map_or_else(|| set.k.d("wall.thick"), |f| f.wall);
+        // The heights are over the floor: under it the bed would hide them.
+        let floor = frame.map_or(0, |f| f.floor);
+        let ((a0, a1), (h0, h1)) = (p.a, p.h);
+        let n = ((a1 - a0 + wide / 2) / wide).max(1);
+        for j in 0..n {
+            let s = set.seed() ^ (i as u32 * 613 + j as u32 * 47 + 41);
+            let (b0, b1) = (a0 + (a1 - a0) * j / n, a0 + (a1 - a0) * (j + 1) / n);
+            let h = h0 + (h1 - h0) * (2 * j + 1) / (2 * n);
+            // The ends of the wall keep their height: the corner posts.
+            let post = (j == 0 && a0 == l.lo) || (j == n - 1 && a1 == l.hi);
+            let h = if post {
+                h
+            } else {
+                h * span(s, (550, 1150)) / 1000
+            };
+            let tip = span(s ^ 0x5, (-260, 260));
+            let (y0, y1) = ((h + tip).max(60) + floor, (h - tip).max(60) + floor);
+            let gap = if lod.0 == 0 { 18 } else { 0 };
+            let c = std::array::from_fn(|c| {
+                let a = if c & 1 == 0 { b0 + gap } else { b1 - gap };
+                let y = match (c & 2 != 0, c & 1 == 0) {
+                    (false, _) => 0,
+                    (true, true) => y0,
+                    (true, false) => y1,
+                };
+                let mut q = [0, y, 0];
+                q[l.k] = a;
+                q[o] = l.at - l.sign * if c & 4 == 0 { 0 } else { t };
+                q
+            });
+            let mat = if hash(s ^ 0x9) < 450 { char } else { l.mat };
+            let mut b = hull8(c, mat);
+            b.tris.retain(|t| t.normal()[1] >= 0);
+            m.add(b.toned(hashed_tone(s ^ 0xb, (640, 1000))));
+        }
+    }
+    m
 }
 
 /// The stumps: every piece a closed block with a slanted top as wide as the wall is thick.
@@ -758,7 +885,7 @@ fn slab(set: &Setup, ((x0, x1), (z0, z1), h): Apron, lod: Lod) -> Mesh {
             m.face(&[[a[0], 12, a[1]], [b[0], 12, b[1]], mid], ash, up);
         }
     }
-    let mut m = m.toned(880);
+    let mut m = m.toned(s.bed_tone as Tone);
     // A coarser level takes the plates two by two (level 1) or all as one.
     let step = match lod.0 {
         0 => 1,
@@ -812,10 +939,56 @@ fn slab(set: &Setup, ((x0, x1), (z0, z1), h): Apron, lod: Lod) -> Mesh {
                     plate.face(&[a, b, [b[0], 0, b[2]], [a[0], 0, a[2]]], concrete, out);
                 }
             }
-            m.add(plate.toned(hashed_tone(r(i, k, 9) as u32, (700, 900))));
+            m.add(plate.toned(hashed_tone(r(i, k, 9) as u32, s.tone)));
             k = k1;
         }
         i += step;
+    }
+    // Chips of brick and concrete and dark cracks, on the plates as they lie.
+    let count = |n: (u32, u32)| [n.0, n.1, 0][usize::from(lod.0)];
+    let plates = m.clone();
+    let on = |x: i32, z: i32| surface_at(&plates.tris, x, z).unwrap_or(h) + 8;
+    let place = |i: u32, salt: u32| {
+        let v = set.seed() ^ (i * 977 + salt);
+        let x = span(v, (x0 + 500, x1 - 500));
+        (v, x, span(v ^ 0x21, (z0 + 500, z1 - 500)))
+    };
+    let chips = ["ruin_brick", "ruin_concrete", "ruin_char"].map(|n| set.pal.mat(n));
+    for i in 0..count(s.chips) {
+        let (v, x, z) = place(i, 3);
+        let (long, turn) = (span(v ^ 0x3, (90, 260)), span(v ^ 0x4, (0, 63)));
+        let y = on(x, z);
+        let at = |k: i32, up: i32| {
+            let [a, b] = on_circle(long, (turn + k) % 64, 64);
+            [x + a, y - 8 + up, z + b]
+        };
+        let top = [x, y + long / 2, z];
+        for (a, b) in [(0, 21), (21, 43), (43, 0)] {
+            let out = [
+                i64::from(at(a, 0)[0] + at(b, 0)[0] - 2 * x),
+                i64::from(long),
+                i64::from(at(a, 0)[2] + at(b, 0)[2] - 2 * z),
+            ];
+            let mut f = Mesh::new();
+            f.face(&[at(a, 0), at(b, 0), top], chips[i as usize % 3], out);
+            m.add(f.toned(hashed_tone(v ^ 0x8, (600, 900))));
+        }
+    }
+    let char = set.pal.mat("ruin_char");
+    for i in 0..count(s.cracks) {
+        let (v, x, z) = place(i, 11);
+        let turn = span(v ^ 0x6, (0, 63));
+        let [dx, dz] = on_circle(span(v ^ 0x7, (500, 1100)), turn, 64);
+        let [wx, wz] = on_circle(45, (turn + 16) % 64, 64);
+        let p = |x: i32, z: i32| [x, on(x, z) + 10, z];
+        let a = p(x - dx, z - dz);
+        let b = p(x + wx, z + wz);
+        let c = p(x + dx, z + dz);
+        let d = p(x - wx, z - wz);
+        let mut f = Mesh::new();
+        f.face(&[a, b, c], char, up);
+        f.face(&[a, c, d], char, up);
+        m.add(f.toned(600));
     }
     m
 }
@@ -1123,6 +1296,103 @@ fn wrecked(set: &Setup, l: &Litter, seed: u32, lod: Lod) -> Mesh {
                 m.add(hull8(c, mats[i as usize % 3]).toned(hashed_tone(seed ^ i, (650, 950))));
             }
         }
+        Litter::Rib {
+            at,
+            turn,
+            half,
+            rise,
+            upto,
+            tilt,
+        } => {
+            let n = [6, 4, 2][usize::from(lod.0)];
+            let point = |i: i32| {
+                let a = 32 * upto * i / (1000 * n);
+                let y = scale(rise, sin64(a));
+                // Bent out of its plane, more towards the broken end.
+                let bend = (r(60 + i as u32) - 500) * half / 3000 * i / n;
+                placed(
+                    at,
+                    turn,
+                    [
+                        -scale(half, cos64(a)),
+                        y * (1000 - tilt) / 1000 + 60,
+                        y * tilt / 1000 + bend,
+                    ],
+                )
+            };
+            for i in 0..n {
+                m.add(tube(point(i), point(i + 1), 115, 100, 3, rust, PLAIN));
+            }
+        }
+        Litter::Ring { at, radius, height } => {
+            let n: i32 = [14, 9, 5][usize::from(lod.0)];
+            let high = |j: i32| {
+                let j = (j % n) as u32;
+                height * (180 + r(80 + j) * r(80 + j) / 1000 * 820 / 1000) / 1000
+            };
+            let at_ring = |j: i32, rad: i32, y: i32| {
+                let [x, z] = on_circle(rad, j % n * 64 / n, 64);
+                [at.0 + x, y, at.1 + z]
+            };
+            for j in 0..n {
+                let (a, b) = (j, j + 1);
+                let [ox, oz] = on_circle(1000, (2 * j + 1) * 32 / n, 64);
+                let out = [i64::from(ox), 0, i64::from(oz)];
+                for (rad, mat, sign, tone) in [(radius, rust, 1, 800), (radius - 90, dark, -1, 900)]
+                {
+                    let mut f = Mesh::new();
+                    f.face(
+                        &[
+                            at_ring(a, rad, 0),
+                            at_ring(b, rad, 0),
+                            at_ring(b, rad, high(b)),
+                            at_ring(a, rad, high(a)),
+                        ],
+                        mat,
+                        out.map(|v| v * sign),
+                    );
+                    // From far only the outside.
+                    if lod.0 < 2 || sign > 0 {
+                        m.add(f.toned(tone));
+                    }
+                }
+                if lod.0 >= 2 {
+                    continue;
+                }
+                m.face(
+                    &[
+                        at_ring(a, radius, high(a)),
+                        at_ring(b, radius, high(b)),
+                        at_ring(b, radius - 90, high(b)),
+                        at_ring(a, radius - 90, high(a)),
+                    ],
+                    rust,
+                    [0, 1, 0],
+                );
+            }
+        }
+        Litter::Sheet { at, turn, size } => {
+            let n: i32 = [4, 2, 1][usize::from(lod.0)];
+            let p = |i: i32, side: i32| {
+                let y = 30 + r(90 + (i * 3 + side) as u32) * 320 / 1000;
+                placed(
+                    at,
+                    turn,
+                    [-size.0 + 2 * size.0 * i / n, y, size.1 * (2 * side - 1)],
+                )
+            };
+            let sheet = set.k.mat("arch_corrugated");
+            let mat = if r(91) < 500 { sheet } else { rust };
+            for i in 0..n {
+                let mut f = Mesh::new();
+                f.face(
+                    &[p(i, 0), p(i + 1, 0), p(i + 1, 1), p(i, 1)],
+                    mat,
+                    [0, 1, 0],
+                );
+                m.add(f.toned(hashed_tone(seed ^ i as u32, (480, 760))));
+            }
+        }
         Litter::Ash { at, radius, height } => {
             let n = [12, 8, 6][usize::from(lod.0)];
             let ring = |share: i32, y: i32| -> Vec<P> {
@@ -1159,11 +1429,22 @@ fn yard_of<'a>(set: &'a Setup) -> Option<&'a Yard> {
 /// The bed of rubble and ash in and round the walls.
 fn bed(set: &Setup, lod: Lod) -> Mesh {
     let r = &set.c.remains;
-    let whole = set.finished();
+    let mut whole = set.finished();
+    // Burnt down to the ground: no raised floor is left (the bed would stand as a platform over the stumps).
+    for f in whole.frames.iter_mut().filter(|_| timber(set)) {
+        f.floor = 0;
+    }
     let mut m = rubble_of(set, &whole, &volumes(&whole), lod, &r.bed, r.spill_mm);
     let (dust, ash) = (set.pal.mat("ruin_rubble"), set.pal.mat("ruin_ash"));
-    for t in m.tris.iter_mut().filter(|t| t.mat == dust) {
-        t.mat = ash;
+    let masonry = ["ruin_brick", "ruin_concrete", "ruin_plaster"].map(|n| set.pal.mat(n));
+    let (wood, char) = (timber(set), set.pal.mat("ruin_char"));
+    let earth = set.pal.mat("st_earth");
+    for t in &mut m.tris {
+        if t.mat == dust || (wood && t.mat == earth) {
+            t.mat = ash;
+        } else if wood && masonry.contains(&t.mat) {
+            t.mat = char;
+        }
     }
     m
 }
@@ -1172,7 +1453,11 @@ fn bed(set: &Setup, lod: Lod) -> Mesh {
 /// lower one inside, its rim running in and out, and loose brick on it and past it.
 fn skirt(set: &Setup, lod: Lod) -> Mesh {
     let r = &set.c.remains;
-    let dust = set.pal.mat("ruin_rubble");
+    let dust = set.pal.mat(if timber(set) {
+        "ruin_ash"
+    } else {
+        "ruin_rubble"
+    });
     let mats = [
         "ruin_brick",
         "ruin_brick",
@@ -1181,6 +1466,19 @@ fn skirt(set: &Setup, lod: Lod) -> Mesh {
         "ruin_concrete",
     ]
     .map(|n| set.pal.mat(n));
+    let wood = timber(set);
+    let mats = if wood {
+        [
+            "ruin_char",
+            "arch_planks_old",
+            "ruin_char",
+            "ruin_rust",
+            "ruin_char",
+        ]
+        .map(|n| set.pal.mat(n))
+    } else {
+        mats
+    };
     let whole = set.finished();
     let vols = volumes(&whole);
     let lines = wall_lines(set);
@@ -1285,7 +1583,13 @@ fn skirt(set: &Setup, lod: Lod) -> Mesh {
             p[k] = p[k].clamp(2 * half - f, f - 2 * half);
         }
         p[1] = surface_at(&slope.tris, p[0], p[2]).unwrap_or(0) - 30;
-        let mut b = hull8(brick(p, half, s), mats[i as usize % 5]);
+        // Of timber: broken boards in place of lumps.
+        let body = if wood {
+            board(p, half, s)
+        } else {
+            brick(p, half, s)
+        };
+        let mut b = hull8(body, mats[i as usize % 5]);
         b.tris.retain(|t| t.normal()[1] >= 0);
         m.add(b.toned(hashed_tone(s ^ 0x9, (700, 1000))));
     }
@@ -1308,11 +1612,28 @@ fn brick(p: P, l: i32, seed: u32) -> [P; 8] {
     })
 }
 
+/// The corners of a broken board about three times `l` long, lying at `p`.
+fn board(p: P, l: i32, seed: u32) -> [P; 8] {
+    let turn = span(seed ^ 0x15, (0, 63));
+    std::array::from_fn(|i| {
+        let sx = if i & 1 == 0 { -1 } else { 1 };
+        let sz = if i & 4 == 0 { -1 } else { 1 };
+        let up = if i & 2 == 0 { 0 } else { 70 };
+        let y = p[1] + up + if sx > 0 { l / 2 } else { 0 };
+        let q = placed((p[0], p[2]), turn, [sx * l * 2, y, sz * l / 3]);
+        [q[0], y.max(0), q[2]]
+    })
+}
+
 /// The ruin of `set` at `lod` and its anchors, `fx_fire_<n>` and `fx_smoke_<n>` on the bed of the finest level.
 pub fn ruin(set: &Setup, lod: Lod) -> (Mesh, Vec<(String, P)>) {
     let r = &set.c.remains;
     let ground = bed(set, lod);
-    let mut m = stumps(set, lod);
+    let mut m = if timber(set) {
+        boards(set, lod)
+    } else {
+        stumps(set, lod)
+    };
     m.add(beams(set, &ground, lod));
     m.add(skirt(set, lod));
     if let Some(y) = yard_of(set) {
@@ -1322,7 +1643,8 @@ pub fn ruin(set: &Setup, lod: Lod) -> (Mesh, Vec<(String, P)>) {
         }
         for (i, (upto, l)) in y.litter.iter().enumerate() {
             if lod.has(*upto) {
-                m.add(wrecked(set, l, set.seed() ^ (i as u32 * 7877 + 77), lod).moved([0, h, 0]));
+                let seed = set.seed() ^ (i as u32 * 7877 + 77);
+                m.add(wrecked(set, l, seed, lod).moved([0, h, 0]));
             }
         }
     }
@@ -1366,6 +1688,17 @@ pub fn scorch(set: &Setup) -> Vec<Spot> {
         .collect();
     if let Some(y) = yard_of(set) {
         let h = y.slab.map_or(0, |s| s.2);
+        if let Some(((x0, x1), (z0, z1), h)) = y.slab {
+            let s = &r.slab;
+            v.extend((0..s.dirt_spots).map(|i| {
+                let v = set.seed() ^ (i * 617 + 29);
+                Spot::Ball {
+                    c: [span(v, (x0, x1)), h, span(v ^ 0x31, (z0, z1))],
+                    r: span(v ^ 0x52, s.dirt_radius_mm),
+                    tone: s.dirt_tone,
+                }
+            }));
+        }
         v.extend(y.scorch.iter().map(|&(x, z, rad)| Spot::Ball {
             c: [x, h, z],
             r: rad,
