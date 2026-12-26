@@ -130,3 +130,23 @@ fn the_glow_of_a_lamp_follows_the_flash_of_the_preset() {
     let (dusk, day) = (glow(1.0), glow(0.18));
     assert!(day < 0.5 * dusk, "{day} {dusk}");
 }
+
+/// Over `max_lamp_screens` the lamps' lights are drawn smaller.
+#[test]
+fn lamps_that_cover_too_much_are_smaller() {
+    let radius = |screens: f32| {
+        let mut t = roomy();
+        t.working.max_lamp_screens = screens;
+        let mut p = player_of(&t);
+        let snap = world("power_plant", 500);
+        p.frame_with(&snap, &FlatGround::default(), &TALL, &now());
+        let lights = p.sprites_and_lights().1;
+        assert_eq!(lights.len(), 3);
+        lights
+            .iter()
+            .map(|l| l.pos_radius[3])
+            .fold(0.0f32, f32::max)
+    };
+    let (wide, tight) = (radius(4.0), radius(0.05));
+    assert!(tight < 0.8 * wide, "{tight} {wide}");
+}
