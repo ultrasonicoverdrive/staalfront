@@ -57,6 +57,18 @@
         (footprint: (4, 4), model: "set_v6/neutral_rubble_4x4.glb"),
         (footprint: (4, 5), model: "set_v6/neutral_rubble_4x5.glb"),
     ],
+    // The cold ruins of single structures (WP11.14l-5): `(unit: "<structure id of units.ron>", faction: <Faction>,
+    // model: "<glb>")`, taken in place of the rubble of the footprint; a structure or faction not listed, or a model
+    // that cannot be loaded, leaves that rubble. At most 64.
+    ruins: [
+        (unit: "construction_center", faction: Meridian, model: "set_v6/meridian_construction_center_ruin.glb"),
+        (unit: "power_plant", faction: Meridian, model: "set_v6/meridian_power_plant_ruin.glb"),
+        (unit: "refinery", faction: Meridian, model: "set_v6/meridian_refinery_ruin.glb"),
+        (unit: "barracks", faction: Meridian, model: "set_v6/meridian_barracks_ruin.glb"),
+        (unit: "vehicle_factory", faction: Meridian, model: "set_v6/meridian_vehicle_factory_ruin.glb"),
+        (unit: "radar", faction: Meridian, model: "set_v6/meridian_radar_ruin.glb"),
+        (unit: "ore_silo", faction: Meridian, model: "set_v6/meridian_ore_silo_ruin.glb"),
+    ],
     // How a destroyed structure comes down (WP11.14l-3, sf_game::collapse, docs/rules/destruction.md). Everything is
     // worked out from how long the rubble has lain; 20 ticks are a second.
     collapse: (

@@ -1283,7 +1283,11 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 /// The committed files are what a fresh run writes (the last eighteen of `files()`), pinned by length and hash.
 #[test]
 fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
-    let written = files();
+    // The ruins are pinned apart (structures_l5.rs).
+    let written: Vec<_> = files()
+        .into_iter()
+        .filter(|(n, _)| !n.contains("_ruin"))
+        .collect();
     assert_eq!(written.len(), 42);
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/set_v6");
     for (name, bytes) in &written[24..] {
@@ -1639,4 +1643,81 @@ fn the_l6_numbers_are_these_and_checked() {
         let err = Config::parse(&bad).expect_err(to);
         assert!(err.contains(field), "{to}: {err}");
     }
+}
+
+/// The fourteen ruin files (WP11.14l-5) are what a fresh run writes, pinned by length and hash.
+#[test]
+fn the_committed_ruin_files_are_what_a_fresh_run_writes_and_are_pinned() {
+    const PINS: [(&str, usize, u64); 14] = [
+        ("meridian_barracks_ruin.glb", 716_404, 0x55b8_d4b1_d59d_666e),
+        (
+            "meridian_barracks_ruin_basecolor.png",
+            1_054_877,
+            0x7388_f0a6_90fd_12f6,
+        ),
+        (
+            "meridian_construction_center_ruin.glb",
+            846_088,
+            0x4959_c10c_74b6_3dee,
+        ),
+        (
+            "meridian_construction_center_ruin_basecolor.png",
+            968_338,
+            0xfadc_40fe_7005_8ae6,
+        ),
+        ("meridian_ore_silo_ruin.glb", 567_460, 0x4444_63b3_d9db_682d),
+        (
+            "meridian_ore_silo_ruin_basecolor.png",
+            790_377,
+            0x8a36_8d90_c211_2e42,
+        ),
+        (
+            "meridian_power_plant_ruin.glb",
+            638_108,
+            0x9852_4398_5681_4dd4,
+        ),
+        (
+            "meridian_power_plant_ruin_basecolor.png",
+            839_329,
+            0x4391_f64e_43f6_b08d,
+        ),
+        ("meridian_radar_ruin.glb", 718_040, 0xa3e6_8b0b_5638_e127),
+        (
+            "meridian_radar_ruin_basecolor.png",
+            930_314,
+            0x1a87_836a_b324_d204,
+        ),
+        ("meridian_refinery_ruin.glb", 824_252, 0x32ea_36b4_3784_870e),
+        (
+            "meridian_refinery_ruin_basecolor.png",
+            901_144,
+            0x4324_4b09_b4c5_16d7,
+        ),
+        (
+            "meridian_vehicle_factory_ruin.glb",
+            871_536,
+            0x167a_179a_5b85_d8dc,
+        ),
+        (
+            "meridian_vehicle_factory_ruin_basecolor.png",
+            1_027_836,
+            0x69c7_a182_9fee_0c8e,
+        ),
+    ];
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/set_v6");
+    let mut got: Vec<(String, usize, u64)> = Vec::new();
+    for (name, bytes) in files().into_iter().filter(|(n, _)| n.contains("_ruin")) {
+        let committed = std::fs::read(dir.join(&name)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert!(
+            committed == bytes,
+            "{name}: the committed file differs from a fresh run"
+        );
+        got.push((name, bytes.len(), fnv1a(&bytes)));
+    }
+    got.sort();
+    let want: Vec<(String, usize, u64)> = PINS
+        .iter()
+        .map(|(n, l, h)| ((*n).to_owned(), *l, *h))
+        .collect();
+    assert_eq!(got, want);
 }

@@ -213,6 +213,8 @@ pub struct Surfaces {
     pub plain: Plain,
     /// The mound of a ruin (WP11.14l-1).
     pub rubble: Rubble,
+    /// The bed of a cold ruin (WP11.14l-5): the same pieces, burnt and under ash.
+    pub ash: Rubble,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -341,6 +343,7 @@ impl PaintCfg {
             }
         }
         c.surfaces.rubble.check()?;
+        c.surfaces.ash.check().map_err(|e| format!("ash: {e}"))?;
         c.cards.check()?;
         Ok(c)
     }
@@ -390,6 +393,8 @@ enum Kind {
     Metal,
     Plain,
     Rubble,
+    /// The bed of a cold ruin (WP11.14l-5).
+    Ash,
     /// A leaf card: painted from its cell, not by [`Skin::surface`].
     Card(CardKind),
     /// A material of the architecture and prop kit (WP11.12i), painted by `v6::kit::arch_paint`.
@@ -417,6 +422,7 @@ impl Kind {
             "metal" => Kind::Metal,
             "plain" => Kind::Plain,
             "rubble" => Kind::Rubble,
+            "ash" => Kind::Ash,
             "team" => Kind::Team,
             "concrete" => Kind::Arch(ArchKind::Concrete),
             "plate" => Kind::Arch(ArchKind::Plate),
@@ -840,6 +846,7 @@ impl<'a> Skin<'a> {
                 mul(base, 1000 + (a - 512) * pl.depth / 512)
             }
             Kind::Rubble => rubble_paint::surface(&s.rubble, seed, base, p),
+            Kind::Ash => rubble_paint::surface(&s.ash, seed, base, p),
             Kind::Arch(a) => arch_paint::surface(ArchConfig::shipped_layers(), seed, a, base, p, n),
             // Never charted (`paint` takes the cards out first).
             Kind::Card(_) => base,

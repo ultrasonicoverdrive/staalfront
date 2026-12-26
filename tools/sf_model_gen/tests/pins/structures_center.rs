@@ -761,7 +761,7 @@ fn the_heavy_break_is_jagged_inside_the_shells_and_leaves_the_yard() {
     let f = fixture();
     let set = setup(&f);
     let st = &f.c.states;
-    let cells = sf_model_gen::v6::structures::states::break_cells(&set, false);
+    let cells = sf_model_gen::v6::structures::states::break_cells(&set);
     let lvl = set.roof_level();
     assert_eq!(cells.len(), 24);
     assert_eq!(cells.iter().filter(|c| c.h.is_none()).count(), 2);

@@ -11,8 +11,7 @@
 //! - **heavily damaged:** the recipe at wear 2 broken off in slants ([`break_cells`]: every volume in cells, the first
 //!   ones keeping their roof), the break capped and sooted, rafters or steel ribs, a bed of rubble that spills past the
 //!   walls, the yard not cut, the `light_*` anchors dropped;
-//! - **ruin** (API only): the recipe at wear 2 broken off level and low (`ruin_cut_permille`), with boulders, debris
-//!   and fallen team boards; no rubble bed, rafters, ribs, teeth or roof sheets.
+//! - **ruin:** what is left when it is destroyed, built new on the lines of the recipe's walls ([`remains`]).
 //!
 //! Unlike the v5 `stages::derive` this never digs holes into finished geometry (a hole is the recipe's, so tile rows
 //! stay whole), keeps `light_*` anchors where the state keeps power, closes every cut and knows the kit's materials by
@@ -20,7 +19,7 @@
 //! `COLOR_0` (tone / 1000).
 
 use crate::kit::{Lod, Mat, Mesh, Model, Node, P, PLAIN, Tri};
-use crate::stages::{chunk, hash};
+use crate::stages::hash;
 use crate::v6::kit::arch_config::ArchConfig;
 use crate::v6::props::geo::{block, tri, tube};
 
@@ -29,7 +28,7 @@ use super::geom::{
     Plane, Spot, bounds, centroid, clip_capped, hull_centre, roof_level, team_share,
 };
 use super::yard::arc_y;
-use super::{Built, Config, Ctx, Frame, Palette, Structure, ruin};
+use super::{Built, Config, Ctx, Frame, Palette, Structure, remains, ruin};
 
 /// A state of a structure.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -39,7 +38,7 @@ pub enum State {
     Scaffolding,
     Damaged,
     Heavy,
-    /// Not written by the set yet (11.14l draws it).
+    /// The cold ruin ([`remains`], WP11.14l-5): an image of its own, not in [`State::SHARED`].
     Ruin,
 }
 
@@ -144,6 +143,11 @@ impl Setup<'_> {
         })
     }
 
+    /// The finished building at the finest level: what every break is measured on.
+    pub fn finished(&self) -> Built {
+        self.build(Lod(0), 0)
+    }
+
     /// Half sizes of the footprint (x, z) in millimetres.
     pub fn half(&self) -> (i32, i32) {
         let r = self.c.record(self.s.record);
@@ -163,7 +167,8 @@ impl Setup<'_> {
         self.c.record(self.s.record).team_aim_permille
     }
 
-    fn seed(&self) -> u32 {
+    /// The seed of everything hashed about this structure.
+    pub fn seed(&self) -> u32 {
         self.s
             .stem()
             .bytes()
@@ -205,8 +210,13 @@ pub fn level(set: &Setup, state: State, lod: Lod) -> (Mesh, Vec<(String, P)>) {
         State::Foundation => foundation(set, lod),
         State::Scaffolding => scaffolding(set, lod),
         State::Damaged => damaged(set, lod),
-        State::Heavy => broken(set, lod, false),
-        State::Ruin => broken(set, lod, true),
+        State::Heavy => broken(set, lod),
+        State::Ruin => {
+            // No player colour, no lamps: nothing to fit.
+            let (mut m, anchors) = remains::ruin(set, lod);
+            m.add(corner_marks(set));
+            return (m, anchors);
+        }
     };
     // The finished and the damaged building carry the record's aim; a building going up or broken down only a quarter
     // of it (the yard's edge lines or a marker, not a field of boards).
@@ -217,7 +227,7 @@ pub fn level(set: &Setup, state: State, lod: Lod) -> (Mesh, Vec<(String, P)>) {
     // The smoke and fire of a hole stand on what the state leaves there, the same at every level.
     let anchors = match state {
         State::Damaged if lod.0 > 0 => seated(set, &damaged(set, Lod(0)).0, anchors),
-        State::Heavy if lod.0 > 0 => seated(set, &broken(set, Lod(0), false).0, anchors),
+        State::Heavy if lod.0 > 0 => seated(set, &broken(set, Lod(0)).0, anchors),
         State::Damaged | State::Heavy => seated(set, &body, anchors),
         _ => anchors,
     };
@@ -673,10 +683,9 @@ fn volume_top(b: &Built, vols: &[(P, P)], vi: usize) -> i32 {
 
 /// The break of the heavily damaged state: every volume in `heavy_cells`, the break running up and down between the
 /// `heavy_jag_permille` shares of the roof level from cell line to cell line ([`Cell::slanted`]) and falling by
-/// `lean_permille` towards the front; the first cells of the first volume keep their roof. Or of the ruin: every volume
-/// level at `ruin_cut_permille`. The same at every level. A recipe without `volumes` breaks off level at the mean of its
+/// `lean_permille` towards the front; the first cells of the first volume keep their roof. The same at every level. A recipe without `volumes` breaks off level at the mean of its
 /// cells.
-pub fn break_cells(set: &Setup, ruin: bool) -> Vec<Cell> {
+pub fn break_cells(set: &Setup) -> Vec<Cell> {
     let st = &set.c.states;
     let level = set.roof_level();
     let whole = set.build(Lod(0), 0);
@@ -688,11 +697,6 @@ pub fn break_cells(set: &Setup, ruin: bool) -> Vec<Cell> {
     let vols = volumes(&whole);
     for (vi, (lo, hi)) in vols.iter().enumerate() {
         let (lo2, hi2) = ([lo[0], lo[2]], [hi[0], hi[2]]);
-        if ruin {
-            let h = level * st.ruin_cut_permille / 1000;
-            out.push(Cell::level(vi, lo2, hi2, h));
-            continue;
-        }
         // Along a volume's longer side the cells follow `heavy_cells.0`.
         let axis = usize::from(hi2[0] - lo2[0] < hi2[1] - lo2[1]);
         let at = |k: usize, i: i32, n: i32| lo2[k] + (hi2[k] - lo2[k]) * i / n;
@@ -965,7 +969,8 @@ pub fn spots(set: &Setup, state: State) -> Vec<Spot> {
     let st = &set.c.states;
     let wear = match state {
         State::Damaged => 1,
-        State::Heavy | State::Ruin => 2,
+        State::Heavy => 2,
+        State::Ruin => return remains::scorch(set),
         _ => return Vec::new(),
     };
     let mut v: Vec<Spot> = set
@@ -979,7 +984,7 @@ pub fn spots(set: &Setup, state: State) -> Vec<Spot> {
         })
         .collect();
     let cells = if wear == 2 {
-        break_cells(set, state == State::Ruin)
+        break_cells(set)
     } else {
         breach_cells(set, Lod(0))
     };
@@ -1019,7 +1024,7 @@ fn near_any(set: &Setup, t: &Mesh, scars: &[(P, i32)]) -> bool {
 }
 
 /// The volumes of a recipe's body: its own boxes, else the hull of what stands above the ground.
-fn volumes(b: &Built) -> Vec<(P, P)> {
+pub(super) fn volumes(b: &Built) -> Vec<(P, P)> {
     if b.volumes.is_empty() {
         vec![hull(&b.body.tris)]
     } else {
@@ -1032,66 +1037,6 @@ fn in_other(vols: &[(P, P)], skip: usize, x: i32, z: i32, r: i32) -> bool {
     vols.iter().enumerate().any(|(i, (lo, hi))| {
         i != skip && x > lo[0] - r && x < hi[0] + r && z > lo[2] - r && z < hi[2] + r
     })
-}
-
-/// Debris chunks on the ground between each volume and the footprint edge (`n` in all, volume after volume, a side
-/// of each in turn); a chunk is never put inside another volume.
-fn debris(set: &Setup, lod: Lod, n: u32, vols: &[(P, P)], ground: i32, seed: u32) -> Mesh {
-    let (hx, hz) = set.half();
-    let mats = rubble_mats(set);
-    let mut m = Mesh::new();
-    for i in 0..n {
-        let vi = i as usize % vols.len();
-        let (lo, hi) = vols[vi];
-        let h = hash(seed.wrapping_mul(7).wrapping_add(i)) as i32;
-        let side = i as usize / vols.len() % 4;
-        let along = |a: i32, b: i32| a + (b - a) * h / 1000;
-        let (x, z) = match side {
-            0 => (along(lo[0], hi[0]), (hi[2] + hz) / 2),
-            1 => (along(lo[0], hi[0]), (lo[2] - hz) / 2),
-            2 => ((hi[0] + hx) / 2, along(lo[2], hi[2])),
-            _ => ((lo[0] - hx) / 2, along(lo[2], hi[2])),
-        };
-        let room = match side {
-            0 => hz - hi[2],
-            1 => lo[2] + hz,
-            2 => hx - hi[0],
-            _ => lo[0] + hx,
-        };
-        if room < 700 {
-            continue;
-        }
-        let r = (room / 3).clamp(200, 600);
-        if in_other(vols, vi, x, z, r) {
-            continue;
-        }
-        m.add(
-            chunk(
-                [x, ground, z],
-                r,
-                r * 7 / 10,
-                seed.wrapping_add(i),
-                mats[i as usize % mats.len()],
-                lod,
-            )
-            .toned(set.c.states.soot_permille),
-        );
-    }
-    m
-}
-
-/// The materials of rubble and debris chunks: the recipe's own (`Built::rubble`), else plaster, stone and tile.
-fn rubble_mats(set: &Setup) -> Vec<Mat> {
-    let own = set.build(Lod(0), 0).rubble;
-    if own.is_empty() {
-        vec![
-            set.m("arch_plaster_dark"),
-            set.m("arch_stone"),
-            set.m("arch_roof_tile_dark"),
-        ]
-    } else {
-        own
-    }
 }
 
 fn per_level(n: (u32, u32, u32), lod: Lod) -> u32 {
@@ -1509,12 +1454,25 @@ fn set_down(mut m: Mesh, at: [i32; 2], ground: i32, foot: (i32, i32)) -> Mesh {
 /// ([`ruin::rubble_bed`]) that spills `spill_mm` past the walls, inside the footprint.
 fn rubble(set: &Setup, whole: &Built, vols: &[(P, P)], lod: Lod) -> Mesh {
     let w = &set.c.states.wreckage;
-    let foot = set.half();
-    let wreck = set.c.record(set.s.record).wreck;
-    let kind = match wreck {
+    let kind = match set.c.record(set.s.record).wreck {
         Wreck::Masonry => &w.heavy,
         Wreck::Timber => &w.timber,
     };
+    rubble_of(set, whole, vols, lod, kind, w.spill_mm)
+}
+
+/// [`rubble`] with the pieces of `kind`, spilling `spill_mm` past the walls (also the ruin's, [`remains`]).
+pub(super) fn rubble_of(
+    set: &Setup,
+    whole: &Built,
+    vols: &[(P, P)],
+    lod: Lod,
+    kind: &Loose,
+    spill_mm: i32,
+) -> Mesh {
+    let w = &set.c.states.wreckage;
+    let foot = set.half();
+    let wreck = set.c.record(set.s.record).wreck;
     let mut m = Mesh::new();
     for (vi, (lo, hi)) in vols.iter().enumerate() {
         let frame = whole.frames.iter().find(|f| f.vol == vi);
@@ -1533,8 +1491,8 @@ fn rubble(set: &Setup, whole: &Built, vols: &[(P, P)], lod: Lod) -> Mesh {
                     .filter(|&g| g >= w.spill_gap_mm)
                     .map(|g| g * w.spill_gap_permille / 1000)
                     .min()
-                    .unwrap_or(w.spill_mm)
-                    .min(w.spill_mm)
+                    .unwrap_or(spill_mm)
+                    .min(spill_mm)
             };
             let (a, b) = ((lo[k] - spill(-1)).max(-foot), (hi[k] + spill(1)).min(foot));
             ((a + b) / 2, (b - a) / 2)
@@ -1726,74 +1684,7 @@ fn seated(set: &Setup, body: &Mesh, mut anchors: Vec<(String, P)>) -> Vec<(Strin
     anchors
 }
 
-/// The rubble of [`State::Ruin`] (API only): chunks inside each shell up to under the break, debris round it, and the
-/// team boards that lie on them.
-fn boulders(set: &Setup, lod: Lod, whole: &Built, cut_cells: &[Cell]) -> (Mesh, Vec<Mesh>) {
-    let st = &set.c.states;
-    let team = set.pal.team();
-    let vols = volumes(whole);
-    let mut m = Mesh::new();
-    let level = set.roof_level();
-    let top = |x: i32, z: i32| break_height(cut_cells, &vols, [x, 0, z]).unwrap_or(level);
-    // Rubble inside each shell, up to under the break.
-    let grid = match lod.0 {
-        0 => 3,
-        1 => 2,
-        _ => 1,
-    };
-    let seed = set.seed();
-    let mats = rubble_mats(set);
-    let mut planks = Vec::new();
-    for (vi, (lo, hi)) in vols.iter().enumerate() {
-        let mid = [(lo[0] + hi[0]) / 2, 0, (lo[2] + hi[2]) / 2];
-        let (ix, iz) = ((hi[0] - lo[0]) * 35 / 100, (hi[2] - lo[2]) * 35 / 100);
-        let sv = seed.wrapping_add(vi as u32 * 200);
-        for i in 0..grid {
-            for k in 0..grid {
-                let x = mid[0] - ix + 2 * ix * (2 * i + 1) / (2 * grid);
-                let z = mid[2] - iz + 2 * iz * (2 * k + 1) / (2 * grid);
-                let rr = (ix.min(iz) * 3 / (2 * grid)).clamp(400, 2400);
-                let cut = top(x, z);
-                let hh = (cut * (30 + hash(sv.wrapping_add((i * 7 + k) as u32)) as i32 / 25) / 100)
-                    .clamp(300, cut.max(301) - 100);
-                m.add(
-                    chunk(
-                        [x, whole.ground, z],
-                        rr,
-                        hh,
-                        sv.wrapping_add(50 + (i * grid + k) as u32),
-                        mats[(i + k) as usize % mats.len()],
-                        lod,
-                    )
-                    .toned(st.soot_permille),
-                );
-                // A fallen team board on the first and the last heap of each shell only (a candidate; WP11.12l-6: one
-                // on every heap read as a row of dark blocks each carrying a team patch; one a shell left the
-                // barracks' heavy state under the floor).
-                if (i, k) != (0, 0) && (i, k) != (grid - 1, grid - 1) {
-                    continue;
-                }
-                planks.push(stripe(
-                    [x - rr * 4 / 10, z - 130],
-                    [x + rr * 4 / 10, z + 130],
-                    hh + whole.ground,
-                    team,
-                ));
-            }
-        }
-    }
-    m.add(debris(
-        set,
-        lod,
-        per_level(st.debris_heavy, lod),
-        &vols,
-        whole.ground,
-        seed ^ 0x99,
-    ));
-    (m, planks)
-}
-
-fn broken(set: &Setup, lod: Lod, ruin: bool) -> Parts {
+fn broken(set: &Setup, lod: Lod) -> Parts {
     let st = &set.c.states;
     let team = set.pal.team();
     let burnt = set.m("arch_dark");
@@ -1802,49 +1693,38 @@ fn broken(set: &Setup, lod: Lod, ruin: bool) -> Parts {
     // the recipe's: the crane down, the mast a stub).
     let whole = set.build(Lod(0), 0);
     let vols = volumes(&whole);
-    let cells = break_cells(set, ruin);
+    let cells = break_cells(set);
     // Seen from far (level 2) every volume breaks off on one slope round the mean of its cells (the jag costs
-    // triangles); the ruin breaks off level.
+    // triangles).
     let cut_cells = if lod.0 >= 2 {
-        if ruin {
-            coarse(&cells)
-        } else {
-            far_cells(set, &cells)
-        }
+        far_cells(set, &cells)
     } else {
         cells.clone()
     };
-    let cap = if ruin {
-        cap_width(set)
-    } else {
-        broken_cap(set, &b)
-    };
-    let mut m = apply_break(&b.body, &cut_cells, &vols, &centres(&b), cap);
-    let state = if ruin { State::Ruin } else { State::Heavy };
-    burn(&mut m, &spots(set, state), team, burnt);
-    let mut boards = Vec::new();
-    if ruin {
-        let (chunks, planks) = boulders(set, lod, &whole, &cut_cells);
-        m.add(chunks);
-        boards = planks;
-    } else {
-        open_roof(&mut m, set, &b.frames, &vols);
-        if lod.0 == 0 {
-            m.add(teeth(set, &m, &b, &vols, &cut_cells));
-        }
-        m.add(frame(set, &b, &vols, &cut_cells, lod, whole.ground));
-        m.add(ribs(set, &b, &vols, &cut_cells, lod, whole.ground));
-        if set.c.record(set.s.record).wreck == Wreck::Timber {
-            m.add(sheets(set, &whole, &vols, &cut_cells, lod));
-        }
-        m.add(rubble(set, &whole, &vols, lod));
+    let mut m = apply_break(
+        &b.body,
+        &cut_cells,
+        &vols,
+        &centres(&b),
+        broken_cap(set, &b),
+    );
+    burn(&mut m, &spots(set, State::Heavy), team, burnt);
+    open_roof(&mut m, set, &b.frames, &vols);
+    if lod.0 == 0 {
+        m.add(teeth(set, &m, &b, &vols, &cut_cells));
     }
+    m.add(frame(set, &b, &vols, &cut_cells, lod, whole.ground));
+    m.add(ribs(set, &b, &vols, &cut_cells, lod, whole.ground));
+    if set.c.record(set.s.record).wreck == Wreck::Timber {
+        m.add(sheets(set, &whole, &vols, &cut_cells, lod));
+    }
+    m.add(rubble(set, &whole, &vols, lod));
     if lod.0 >= 2 {
         // The undersides on the ground are never seen.
         m.tris
             .retain(|t| t.normal()[1] >= 0 || t.v.iter().any(|p| p[1] != 0));
     }
-    let mut cands: Vec<Mesh> = b
+    let cands: Vec<Mesh> = b
         .team
         .iter()
         .filter(|c| !near_any(set, c, &b.scars))
@@ -1859,7 +1739,6 @@ fn broken(set: &Setup, lod: Lod, ruin: bool) -> Parts {
                 })
         })
         .collect();
-    cands.extend(boards);
     let anchors = damage_anchors(b.anchors, &b.scars, &vols, true)
         .into_iter()
         .map(|(n, p)| {

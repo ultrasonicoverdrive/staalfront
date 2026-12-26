@@ -791,7 +791,11 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
             0x8794_00c4_5acb_c740,
         ),
     ];
-    let written = files();
+    // The ruins are pinned apart (structures_l5.rs).
+    let written: Vec<_> = files()
+        .into_iter()
+        .filter(|(n, _)| !n.contains("_ruin"))
+        .collect();
     // Six files a structure: the center, these two, the refinery (WP11.12l-4).
     assert_eq!(written.len(), 42);
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/set_v6");

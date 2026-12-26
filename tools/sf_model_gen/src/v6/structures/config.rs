@@ -79,15 +79,12 @@ pub struct States {
     /// its own height between these shares of the roof level; the first cell of the first volume keeps its roof.
     pub heavy_cells: (i32, i32),
     pub heavy_jag_permille: (i32, i32),
-    pub ruin_cut_permille: i32,
     pub cap_mm: i32,
-    pub soot_permille: u16,
     pub char_permille: u16,
     pub scar_reach_permille: i32,
     pub break_band_mm: i32,
     /// The soot under a break, per mille (lighter than the char round a scar).
     pub break_soot_permille: u16,
-    pub debris_heavy: (u32, u32, u32),
     /// How the damaged and the heavily damaged state break and what lies round them (WP11.14l-4).
     pub wreckage: Wreckage,
     /// The building going up or broken down carries the record's aim divided by this (WP11.12l-4: was `/ 4` in code).
@@ -1312,11 +1309,13 @@ pub struct Config {
     pub ore_silo: OreSilo,
     /// What a destroyed building leaves (WP11.14l-1).
     pub ruin: super::ruin::Ruin,
+    /// What stands of a player's structure when it is destroyed (WP11.14l-5).
+    pub remains: super::remains::Remains,
 }
 
 /// The surfaces an extra material may name (those of the props painter the structures use).
-pub const SURFACES: [&str; 7] = [
-    "team", "earth", "plain", "metal", "concrete", "plate", "rubble",
+pub const SURFACES: [&str; 8] = [
+    "team", "earth", "plain", "metal", "concrete", "plate", "rubble", "ash",
 ];
 
 impl Config {
@@ -1408,14 +1407,7 @@ impl Config {
             i64::from(s.heavy_jag_permille.0) + 1,
             1000,
         );
-        within(
-            "states.ruin_cut_permille",
-            s.ruin_cut_permille.into(),
-            50,
-            i64::from(s.heavy_jag_permille.0) - 1,
-        );
         within("states.cap_mm", s.cap_mm.into(), 50, 1000);
-        within("states.soot_permille", s.soot_permille.into(), 100, 1000);
         within("states.char_permille", s.char_permille.into(), 350, 900);
         within(
             "states.scar_reach_permille",
@@ -1766,12 +1758,6 @@ impl Config {
         within("cloth.flap.thick_mm", fl.thick_mm.into(), 5, 60);
         within("cloth.flap.cells.0", fl.cells.0.into(), 2, 12);
         within("cloth.flap.cells.1", fl.cells.1.into(), 2, 12);
-        let d = s.debris_heavy;
-        if d.1 > d.0 || d.2 > d.1 || d.0 > 40 {
-            e.push(format!(
-                "states.debris_heavy = {d:?}: falls from level to level, at most 40"
-            ));
-        }
         if !(256..=2048).contains(&c.paint.side) || !c.paint.side.is_power_of_two() {
             e.push(format!(
                 "paint.side = {}: a power of two, 256 to 2048",
@@ -1828,6 +1814,13 @@ impl Config {
         e.extend(check_l4(&c));
         e.extend(check_l5(&c));
         e.extend(super::ruin::check(&c.ruin, c.cell_mm));
+        e.extend(super::remains::check(&c.remains, |id| {
+            let r = c.records.iter().find(|r| r.id == id)?;
+            Some((r.cells.0 * c.cell_mm / 2, r.cells.1 * c.cell_mm / 2))
+        }));
+        if !c.ruin.materials.iter().any(|m| m.name == "ruin_ash") {
+            e.push("ruin.materials: `ruin_ash` must be there".into());
+        }
         if e.is_empty() {
             Ok(c)
         } else {

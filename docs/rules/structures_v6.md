@@ -29,7 +29,7 @@ One cell is 4000 mm.
 | scaffolding | wear 0, bare | cut level at `scaffold_cut_permille` of the finished roof level, cut walls capped; poles (level 2 keeps the four corner poles, so the scaffold is as high at every level), one ledger (near only), planks; toe boards as team; no lamps |
 | damaged | wear 1 | a front corner of the first volume blown out (`states::breach_cells`, not at level 2), a small heap of rubble under it, rafters where the roof is open; soot round every scar and under the break; team there burnt (`arch_dark`); lamps kept |
 | heavily damaged | wear 2 | broken off in slants inside the volumes only (`states::break_cells`), capped; the first cells of the first volume keep their roof, the yard is not cut; rafters, fallen or broken off; rubble inside, spilling `spill_mm` past the walls; no team boards on it; lamps dropped |
-| ruin (API only) | wear 2 | every volume cut level at `ruin_cut_permille`, capped; boulders inside the shells, debris round them (`debris_heavy`) and fallen team boards; no rubble bed, rafters, ribs, teeth or roof sheets; the lighter soot under the break (`break_soot_permille`), as the heavy state; lamps dropped; not written to the set |
+| ruin (generator only) | wear 0, for the lines of its walls | built new: "The cold ruin" below; no team, no lamps; not written to the set yet |
 
 The roof level is the height under which half of the top-down area of the upward faces above 100 mm lies.
 
@@ -475,3 +475,37 @@ the roof hole. By level: only the teeth and the steel ribs are level 0 only. The
 jagged cells and has rafters every 3000 mm; its rubble heaps and roof sheets exist at all three levels. The break is one
 slope for the damaged state at level 1 (level 2 has no break) and for the heavy state at level 2; the damaged state's
 rafters are level 0 only.
+
+## The cold ruin (WP11.14l-5)
+
+Code `structures/remains.rs`, numbers `remains` in the RON, tests `tests/fast/structures_remains.rs`. What a destroyed
+structure leaves, in place of the neutral heap of its footprint. The construction center, barracks, vehicle factory, power plant, ore silo, radar and refinery have a yard; their ruin files
+are written to `assets/set_v6` and the game draws them (`destruction.md`, "A ruin by structure").
+
+- **Built new, not cut.** `wall_lines` asks the finished building where most of the outward wall of each side of a volume
+  lies and of what material; where only the ends of two other walls lie there is no wall (the annex against the house).
+  The ruin therefore stands on the lines of the walls it had.
+- **Stumps.** Closed pieces with slanted tops, at least 8 % of the roof level: `corner_permille` at a corner (one height for
+  both of its walls), falling to `middle_permille` over `corner_reach_mm`; `blown_permille` of the pieces between are down
+  to the least height; the back wall keeps `back_permille` more.
+  `tall` of a yard names the corners that stand clearly higher (the center: 85 % and 64 %), so the outline reads from far. A door is a gap and a window a notch down to its sill.
+  Under the break the plaster is off and brick shows (level 0). A coarser level joins pieces, the corners stay.
+- **Rubble.** `states::rubble_of` (the bed of the heavy state) with `bed`, in the material `ruin_ash` (surface `ash`: the
+  pieces of `rubble`, burnt and under grey ash), charred beams from a wall into the shell, and the `skirt`: slopes of brick
+  rubble along the foot of every wall, outside and inside, the rim in tongues and bays 0.3 to 1.4 m out, with loose brick
+  on them and past them.
+- **Yard** (`yards`, one entry per record): the slab in cracked plates, some heaved and some gone, its
+  corners broken off at an angle, scorch marks, and a list
+  of wrecked things (beam, bar, lattice, drum, engine, planks, lumps, ash), each with the coarsest level that has it.
+- **No player colour and no lamps.** Anchors `fx_fire_<n>` and `fx_smoke_<n>`, two of each, on the rubble of level 0.
+- **An image of its own** (`remains.side`, 1024: `<stem>_ruin_basecolor.png`), so the other files keep their bytes.
+
+The construction center: 3855 / 1283 / 308 triangles (budget 4000 / 1600 / 400), about 17 texels a metre.
+
+Gaps: a
+recipe without `volumes` takes the hull of its body; the rim of the rubble and the bed of the slab end without a fade on the grass.
+
+- **Timber** (`wreck: Timber`, the barracks): the planks are gone and the stumps are the brick the wall stood on, brick
+  on both faces and as thick as `wall.thick`; the wood that lies about is weathered (`arch_planks_old`), not charred, and
+  the floor under it is not scorched. A charred timber ruin read as two black frames.
+
