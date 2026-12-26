@@ -104,6 +104,7 @@ The event `TeamDestroyed(team)` (WP12.8-2) is described under *Teams*, the event
   `tick + pause` on. A sighting that reaches `seen_for` inside the pause, or a hit there, is dropped and not
   remembered; a sighting that goes on past the pause stays used up. An episode that starts inside the pause and
   reaches `seen_for` after it counts. This is inside the event, because a condition would only latch it.
+* **Cover.** A unit that is hidden ([`targeting.md`](targeting.md), *Cover that hides*, WP12.9-7) is not in sight.
 * **Who.** Two different players, neither neutral (`TriggerError::Detected`, `ConfigError::TriggerDetectedNeutral`,
   in either order of `with_neutrals` and `with_triggers`), `seen_for` 1 to 1,000,000, `pause` 0 to 1,000,000. The
   world needs vision rules, given before the triggers (`ConfigError::TriggerDetectedNoVision`): without them

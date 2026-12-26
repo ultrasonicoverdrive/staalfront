@@ -342,6 +342,9 @@ mod tests {
     /// cover of the file.
     #[test]
     fn the_games_world_hides_a_scout_in_the_cover_of_the_mission() {
+        use crate::selection::Selection;
+        use crate::selection_panel::{self, Panel};
+        use crate::sim_snapshot::SimSnapshot;
         let path = assets().join("missions/f1_m02.ron");
         let mut def = load(&path).unwrap();
         let map = Map::load(&map_dir(&def, &assets())).unwrap();
@@ -360,6 +363,18 @@ mod tests {
             world.step();
             let scout = world.trigger_object(at).unwrap();
             assert_eq!(world.is_hidden(scout), hides);
+            // And the panel of the selected scout says so.
+            let snap = SimSnapshot::capture(&world);
+            let mut selection = Selection::new(PlayerId(0));
+            selection.click(&snap, Some(scout), false);
+            let words = &crate::hud_layout::shipped_look().words;
+            let panel =
+                selection_panel::build(&snap, &selection, words, &|_| String::new(), &|_| None);
+            let Some(Panel::One(one)) = panel else {
+                panic!("one unit");
+            };
+            let word = if hides { "hidden" } else { "idle" };
+            assert_eq!(one.state.as_deref(), Some(word));
         }
     }
 

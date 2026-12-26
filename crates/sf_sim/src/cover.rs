@@ -75,6 +75,11 @@ impl World {
         Ok(self)
     }
 
+    /// Whether the world was given cover rules.
+    pub fn has_cover(&self) -> bool {
+        self.cover.is_some()
+    }
+
     /// Whether the unit `id` is hidden from other players now; false for a stale id and without cover rules.
     pub fn is_hidden(&self, id: EntityId) -> bool {
         self.live_index(id).is_some_and(|i| self.unseen(i))

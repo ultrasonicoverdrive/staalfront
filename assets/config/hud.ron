@@ -61,6 +61,8 @@
         attacking: "attacking",
         holding: "holding",
         guarding: "guarding",
+        // A scout that stands still in cover, instead of the word of its order (F1-M02, docs/rules/targeting.md).
+        hidden: "hidden",
         // What stands at the top left for `alert_ms` when it happens (docs/rules/hud.md, "Alerts").
         alerts: (
             base_attacked: "Base under attack",

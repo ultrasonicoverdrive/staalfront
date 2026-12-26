@@ -203,6 +203,9 @@ pub struct SimSnapshot {
     credits: Vec<(PlayerId, u64)>,
     /// The structures under construction that wait for money (WP7.4), ascending by slot.
     stalled: Vec<EntityId>,
+    /// The units that are unseen where they stand (WP12.9-7, `World::is_hidden`), ascending by slot; empty
+    /// in a world without cover.
+    hidden: Vec<EntityId>,
     /// Whether the world has power rules (WP6.4).
     has_power: bool,
     /// Per player that owns an entity, ascending: what it makes, what it uses and the speed that
@@ -291,6 +294,7 @@ impl SimSnapshot {
             has_money: false,
             credits: Vec::new(),
             stalled: Vec::new(),
+            hidden: Vec::new(),
             has_power: false,
             power: Vec::new(),
             factories: Vec::new(),
@@ -581,6 +585,11 @@ impl SimSnapshot {
         }
         self.stalled.clear();
         self.stalled.extend_from_slice(world.stalled());
+        self.hidden.clear();
+        if world.has_cover() {
+            let ids = self.views.iter().map(|v| v.id);
+            self.hidden.extend(ids.filter(|&id| world.is_hidden(id)));
+        }
         // Power (WP6.4): what each player makes and uses, and the speed that follows. The numbers are
         // the world's; nothing is counted here.
         self.has_power = world.power_rules().is_some();
@@ -1139,6 +1148,11 @@ impl SimSnapshot {
         v: &EntityView,
     ) -> sf_data::damage::Stage {
         damage.stage(v.hp, self.max_hp(v))
+    }
+
+    /// Whether the entity is unseen by other players where it stands (WP12.9-7).
+    pub fn is_hidden(&self, id: EntityId) -> bool {
+        self.hidden.contains(&id)
     }
 
     /// The current order of an entity; `None` for a stale id.
