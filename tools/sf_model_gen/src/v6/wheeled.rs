@@ -23,6 +23,9 @@ use crate::models::{both_sides, team_strip};
 use crate::palette::{Palette, slot::*};
 use crate::units::{Style, ring};
 
+/// The tone of burnt-out glass: dark enough that the wreck's paint draws it as a hole (`burnt.hole_tone`).
+const BURNT_OUT: u16 = 90;
+
 /// The five kinds this module builds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -105,6 +108,7 @@ pub fn model(stem: &str) -> Model {
             style,
             neutral: faction == "neutral",
             lod,
+            dead: false,
         };
         let hull = match kind {
             Kind::LightTransport => b.light_transport(),
@@ -141,6 +145,8 @@ pub(super) struct Builder<'a> {
     /// The neutral truck: wood is the accent slot, glass a dark paint.
     pub neutral: bool,
     pub lod: Lod,
+    /// The wreck of the vehicle (`v6/wreck/wheeled.rs`): no tyres, black windows, no loose gear, the crane fallen.
+    pub dead: bool,
 }
 
 type Rings = Vec<(Vec<[i32; 2]>, i32)>;
@@ -231,7 +237,9 @@ impl Builder<'_> {
             z1,
             if style == Style::Round { ACCENT } else { PAINT },
         );
-        if style == Style::Round {
+        if self.dead {
+            m.toned(BURNT_OUT)
+        } else if style == Style::Round {
             m
         } else {
             m.toned(520)
@@ -280,7 +288,7 @@ impl Builder<'_> {
 
     /// A window across a side wall at `z` (the right wall; mirror it): the style's glass in its frame.
     pub(super) fn side_window(&self, z: i32, x: (i32, i32), y: (i32, i32)) -> Mesh {
-        window_z(
+        let m = window_z(
             if self.neutral {
                 Style::Angular
             } else {
@@ -290,7 +298,8 @@ impl Builder<'_> {
             z,
             x,
             y,
-        )
+        );
+        if self.dead { m.toned(BURNT_OUT) } else { m }
     }
 
     /// The tyres on the right side (mirror them): the kit's tread on a rubber tyre with a flat metal face and a hub
@@ -300,6 +309,9 @@ impl Builder<'_> {
         let z_in = self.look.z_out - w;
         let lod = self.lod;
         let mut m = Mesh::new();
+        if self.dead {
+            return m;
+        }
         for &x in xs {
             let mut t = if lod.has(0) {
                 lathe_z(
@@ -334,6 +346,9 @@ impl Builder<'_> {
     /// The whip antenna of the kit, and in the far level (where the kit drops it) a thin box of the same height, so the
     /// bounds of level 2 stay near those of level 0 (the checker's `lod-size` rule).
     pub(super) fn whip(&self, at: [i32; 3], height: i32) -> Mesh {
+        if self.dead {
+            return Mesh::new();
+        }
         if self.lod.has(1) {
             return stowage::antenna(self.k, self.lod, at, height);
         }
@@ -395,7 +410,7 @@ impl Builder<'_> {
     /// A mirror: a stalk with a small box.
     pub(super) fn mirror(&self, x: i32, y: i32, z: i32) -> Mesh {
         let mut m = Mesh::new();
-        if !self.lod.has(0) {
+        if !self.lod.has(0) || self.dead {
             return m;
         }
         m.add(plain_box([x - 20, y, z], [x + 20, y + 300, z + 20], METAL));
@@ -410,7 +425,7 @@ impl Builder<'_> {
     /// An amber warning lamp on a roof.
     pub(super) fn lamp(&self, at: P) -> Mesh {
         let mut m = Mesh::new();
-        if self.lod.has(0) {
+        if self.lod.has(0) && !self.dead {
             m.add(lathe(&[(60, 0), (60, 90)], 8, &[ACCENT], Some(ACCENT), None).moved(at));
         }
         m
@@ -446,7 +461,9 @@ impl Builder<'_> {
 
     /// A wooden crate (the neutral truck's cargo) or an ammunition crate (the kit's) at `at`.
     pub(super) fn crate_box(&self, at: P) -> Mesh {
-        if self.neutral {
+        if self.dead {
+            Mesh::new()
+        } else if self.neutral {
             let (x, y, z) = self.k.stowage.crate_box;
             let mut m = plain_box(at, [at[0] + x, at[1] + y, at[2] + z], ACCENT);
             if self.lod.has(0) {
@@ -468,6 +485,9 @@ impl Builder<'_> {
 
     /// A tarp of the model's wood/stowage colour (the kit's tarp is stowage brown; the neutral truck's is accent).
     pub(super) fn tarp(&self, at: P, size: (i32, i32)) -> Mesh {
+        if self.dead {
+            return Mesh::new();
+        }
         let m = stowage::tarp(self.k, self.lod, at, size);
         if self.neutral {
             m.recoloured(STOWAGE, ACCENT)
@@ -478,6 +498,9 @@ impl Builder<'_> {
 
     /// A bedroll of the model's colour.
     pub(super) fn bedroll(&self, at: P) -> Mesh {
+        if self.dead {
+            return Mesh::new();
+        }
         let m = stowage::bedroll(self.k, self.lod, at);
         if self.neutral {
             m.recoloured(STOWAGE, ACCENT)
@@ -639,8 +662,10 @@ impl Builder<'_> {
         let ring_x = d("ring_x");
         hull.add(stowage::cupola(k, lod, [ring_x, roof, 0]));
         let gun_y = roof + k.stowage.cupola_mm.1;
-        hull.add(stowage::pintle_mg(k, lod, [ring_x + 60, gun_y + 20, 0]));
-        if lod.has(1) {
+        if !self.dead {
+            hull.add(stowage::pintle_mg(k, lod, [ring_x + 60, gun_y + 20, 0]));
+        }
+        if lod.has(1) && !self.dead {
             hull.add(plain_box(
                 [ring_x + 330, gun_y - 40, -300],
                 [ring_x + 360, gun_y + 260, 300],
@@ -934,7 +959,9 @@ impl Builder<'_> {
         hull.add(stowage::jerrycan(k, lod, [bow - 1000, rim + 60, hz - 520]));
         hull.add(stowage::jerrycan(k, lod, [bow - 1000, rim + 60, -hz + 180]));
         // The roof: a dish, a whip antenna, a round hatch, a spotlight; lamps on the bow.
-        hull.add(stowage::dish(k, lod, [cab_back - 40, cab_roof, 0]));
+        if !self.dead {
+            hull.add(stowage::dish(k, lod, [cab_back - 40, cab_roof, 0]));
+        }
         hull.add(self.whip([cab_back - 500, cab_roof, 600], 1300));
         if lod.has(0) {
             hull.add(hatch([cab_front - 900, cab_roof, 0], 330, 16, PAINT2));
@@ -1135,28 +1162,29 @@ impl Builder<'_> {
             [cx + 170, pivot + 200, 170],
             PAINT,
         ));
+        let mut crane = Mesh::new();
         let boom = [
             [cx - 120, pivot - 100],
             [cx + 150, pivot + 160],
             [cx + 1900, tip + 140],
             [cx + 1900, tip - 120],
         ];
-        hull.add(extrude_z1(&boom, -140, 140, PAINT));
+        crane.add(extrude_z1(&boom, -140, 140, PAINT));
         if lod.has(1) {
             // The jib's head and the cable with its hook.
-            hull.add(plain_box(
+            crane.add(plain_box(
                 [cx + 1760, tip - 220, -190],
                 [cx + 2040, tip + 220, 190],
                 PAINT2,
             ));
-            hull.add(
+            crane.add(
                 lathe(&[(30, 0), (30, 1000)], 4, &[METAL], None, None).moved([
                     cx + 1900,
                     tip - 1240,
                     0,
                 ]),
             );
-            hull.add(plain_box(
+            crane.add(plain_box(
                 [cx + 1840, tip - 1380, -70],
                 [cx + 1960, tip - 1240, 70],
                 METAL,
@@ -1164,19 +1192,28 @@ impl Builder<'_> {
         }
         if lod.has(0) {
             // A hydraulic ram under the boom, and its hose.
-            hull.add(
+            crane.add(
                 lathe_x(&[(70, 0), (70, 1300)], 8, &[METAL], Some(METAL), None).moved([
                     cx + 100,
                     deck + 900,
                     -230,
                 ]),
             );
-            hull.add(plain_box(
+            crane.add(plain_box(
                 [cx - 260, deck + 480, -230],
                 [cx - 200, deck + 1200, -170],
                 RUBBER,
             ));
         }
+        if self.dead {
+            // The arm has fallen to the side and lies lower.
+            crane = crane
+                .moved([-cx, -pivot, 0])
+                .turned(2, -1, 9)
+                .turned(1, 1, 3)
+                .moved([cx, pivot, 0]);
+        }
+        hull.add(crane);
         // On the bed: a spare tyre lying flat, tool boxes, crates behind the cab, a stabiliser jack at the back.
         if lod.has(1) {
             hull.add(
@@ -1237,7 +1274,8 @@ impl Builder<'_> {
         // Boom stripes lie on the arm's sides between its lower and upper edge.
         let lerp =
             |a: (i32, i32), b: (i32, i32), x: i32| a.1 + (b.1 - a.1) * (x - a.0) / (b.0 - a.0);
-        for (x0, x1) in lod_stripes(l.stripes("boom"), lod) {
+        let boom_stripes: &[(i32, i32)] = if self.dead { &[] } else { l.stripes("boom") };
+        for (x0, x1) in lod_stripes(boom_stripes, lod) {
             let lo = |x: i32| {
                 lerp(
                     (cx + 150, pivot + 160 - 260),

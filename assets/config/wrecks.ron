@@ -30,6 +30,13 @@
         (unit: "siege_artillery", faction: Some(Veyran), model: "set_v6/veyran_wreck_siege_artillery.glb", ways: [turret_twisted, barrel_droop, side_torn]),
         (unit: "harvester", faction: Some(Meridian), model: "set_v6/meridian_wreck_harvester.glb", ways: [side_torn]),
         (unit: "harvester", faction: Some(Veyran), model: "set_v6/veyran_wreck_harvester.glb", ways: [side_torn]),
+        // WP11.12n-6: the wheeled vehicles (no turret).
+        (unit: "light_transport", faction: Some(Meridian), model: "set_v6/meridian_wreck_light_transport.glb", ways: [side_torn]),
+        (unit: "amphibious_transport", faction: Some(Meridian), model: "set_v6/meridian_wreck_amphibious_transport.glb", ways: [side_torn]),
+        (unit: "repair_truck", faction: Some(Meridian), model: "set_v6/meridian_wreck_repair_truck.glb", ways: [side_torn]),
+        (unit: "repair_truck", faction: Some(Veyran), model: "set_v6/veyran_wreck_repair_truck.glb", ways: [side_torn]),
+        (unit: "transport_truck", faction: Some(Veyran), model: "set_v6/veyran_wreck_transport_truck.glb", ways: [side_torn]),
+        (unit: "supply_truck", faction: Some(Neutral), model: "set_v6/neutral_wreck_supply_truck.glb", ways: [side_torn]),
     ],
     // How far each way of breaking goes (WP11.12n-4), degrees and millimetres, each a range `(from, to)`; where in it a
     // wreck lies comes from the same hash as its way. All of it is on top of the lean and droop baked into the models.

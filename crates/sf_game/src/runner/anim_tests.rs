@@ -287,9 +287,12 @@ const PAINTED_UNITS_AND_STRUCTURES: [&str; 86] = [
     "meridian_vehicle_factory_heavily_damaged",
     "meridian_vehicle_factory_ruin",
     "meridian_vehicle_factory_scaffolding",
+    "meridian_wreck_amphibious_transport",
     "meridian_wreck_harvester",
     "meridian_wreck_heavy_tank",
     "meridian_wreck_light_tank",
+    "meridian_wreck_light_transport",
+    "meridian_wreck_repair_truck",
     "meridian_wreck_siege_artillery",
     "neutral_civilian",
     "neutral_ferry",
@@ -303,6 +306,7 @@ const PAINTED_UNITS_AND_STRUCTURES: [&str; 86] = [
     "neutral_rubble_4x5",
     "neutral_supply_truck",
     "neutral_technician",
+    "neutral_wreck_supply_truck",
     "veyran_combat_engineer",
     "veyran_demolition_team",
     "veyran_engineer",
@@ -321,7 +325,9 @@ const PAINTED_UNITS_AND_STRUCTURES: [&str; 86] = [
     "veyran_wreck_harvester",
     "veyran_wreck_heavy_tank",
     "veyran_wreck_light_tank",
+    "veyran_wreck_repair_truck",
     "veyran_wreck_siege_artillery",
+    "veyran_wreck_transport_truck",
 ];
 
 /// The 40 prop models of art set v6 (WP11.12o: the 13 props and the damage stages of the ten that fall), sorted:
