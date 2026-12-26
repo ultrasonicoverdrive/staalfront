@@ -7,7 +7,10 @@
 //! with the simulation's own disc (`sf_sim::Mask`).
 //!
 //! The mission. The shipped file, or a copy with units moved, taken out or a trigger added, so that one rule can be
-//! looked at alone. No full game is recorded here.
+//! looked at alone.
+//!
+//! Whole games (WP12.9-6), with player orders only: the pinned win and loss (`assets/scenarios/f1_m02_*`) and what
+//! fighting through costs.
 
 mod common;
 #[path = "common/shipped.rs"]
@@ -16,15 +19,19 @@ mod shipped;
 use std::collections::{BTreeSet, VecDeque};
 use std::path::PathBuf;
 
-use common::TempDir;
+use common::saves::{DECIDED, ENGAGED, FOG, MATCH_BEGUN, expected, run_through_saves_until};
+use common::{TempDir, scenario_path};
 use sf_data::map::Map;
 use sf_data::mission::{Event, MissionDef, TeamOrder};
 use sf_data::movement::MovementCosts;
 use sf_data::props::{Blocks, PropDefs, PropsFile};
 use sf_data::units::UnitDefs;
+use sf_headless::scenario::Scenario;
 use sf_math::{Fx, Vec2};
 use sf_sim::triggers::TriggerNote;
-use sf_sim::{Cell, Command, EntityId, MatchResult, Order, PlayerId, Verdict, Visibility};
+use sf_sim::{
+    Cell, Command, EntityId, MatchResult, Order, PlayerId, Tick, Verdict, Visibility, World,
+};
 use shipped::{Game, assets, game, read_match};
 
 #[allow(dead_code)]
@@ -517,6 +524,8 @@ struct Play {
     g: Game,
     texts: Vec<String>,
     said: Vec<(u64, String)>,
+    /// Every command given, with the tick it was given in.
+    given: Vec<(u64, Command)>,
 }
 
 impl Play {
@@ -526,6 +535,7 @@ impl Play {
             g,
             texts,
             said: Vec::new(),
+            given: Vec::new(),
         };
         // `game` gives the world after its first tick.
         play.listen();
@@ -542,6 +552,8 @@ impl Play {
     }
 
     fn step(&mut self, commands: &[Command]) {
+        let now = self.tick();
+        self.given.extend(commands.iter().map(|c| (now, c.clone())));
         self.g.step(Some((P0, commands)));
         self.listen();
     }
@@ -1184,5 +1196,416 @@ fn the_charge_reaches_both_transmitters_from_every_side_they_are_walked_to() {
             p.run(600);
             assert_eq!(p.hp(name), None, "{name} from {from:?}");
         }
+    }
+}
+
+// --- Whole games (WP12.9-6) ---------------------------------------------------------------------------------
+
+/// The longest a game of the plans below is let run.
+const BOUND: u64 = 12_000;
+const SCOUTS: [&str; 2] = ["scout_1", "scout_2"];
+const ENGINEERS: [&str; 2] = ["eng_1", "eng_2"];
+const RIFLES: [&str; 4] = ["rifle_1", "rifle_2", "rifle_3", "rifle_4"];
+const SHOOTERS: [&str; 6] = [
+    "rifle_1", "rifle_2", "rifle_3", "rifle_4", "scout_1", "scout_2",
+];
+/// The engineers and the riflemen.
+const STRIKE: [&str; 6] = ["eng_1", "eng_2", "rifle_1", "rifle_2", "rifle_3", "rifle_4"];
+const WHOLE_MAP: Area = ((0, 0), (63, 63));
+
+impl Play {
+    fn over(&self) -> bool {
+        self.verdict().is_some() || self.tick() >= BOUND
+    }
+
+    fn losses(&self) -> (u32, u32) {
+        let tally = |p| self.g.world.tally_of(p).losses;
+        (tally(P0), tally(P1))
+    }
+
+    fn at_cell(&self, id: EntityId) -> Option<At> {
+        let v = self.g.world.snapshot().get(id)?;
+        Some((v.pos.x.floor_int() as i32, v.pos.y.floor_int() as i32))
+    }
+
+    fn living<'a>(&self, names: &[&'a str]) -> Vec<&'a str> {
+        let alive = names.iter().copied().filter(|n| self.hp(n).is_some());
+        alive.collect()
+    }
+
+    /// Waits until `done`, the end of the game or the bound.
+    fn wait(&mut self, done: impl Fn(&Play) -> bool) {
+        while !self.over() && !done(self) {
+            self.step(&[]);
+        }
+    }
+
+    /// Sends the living of `names` to the middle of a cell.
+    fn send(&mut self, names: &[&str], (x, y): At) {
+        let names = self.living(names);
+        if !names.is_empty() && !self.over() {
+            let at = |c: i32| Fx::from_ratio(i64::from(c) * 10 + 5, 10);
+            self.order(&names, Order::Move(Vec2::new(at(x), at(y))));
+        }
+    }
+
+    /// Waits until the living of `names` are within two cells of `to`.
+    fn arrive(&mut self, names: &[&str], (x, y): At) {
+        self.wait(|p| {
+            p.living(names).iter().all(|n| {
+                let (cx, cy) = p.at_cell(p.object(n)).unwrap();
+                (cx - x).abs() <= 2 && (cy - y).abs() <= 2
+            })
+        });
+    }
+
+    fn go(&mut self, names: &[&str], to: At) {
+        self.send(names, to);
+        self.arrive(names, to);
+    }
+
+    /// The soldiers and tanks of the garrison in `area`.
+    fn hostiles(&self, area: Area) -> Vec<(EntityId, At)> {
+        let kind = |role| self.g.defs.kind_of(role).unwrap();
+        let kinds = [kind("rifleman"), kind("light_tank")];
+        self.g
+            .world
+            .snapshot()
+            .iter()
+            .filter(|v| v.owner == P1 && kinds.contains(&v.kind.0))
+            .filter_map(|v| Some((v.id, self.at_cell(v.id)?)))
+            .filter(|(_, c)| f1_m02::within(*c, area))
+            .collect()
+    }
+
+    /// The men of the patrol: the garrison's that are not named guards.
+    fn patrol(&self) -> Vec<At> {
+        let guards = GUARDS.map(|name| self.object(name));
+        let men = self.hostiles(WHOLE_MAP).into_iter();
+        men.filter(|h| !guards.contains(&h.0))
+            .map(|h| h.1)
+            .collect()
+    }
+
+    /// All of `names` attack one hostile after another until `area` is empty, the nearest to the first man first.
+    fn clear(&mut self, names: &[&str], area: Area) {
+        let mut target = None;
+        loop {
+            let men = self.living(names);
+            let hostiles = self.hostiles(area);
+            if self.over() || men.is_empty() || hostiles.is_empty() {
+                return;
+            }
+            if target.is_some_and(|t| hostiles.iter().any(|h| h.0 == t)) {
+                self.step(&[]);
+                continue;
+            }
+            let (x, y) = self.at_cell(self.object(men[0])).unwrap();
+            let far = |c: At| (c.0 - x).pow(2) + (c.1 - y).pow(2);
+            let next = hostiles.iter().min_by_key(|h| far(h.1)).unwrap().0;
+            target = Some(next);
+            self.order(&men, Order::Attack(next));
+        }
+    }
+
+    /// The engineers set the charge on a transmitter.
+    fn charge(&mut self, object: &str) {
+        let names = self.living(&ENGINEERS);
+        if names.is_empty() || self.over() || self.hp(object).is_none() {
+            return;
+        }
+        let target = self.object(object);
+        self.order(&names, Order::Attack(target));
+        self.wait(|p| p.hp(object).is_none() || p.living(&ENGINEERS).is_empty());
+    }
+}
+
+/// The win, after the walkthrough of the design: the scouts lead, the riflemen take the west gate while the patrol
+/// is at the north one, the engineers charge the mast from the south when the patrol has its back turned, the yard
+/// is taken from the east side of the map, away from the road, and the channel leads out.
+fn sneak_in(p: &mut Play) {
+    p.send(&SCOUTS, (30, 25));
+    p.send(&ENGINEERS, (33, 34));
+    p.go(&RIFLES, (32, 25));
+    p.wait(|p| p.patrol().iter().all(|c| c.1 <= 21));
+    p.go(&RIFLES, (35, 26));
+    p.clear(&RIFLES, ((36, 23), (40, 29)));
+    p.send(&RIFLES, (29, 25));
+    p.send(&SCOUTS, (28, 25));
+    p.go(&ENGINEERS, (44, 34));
+    p.wait(|p| p.patrol().iter().all(|c| c.1 <= 23));
+    p.charge("mast");
+    // Out to the south through the fence, and round to the yard.
+    p.send(&ENGINEERS, (44, 34));
+    p.send(&RIFLES, (40, 34));
+    p.send(&SCOUTS, (30, 34));
+    p.arrive(&ENGINEERS, (44, 34));
+    p.send(&SCOUTS, (30, 46));
+    p.send(&ENGINEERS, (60, 34));
+    p.go(&RIFLES, (34, 38));
+    p.go(&RIFLES, (56, 38));
+    p.go(&RIFLES, (60, 18));
+    p.arrive(&ENGINEERS, (60, 34));
+    p.clear(&RIFLES, ((48, 7), (60, 16)));
+    p.go(&RIFLES, (53, 14));
+    p.charge("hidden_set");
+    p.go(&STRIKE, (62, 14));
+    p.go(&STRIKE, (61, 45));
+    p.send(&STRIKE, (44, 46));
+    p.wait(|_| false);
+}
+
+/// The loss: everybody walks up the path and on to the mast, past the guards of the west gate.
+fn walk_in(p: &mut Play) {
+    p.go(&TEAM, (33, 25));
+    p.send(&SHOOTERS, (44, 29));
+    p.charge("mast");
+    p.wait(|_| false);
+}
+
+/// No sneaking: `shooters` take the west gate and the compound as they come, then the yard round the north gate,
+/// and everybody goes home along the east side.
+fn fight_from_the_gate(p: &mut Play, shooters: &[&str]) {
+    p.send(&ENGINEERS, (28, 25));
+    p.go(shooters, (33, 25));
+    p.go(shooters, (35, 26));
+    p.clear(shooters, ((35, 22), (43, 30)));
+    p.clear(shooters, ((35, 20), (51, 31)));
+    p.charge("mast");
+    p.go(shooters, (40, 13));
+    p.send(&ENGINEERS, (40, 13));
+    p.go(shooters, (48, 12));
+    p.clear(shooters, ((48, 7), (60, 16)));
+    p.arrive(&ENGINEERS, (40, 13));
+    p.charge("hidden_set");
+    p.go(&TEAM, (58, 18));
+    p.go(&TEAM, (58, 46));
+    p.send(&TEAM, (44, 46));
+    p.wait(|_| false);
+}
+
+/// No sneaking: the yard first, straight across the map, then the compound from the south.
+fn fight_the_yard_first(p: &mut Play, shooters: &[&str]) {
+    p.send(&ENGINEERS, (8, 46));
+    p.go(shooters, (8, 46));
+    p.go(shooters, (62, 45));
+    p.arrive(&ENGINEERS, (8, 46));
+    p.send(&ENGINEERS, (60, 45));
+    p.go(shooters, (61, 14));
+    p.clear(shooters, ((48, 7), (60, 16)));
+    p.charge("hidden_set");
+    p.go(shooters, (50, 33));
+    p.clear(shooters, ((35, 20), (51, 31)));
+    p.charge("mast");
+    p.go(&TEAM, (45, 33));
+    p.go(&TEAM, (45, 46));
+    p.wait(|_| false);
+}
+
+fn played(plan: impl Fn(&mut Play)) -> Play {
+    let mut p = Edit::shipped().play();
+    plan(&mut p);
+    p
+}
+
+/// The balance of the design: fighting through can win, but it costs at least half of the team. State-driven, no tick
+/// pinned (`docs/rules/mission_f1_m02.md` has the measured numbers).
+#[test]
+fn fighting_instead_of_sneaking_is_paid_for() {
+    let sneak = played(sneak_in);
+    assert_eq!(sneak.verdict(), Some(Verdict::Won(P0)));
+    assert_eq!(sneak.losses().0, 0);
+    for (name, p) in [
+        (
+            "gate, riflemen",
+            played(|p| fight_from_the_gate(p, &RIFLES)),
+        ),
+        ("gate, six", played(|p| fight_from_the_gate(p, &SHOOTERS))),
+        (
+            "yard, riflemen",
+            played(|p| fight_the_yard_first(p, &RIFLES)),
+        ),
+        ("yard, six", played(|p| fight_the_yard_first(p, &SHOOTERS))),
+    ] {
+        println!(
+            "{name}: {:?} at tick {}, alarm {}, losses {:?}",
+            p.verdict(),
+            p.tick(),
+            p.variable("alarm_level"),
+            p.losses()
+        );
+        assert!(p.verdict().is_some(), "{name}");
+        assert!(p.losses().0 >= 4, "{name}");
+    }
+}
+
+// --- The pinned games ---------------------------------------------------------------------------------------
+
+/// The tick `f1_m02_win` is won in.
+const WON: u64 = 6_925;
+/// The tick `f1_m02_loss` is lost in, and the player's losses.
+const LOST_AT: u64 = 942;
+const LOSS_LOSSES: u32 = 8;
+
+fn pinned_scenario(name: &str) -> Scenario {
+    Scenario::load(&scenario_path(&format!("{name}.ron"))).unwrap()
+}
+
+#[test]
+fn the_pinned_games_play_the_shipped_mission() {
+    // Only the definitions are frozen; when the mission or its props change, copy them and pin the games again.
+    for (frozen, shipped) in [
+        ("mission.ron", mission_path()),
+        ("props.ron", dir().join("props.ron")),
+    ] {
+        let frozen = std::fs::read_to_string(scenario_path(&format!("f1_m02_win_defs/{frozen}")));
+        let shipped_text = std::fs::read_to_string(&shipped).unwrap();
+        assert!(frozen.unwrap() == shipped_text, "{}", shipped.display());
+    }
+    // Both games are one world but for the commands.
+    let world = |name: &str| {
+        let s = pinned_scenario(name).build_fresh_world().unwrap();
+        s.rules_digest()
+    };
+    assert_eq!(world("f1_m02_win"), world("f1_m02_loss"));
+}
+
+/// The pinned game `name` to its end: the world, the last checksum.
+fn run_pinned(name: &str) -> (World, u64) {
+    run_scenario(name, &pinned_scenario(name))
+}
+
+fn run_scenario(name: &str, s: &Scenario) -> (World, u64) {
+    let mut w = s.build_world().unwrap();
+    let mut arrivals = s.arrivals();
+    let mut last = w.checksum();
+    for _ in 0..s.ticks {
+        arrivals.schedule_due(&mut w).unwrap();
+        last = w.step().checksum;
+    }
+    println!(
+        "{name}: {:?}, checksum {last:#018x}, losses {} and {}, variables {:?}",
+        w.match_result(),
+        w.tally_of(P0).losses,
+        w.tally_of(P1).losses,
+        w.trigger_variables()
+    );
+    (w, last)
+}
+
+fn variable_of(w: &World, name: &str) -> i32 {
+    let at = mission().variables.iter().position(|v| v.name == name);
+    w.trigger_variables()[at.unwrap()]
+}
+
+#[test]
+fn the_script_wins_in_the_pinned_tick() {
+    let (w, last) = run_pinned("f1_m02_win");
+    assert_eq!(
+        w.match_result(),
+        Some(MatchResult {
+            tick: Tick(WON),
+            verdict: Verdict::Won(P0),
+        })
+    );
+    assert_eq!(w.tally_of(P0).losses, 0);
+    assert_eq!(w.tally_of(P1).losses, 6, "the gate, the yard, two sets");
+    for (name, value) in [
+        ("alarm_level", 4),
+        ("civilians_killed", 0),
+        ("evidence_m02_frequency", 1),
+        ("objective_a", 2),
+        ("objective_b", 2),
+        ("objective_d", 2),
+    ] {
+        assert_eq!(variable_of(&w, name), value, "{name}");
+    }
+    assert_eq!(last, expected("f1_m02_win"));
+}
+
+#[test]
+fn walking_in_loses_in_the_pinned_tick() {
+    let (w, last) = run_pinned("f1_m02_loss");
+    assert_eq!(
+        w.match_result(),
+        Some(MatchResult {
+            tick: Tick(LOST_AT),
+            verdict: Verdict::Won(P1),
+        })
+    );
+    assert_eq!(w.tally_of(P0).losses, LOSS_LOSSES);
+    assert_eq!(variable_of(&w, "engineers_dead"), 2);
+    assert_eq!(variable_of(&w, "mast_down"), 0);
+    assert_eq!(last, expected("f1_m02_loss"));
+}
+
+#[test]
+fn a_save_in_the_middle_ends_in_the_same_checksum() {
+    for name in ["f1_m02_win", "f1_m02_loss"] {
+        let claims = [MATCH_BEGUN, FOG, ENGAGED, DECIDED];
+        let last = run_through_saves_until(name, 97, u64::MAX, &claims).unwrap();
+        assert_eq!(last, expected(name), "{name}");
+    }
+}
+
+/// A command as a line of a scenario file.
+fn line(tick: u64, command: &Command) -> String {
+    let Command::Order {
+        ids,
+        order,
+        queued: false,
+    } = command
+    else {
+        panic!("no line for {command:?}");
+    };
+    let ids: Vec<String> = ids
+        .iter()
+        .map(|e| format!("Id({}, {})", e.index(), e.generation()))
+        .collect();
+    let ids = ids.join(", ");
+    let text = match order {
+        Order::Move(to) => format!(
+            "OrderMove(ids: [{ids}], target: ({}, {}))",
+            to.x.floor_int(),
+            to.y.floor_int()
+        ),
+        Order::Attack(t) => format!(
+            "OrderAttack(ids: [{ids}], target: ({}, {}))",
+            t.index(),
+            t.generation()
+        ),
+        other => panic!("no line for {other:?}"),
+    };
+    format!("        (tick: {tick}, player: 0, command: {text}),")
+}
+
+/// Plays the two plans on the shipped data and writes their commands into the scenario files, then prints the end
+/// each file comes to and its checksum.
+#[test]
+#[ignore = "writes; run it when the mission changes and the games are pinned again"]
+fn print_the_commands_of_the_pinned_games() {
+    for (name, plan) in [
+        ("f1_m02_win", sneak_in as fn(&mut Play)),
+        ("f1_m02_loss", walk_in),
+    ] {
+        let p = played(plan);
+        println!(
+            "{name} played: {:?} at tick {}, alarm {}, losses {:?}, said {:?}",
+            p.verdict(),
+            p.tick(),
+            p.variable("alarm_level"),
+            p.losses(),
+            p.said
+                .iter()
+                .map(|(t, s)| (*t, s.chars().take(24).collect::<String>()))
+                .collect::<Vec<_>>()
+        );
+        let lines: Vec<String> = p.given.iter().map(|(t, c)| line(*t, c)).collect();
+        let path = scenario_path(&format!("{name}.ron"));
+        let text = std::fs::read_to_string(&path).unwrap();
+        let head = text.split("    commands: [").next().unwrap();
+        let text = format!("{head}    commands: [\n{}\n    ],\n)\n", lines.join("\n"));
+        std::fs::write(&path, &text).unwrap();
+        run_scenario(name, &Scenario::load_text(&path, &text).unwrap());
     }
 }
