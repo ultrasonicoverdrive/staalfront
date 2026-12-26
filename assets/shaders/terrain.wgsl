@@ -905,7 +905,10 @@ fn wear_lanes(road: GroundEval, p: vec2<f32>, way: vec4<f32>, slow: f32, ragged:
     let band = (1.0 - rim * rim * (3.0 - 2.0 * rim)) * kept;
     // Long along the lane and narrow across it: the noise is read across by the distance to the middle.
     let streak = (value_noise(vec2<f32>(lane * 9.0, (p.x + 0.37 * p.y) * 0.45)) - 0.5) * runs;
-    let damp = (1.0 - smoothstep(0.3 * params.lane_damp.w, params.lane_damp.w, lane)) * (0.55 + 0.45 * slow) * runs;
+    let strip = (1.0 - smoothstep(0.3 * params.lane_damp.w, params.lane_damp.w, lane)) * (0.55 + 0.45 * slow);
+    // Its dark colour fades where the lanes end; the water below takes the strip as it is, or too little stands on any road
+    // (`standing_water_on_roads_stays_few`).
+    let damp = strip * runs;
     // Over long stretches the ruts are dark and damp. Water stands in short pieces of them, in the lower of the two, and in
     // the strip: it lies in few places (`the_wet_places_stay_few`), its rim ragged by a small noise.
     let askew = vec2<f32>(dot(p, vec2<f32>(0.848, 0.530)), dot(p, vec2<f32>(-0.530, 0.848)));
@@ -920,7 +923,7 @@ fn wear_lanes(road: GroundEval, p: vec2<f32>, way: vec4<f32>, slow: f32, ragged:
     let stones = smoothstep(0.42, 0.60, road.height + 0.25 * (grain - 0.5));
     let rut = moist * band * (0.6 + 0.4 * lower) * (1.0 - 0.25 * stones) * (0.8 + 0.4 * pool);
     // Where the road has no one direction there is no strip, and water stands wherever the ground is low.
-    let low = max(damp, 0.52 * (1.0 - runs)) * (1.25 - road.height);
+    let low = max(strip, 0.52 * (1.0 - runs)) * (1.25 - road.height);
     let under = 1.0 - params.splat_fray.w * stones;
     let wet = under * soaked * max(band * band * lower, smoothstep(params.lane_soak.z, params.lane_soak.w, low));
     let inside = (way.r - 0.5) * 2.0 * EDGE_M;

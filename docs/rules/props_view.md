@@ -140,6 +140,7 @@ Picture only; no rule changes.
   both stand (`prop_looks.ron` `joined`). On every map with stone walls. A piece takes the damage stage of one end only (the first in cell order), and it is
   gone as soon as either wall starts to fall.
 * **Tracks.** At a crossing the wheel bands keep their distance from the middle and fade, and a road gets a second lane
-  only from one and three quarters of a lane (`road_map.rs`); the damp strip fades with the bands where they end
-  (`terrain.wgsl`, no test pins this). On every map with roads. Known gap: where a road swells past
+  only from one and three quarters of a lane (`road_map.rs`); the dark colour of the damp strip fades where they end
+  (`terrain.wgsl`, no test pins this). The water in the strip is not faded: faded with it too, the roads of
+  `standing_water_on_roads_stays_few` hold 0.099 % water, under its floor of 0.1 %; unfaded 0.106 %. On every map with roads. Known gap: where a road swells past
   that, the bands still hook into each other (south-west arm of the crossroads of f1_m01).
