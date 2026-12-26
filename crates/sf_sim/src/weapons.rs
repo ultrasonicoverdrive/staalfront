@@ -1058,6 +1058,7 @@ pub(crate) fn update_all(
     arsenal: &mut Arsenal,
     tick: Tick,
     map: (u32, u32),
+    hidden: &[u32],
     record: Record,
 ) {
     arsenal.shots.clear();
@@ -1148,6 +1149,10 @@ pub(crate) fn update_all(
             ),
             _ => (None, false),
         };
+        // A unit that hides in cover (WP12.9-7) is fired at by nobody of another player, also one that
+        // had it as a target when it hid.
+        let victim = victim
+            .filter(|&j| e.owner[j] == e.owner[i] || hidden.binary_search(&(j as u32)).is_err());
         for (s, &at) in slots.iter().enumerate() {
             if at == NONE {
                 break;

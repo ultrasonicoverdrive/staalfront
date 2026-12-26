@@ -740,7 +740,7 @@ fn the_mission_loads_checks_and_is_what_the_design_asks_for() {
     );
 }
 
-/// The messages of the document, speaker in front; MSG_03 alone differs until a scout can hide (package 7).
+/// The messages of the document, speaker in front.
 #[test]
 fn the_messages_and_objectives_are_the_documents() {
     let path = assets().join("../content/missions/F1-M02.md");
@@ -755,9 +755,6 @@ fn the_messages_and_objectives_are_the_documents() {
         })
         .collect();
     assert_eq!(wanted.len(), 10);
-    wanted[2] = "MIRA: Watch the patrol and move when it turns its back. Then follow the drainage \
-                 channel east. Nobody watches it."
-        .to_string();
     let (objectives, mut said): (Vec<String>, Vec<String>) =
         sf_bridge::mission_messages(&mission())
             .into_iter()

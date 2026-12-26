@@ -241,6 +241,13 @@ pub fn with_match(
         .map_err(|e| format!("neutral players refused: {e}"))?
         .with_match(rules)
         .map_err(|e| format!("match rules refused: {e}"))?;
+    // Cover that hides (WP12.9-7), only for a mission that names some.
+    let world = match sf_bridge::mission_cover(def, defs)? {
+        Some(cover) => world
+            .with_cover(cover)
+            .map_err(|e| format!("cover rules refused: {e}"))?,
+        None => world,
+    };
     match sf_bridge::mission_triggers(def, defs)? {
         Some(triggers) => world
             .with_triggers(triggers)

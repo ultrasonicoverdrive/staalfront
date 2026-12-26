@@ -452,7 +452,10 @@ fn with_match_rules(world: Box<World>, loaded: &LoadedGame) -> Result<Box<World>
     let (def, defs) = (&loaded.def, &loaded.defs);
     let rules = sf_bridge::mission_rules(def, defs).map_err(sim)?;
     let world = then(world, |w| w.with_neutrals(&sf_bridge::neutral_players(def)))?;
-    let world = then(world, |w| w.with_match(rules))?;
+    let mut world = then(world, |w| w.with_match(rules))?;
+    if let Some(cover) = sf_bridge::mission_cover(def, defs).map_err(sim)? {
+        world = then(world, |w| w.with_cover(cover))?;
+    }
     match sf_bridge::mission_triggers(def, defs).map_err(sim)? {
         Some(triggers) => then(world, |w| w.with_triggers(triggers)),
         None => Ok(world),

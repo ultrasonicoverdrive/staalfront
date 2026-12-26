@@ -647,6 +647,36 @@ pub fn neutral_players(def: &MissionDef) -> Vec<sf_sim::PlayerId> {
         .collect()
 }
 
+/// The cover rules of a mission (WP12.9-7), for [`sf_sim::World::with_cover`]: the rectangles of the zones the
+/// mission names as cover and the kinds of `defs` with the flag `stealth_in_cover`, ascending. `None` when the
+/// mission names no cover or no kind has the flag: such a world is what it was, rules digest included.
+///
+/// A name that is not a zone of the mission is refused (a checked mission has none).
+pub fn mission_cover(
+    def: &MissionDef,
+    defs: &UnitDefs,
+) -> Result<Option<sf_sim::CoverRules>, String> {
+    let mut zones = Vec::new();
+    for name in &def.cover {
+        let z = def
+            .zones
+            .iter()
+            .find(|z| &z.name == name)
+            .ok_or_else(|| format!("mission \"{}\": cover: no zone \"{name}\"", def.name))?;
+        zones.push(sf_sim::triggers::Zone {
+            min: sf_sim::Cell::new(z.min.0, z.min.1),
+            max: sf_sim::Cell::new(z.max.0, z.max.1),
+        });
+    }
+    let kinds: Vec<Kind> = defs
+        .sim_units()
+        .iter()
+        .filter(|role| role.flags.stealth_in_cover)
+        .map(|role| Kind(role.kind))
+        .collect();
+    Ok((!zones.is_empty() && !kinds.is_empty()).then_some(sf_sim::CoverRules { zones, kinds }))
+}
+
 /// The match rules of a mission: every player that is not neutral takes part, with its goals. What a mission has on top of
 /// that (zones, variables, named objects, triggers, teams) is [`mission_triggers`].
 pub fn mission_rules(
