@@ -21,7 +21,7 @@ rectangle and no road is straight, and the files are the same on every machine.
 | ore | 25 cells on a rise north of the start: 25 x 120 = the document's 3000 credits |
 | roads | from the start to the crossroads at (32, 32), on to the east edge and to the north edge |
 | camp | a ring of stone wall round the crossroads |
-| farm | two barns with broken walls between the ore and the road |
+| farm | two ruined barns with broken walls between the ore and the road (ruins for the picture, `props_view.md`) |
 | hills | rock in patches in the north, with the north road between them |
 
 Terrain cells: grass 3563, road 205, rock 303, ore 25. Relief is gentle: the start and the junction are at height
@@ -125,7 +125,7 @@ Where version 1 differs from the document:
 * "Built" is remembered: a plant that is sold or destroyed later still counts, and so does a barracks. A player who
   loses the centre after having lost a barracks loses without MSG_08. That is the usual defeat, so most losses end without a
   spoken word; since WP12.8-8 the list shows the open objectives as failed. A message for every loss is still open.
-* The camp radio is a hut without a rule, and the two barns of the farm are whole.
+* The camp radio is a hut without a rule, and the two barns of the farm are ruins to look at only: the rules take them for whole houses.
 * What can be built (WP12.8-8): the roster of the mission file is the power plant, the barracks, the refinery, the rifleman and the harvester, as
   the document has it; the rest of the faction (the vehicle factory and the advanced defences among them) is not offered
   (`docs/rules/sidebar.md`, "What a mission offers"). The harvester has no tile and comes with the refinery.

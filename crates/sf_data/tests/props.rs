@@ -366,7 +366,7 @@ fn the_shipped_example_is_valid_on_the_map_it_is_next_to() {
 
 #[test]
 fn a_dressing_rectangle_that_is_empty_or_off_the_map_is_refused() {
-    for name in ["ditches", "scrub"] {
+    for name in ["ditches", "scrub", "ruins"] {
         let of =
             |cell: &str, size: &str| format!("(props: [], {name}: [(cell: {cell}, size: {size})])");
         check_file(&of("(6, 8)", "(4, 2)"), (10, 10)).unwrap();

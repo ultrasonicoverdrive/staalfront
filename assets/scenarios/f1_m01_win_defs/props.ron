@@ -330,4 +330,5 @@
         (def: "rock_small", cell: (42, 57), facing: 122),
         (def: "rock_small", cell: (47, 59), facing: 79),
     ],
+    ruins: [(cell: (15, 36), size: (8, 8))],
 )
