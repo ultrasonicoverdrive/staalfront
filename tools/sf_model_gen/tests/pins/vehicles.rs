@@ -581,6 +581,7 @@ fn is_no_vehicle(name: &str) -> bool {
         // WP11.12n-2: tests/pins/wreck.rs
         "meridian_wreck_",
         "veyran_wreck_",
+        "neutral_wreck_",
         // WP11.14l-1: tests/pins/ruin.rs
         "neutral_rubble_",
         "meridian_construction_center",
