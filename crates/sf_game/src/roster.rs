@@ -105,10 +105,6 @@ enum Source {
     Model(usize),
 }
 
-/// The most shapes the roles may take together with the primitives: a save writes the shape of a ghost as a byte. The pieces of
-/// the ruins (never a ghost), the outcrops and the parts of the bridges come after them, up to [`sf_render::MAX_SHAPES`].
-pub const MAX_ROLE_SHAPES: usize = 255;
-
 /// One role: what the game calls it and how it is drawn.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RoleLook {
@@ -431,7 +427,7 @@ impl Roster {
     /// one (or whose name the set does not have, which is a warning) gets the
     /// plain base shape of its `strategic_icon`.
     ///
-    /// Fails if the roles need more than [`MAX_ROLE_SHAPES`] shapes in all, and, with `use_models`, when
+    /// Fails if the roles and ruins need more than [`sf_render::MAX_SHAPES`] shapes in all, and, with `use_models`, when
     /// the `by_unit` table of `wrecks.ron` names a unit the definitions do not know (refused by name). A
     /// `by_unit` model that cannot be loaded is not a failure: it is a warning by name and the wreck of that
     /// unit takes its size class, while every other model stays. Without `use_models` the table is not read.
@@ -780,8 +776,7 @@ impl Roster {
         }
         // A structure with a ruin of its own (WP11.14l-5): refused by name when the structure is unknown; a model
         // that cannot be loaded is a warning and it leaves the rubble of its footprint. As `by_unit`, only with models.
-        // Loaded last: the ruins are no ghost, so their shapes come after [`MAX_ROLE_SHAPES`].
-        let before_ruins = loader.entries.len();
+        // Loaded last, so their shapes come after those of the roles.
         let mut ruin_by_unit: BTreeMap<(u16, Faction), u16> = BTreeMap::new();
         let ruins = if use_models {
             wreck_data.ruins.as_slice()
@@ -874,13 +869,6 @@ impl Roster {
         }
         let base_count = base.shape_count();
         let model_base = base_count + variants.len();
-        if model_base + before_ruins > MAX_ROLE_SHAPES {
-            return Err(format!(
-                "the roles need {} shapes, a save takes {}",
-                model_base + before_ruins,
-                MAX_ROLE_SHAPES
-            ));
-        }
         if model_base + entries.len() > sf_render::MAX_SHAPES {
             return Err(format!(
                 "the roles and ruins need {} shapes, a style takes {}",
@@ -1403,6 +1391,24 @@ mod tests {
         )
         .unwrap();
         (defs, roster)
+    }
+
+    /// WP13.1g: a ghost's shape is saved in two bytes, so only the style bounds the roster: it builds with more
+    /// than 255 shapes and is refused past 1024.
+    #[test]
+    fn the_roster_builds_past_255_shapes_up_to_the_style_limit() {
+        let padded = |n: usize| {
+            let mut shapes = base().shapes().to_vec();
+            shapes.resize(n, shapes[0]);
+            let style = base().with_shapes(shapes).unwrap();
+            let defs = UnitDefs::embedded();
+            Roster::build(&defs, &style, &icons(), &assets(), "", false)
+                .map(|roster| roster.style(&style).shape_count())
+        };
+        assert_eq!(sf_render::MAX_SHAPES, 1024);
+        assert!(padded(300).unwrap() > 300);
+        let e = padded(1024).unwrap_err();
+        assert!(e.ends_with("shapes, a style takes 1024"), "{e}");
     }
 
     /// WP0.114e: a second roster of the same files decodes no model file; the first may (or may not,

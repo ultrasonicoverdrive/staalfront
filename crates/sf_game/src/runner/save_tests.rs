@@ -455,9 +455,9 @@ fn a_damaged_or_unknown_host_section_is_refused() {
         r.load(&p).unwrap_err()
     };
     let e = try_bytes(&mut r, "v1.sfsave", &with_host_version(&bytes, 1));
-    assert!(e.ends_with("host format 1, this build reads 2"), "{e}");
+    assert!(e.ends_with("host format 1, this build reads 3"), "{e}");
     let e = try_bytes(&mut r, "v9.sfsave", &with_host_version(&bytes, 9));
-    assert!(e.ends_with("host format 9, this build reads 2"), "{e}");
+    assert!(e.ends_with("host format 9, this build reads 3"), "{e}");
     // A flipped byte in H: the hash says so.
     let h = host_body(&bytes);
     let mut flipped = bytes.clone();

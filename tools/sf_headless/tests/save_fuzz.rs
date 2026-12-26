@@ -375,12 +375,19 @@ fn sweep(names: &[&str], ticks: &[u64], flips: usize, cut_points: usize) -> Coun
     sweep_of(&saves(names, ticks), flips, cut_points)
 }
 
-/// The committed save file of world format 6 (`tests/fixtures/README.md`), loaded (migrated) as a [`Saved`]:
+/// The committed save file of world format 6 (`tests/fixtures/README.md`), loaded (migrated) as a [`Saved`].
+/// Its host version (2, refused since WP13.1g) is put to 3 in memory and the file sealed again, so the file
+/// mutants are not all refused at section `H`:
 /// its world section is mutated in format 6 and goes through `migrate` and `World::restore` (not through `savefile::load`: the format check against section `I` is not on the path of the world mutants, see `save.md`) (WP13.3b-2).
 fn v6_fixture() -> Arc<Saved> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/ai_raid_970_v6.sfsave");
-    let file = std::fs::read(path).unwrap();
+    let raw = std::fs::read(path).unwrap();
+    let mut parts = split(&raw, FILE_HEAD, raw.len() - 8);
+    let host = parts.last_mut().unwrap();
+    assert_eq!((host.tag, &host.body[..4]), (b'H', &2u32.to_le_bytes()[..]));
+    host.body[..4].copy_from_slice(&3u32.to_le_bytes());
+    let file = seal(&raw[..FILE_HEAD], &parts);
     let scenario = Scenario::load(&scenario_path("ai_raid.ron")).expect("the scenario loads");
     let fresh = scenario.build_fresh_world().unwrap();
     let identity = Identity::of_scenario(&scenario, &fresh);

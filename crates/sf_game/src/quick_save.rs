@@ -155,7 +155,10 @@ impl SaveFiles {
             let Some(time) = modified(&path) else {
                 continue;
             };
-            let Some(header) = header_of(&path) else {
+            let Some(header) = std::fs::read(&path)
+                .ok()
+                .and_then(|b| savefile::read_offered(&b).ok())
+            else {
                 continue;
             };
             if header.identity.name != name || header.identity.ai_level.as_deref() != ai_level {
@@ -326,7 +329,7 @@ fn read_row(path: &Path, match_exists: &dyn Fn(&str) -> bool) -> (RowStatus, Opt
     let Ok(bytes) = std::fs::read(path) else {
         return (RowStatus::Damaged, None);
     };
-    match savefile::read_header(&bytes) {
+    match savefile::read_offered(&bytes) {
         Ok(h) if h.identity.kind != SaveKind::Match => (RowStatus::Damaged, None),
         Ok(h) => {
             let missing = !match_exists(&h.identity.name);
