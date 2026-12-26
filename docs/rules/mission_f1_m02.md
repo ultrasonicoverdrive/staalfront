@@ -71,9 +71,9 @@ and along the service path after the alarm, is not part of this; the channel is 
 
 ## What is different from the design
 
-* **The fence** is the `fence` prop: it stops wheels, a tank crushes it (and is stopped by it for the pathfinder
-  only as far as crushing is not used), and **infantry walks through it** (`props.md`). The gates are where the
-  guards and the road are, not the only way in on foot.
+* **The fence** is the `fence` prop: it stops wheels, **infantry walks through it** (`props.md`), and a tank
+  drives through it, a little slowed, and crushes it. The gates are where the guards and the road are, not the only
+  way in. The map test shows a way for the tank that needs no crushing (the two gates).
 * **No water tower and no parked trucks** (no model). Walls north and east of the second set stand for the
   tower, three short walls in the yard for the trucks. "Under the water tower" is only a place.
 * **Sunk channel:** the bed is lower in the picture; it does not hide by itself. Its floor is the road terrain

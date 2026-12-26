@@ -350,7 +350,10 @@ fn the_channel_is_out_of_every_sight_and_leads_to_the_exit() {
     // And from the start into it without ever being in a guard's sight.
     let unwatched: BTreeSet<At> = g.open("foot", &[]).difference(&seen).copied().collect();
     let to = reached(&unwatched, point("p_player_start"));
-    assert!(to.contains(&point("p_exit")), "no unwatched way to the exit");
+    assert!(
+        to.contains(&point("p_exit")),
+        "no unwatched way to the exit"
+    );
     // The exit lies in its zone, on the footbridge.
     let exit = point("p_exit");
     assert!(f1_m02::within(exit, f1_m02::zone("z_exit")));
@@ -382,7 +385,5 @@ fn the_scrub_patches_are_bushes_on_the_service_path() {
     // Acceptance test 2 of the design: in the eastern patch a scout is within sight 5 of the patrol at the gate.
     let (gx, gy) = point("p_west_gate");
     let mask = sf_sim::Mask::new(5000);
-    assert!(
-        area(f1_m02::zone("z_scrub_east")).any(|(x, y)| mask.contains(x - gx, y - gy))
-    );
+    assert!(area(f1_m02::zone("z_scrub_east")).any(|(x, y)| mask.contains(x - gx, y - gy)));
 }
