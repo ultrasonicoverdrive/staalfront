@@ -6225,6 +6225,13 @@ from the menu its briefing comes only once it has one (`--briefing F1-M02` plays
 mission cannot be played). Ambience, music and effect cues in the scenes name no files and are silent. The voices were
 not judged by ear in this package. The image budget test of the briefings is removed (decision of 15-12-2026).
 
+### WP11.14v1 note: the Veyran power plant (26-12-2026, `wp/11.14v1-veyran-power`)
+
+* The first Veyran structure in the set and the game: concrete turbine hall, plate boiler block with a steel stack, two concrete cooling towers, transformer yard; all states and a cold ruin of its own. Recipe `v6/structures/veyran_power.rs`, sizes `veyran_power` of `structures_v6.ron`.
+* Broken Veyran states swap brick, timber and the brick-painted heaps for concrete and plate (`st_rubble`, `st_ash`); team marks are slanted broken stencil bands.
+* Meridian is unchanged (`the_whole_and_the_construction_stages_are_unchanged`: the seven old numbers stay).
+* Gaps: pipe, ladder and stencil offsets are literals in the recipe, not RON; the other six Veyran structures are still set v5.
+
 ### WP11.14v0 note: the Veyran shells (26-12-2026, `wp/11.14v0-veyran-shells`)
 
 * Shared Veyran shells (`v6/structures/veyran.rs`: concrete hall, plate shed, flat plate roof, lattice gantry) and two probes. Nothing of them is in the set or the game.

@@ -403,7 +403,7 @@ fn the_definitions_ask_for_a_picture_of_every_priced_role_with_a_model() {
         .iter()
         .find(|w| w.role == "power_plant" && w.faction == Faction::Veyran)
         .unwrap();
-    assert_eq!(pp.model, "set_v5/veyran_power_plant.glb");
+    assert_eq!(pp.model, "set_v6/veyran_power_plant.glb");
     assert_eq!(pp.file, "power_plant_veyran");
     // Every priced role of each faction is there, or draws as a shape.
     for d in defs.units() {

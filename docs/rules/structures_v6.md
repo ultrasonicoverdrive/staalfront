@@ -526,3 +526,10 @@ Shared pieces for the seven Veyran structures; none of them is in the set or the
 - **Rule:** a Veyran cold ruin takes the yard `veyran_<record>` only; without one it has none.
 - Pictures: `SF_OUT=<dir> cargo test -p sf_model_gen --test fast -- write_the_veyran_probes --ignored`, then
   `concept_views` with `SF_GLB` on the written files.
+
+## The Veyran power plant (WP11.14v1)
+
+- Kind 1, 2 x 3. `unit_defs.ron` names `set_v6/veyran_power_plant.glb`; `wrecks.ron` `ruins` names its cold ruin.
+- Anchors: `fx_steam_<i>` over a whole tower, `fx_fire_tank_<i>` on the floor of a broken one, `fx_chimney_0`, `light_door`, `light_flood_0`.
+- Damaged breaks a tower lip and holes the hall roof; heavily damaged breaks both towers low and tears the stack.
+- **Rule:** in the damaged, heavy and ruin states of a Veyran structure brick, plaster, stone, timber, char and rust of the shared pieces become concrete and plate (`states.rs::veyran_rubble`).

@@ -9,7 +9,7 @@ use crate::v6::props::geo::block;
 
 use super::pieces::{machine, tank};
 use super::veyran::{
-    Skin, concrete_hall, flat_roof, ladder, lattice_gantry, plate_shed, tooth_y, vent,
+    Skin, concrete_hall, flat_roof, ladder, lattice_gantry, plate_shed, stencil, tooth_y, vent,
 };
 use super::yard::{dirt, flat, pipe_run, stain};
 use super::{Built, Ctx, Faction, Structure};
@@ -65,13 +65,6 @@ fn apron(cx: &Ctx, s: Skin, (x0, z0, x1, z1): (i32, i32, i32, i32)) -> Mesh {
             i,
         ));
     }
-    m
-}
-
-/// A worn stencil mark on the apron: two bands with a gap, one panel.
-fn stencil(x: i32, z: i32, w: i32, d: i32, team: crate::kit::Mat) -> Mesh {
-    let mut m = flat((x, z, x + w, z + d * 3 / 5), 100, team, PLAIN);
-    m.add(flat((x, z + d * 7 / 10, x + w, z + d), 100, team, PLAIN));
     m
 }
 
@@ -195,7 +188,7 @@ pub fn hall(cx: &Ctx) -> Built {
             (-2500, -2900, -1400, 1300),
             (1500, -2900, 2600, -1300),
         ] {
-            cands.push(plate(x0, z0, x1, z1, h + 45));
+            cands.push(stencil(lod.0, x0, z0, x1 - x0, z1 - z0, h + 45, team));
         }
         for x in [-3500, 2500] {
             let mut m = block([x, h + 80, 2400], [x + 900, h + 420, 2425], team, PLAIN);
@@ -207,10 +200,10 @@ pub fn hall(cx: &Ctx) -> Built {
         }
     }
     for x in [-5100, -3600, 2600, 4200] {
-        cands.push(stencil(x, 5900, 900, 1300, team));
+        cands.push(stencil(lod.0, x, 5900, 900, 1300, 100, team));
     }
     for x in [-1900, 800] {
-        cands.push(stencil(x, 3000, 1100, 1400, team));
+        cands.push(stencil(lod.0, x, 3000, 1100, 1400, 100, team));
     }
     Built {
         fixtures: Vec::new(),
@@ -306,7 +299,7 @@ pub fn shed(cx: &Ctx) -> Built {
         }
     }
     for x in [-3100, -1800, 800, 2200] {
-        cands.push(stencil(x, 4200, 800, 1200, team));
+        cands.push(stencil(lod.0, x, 4200, 800, 1200, 100, team));
     }
     Built {
         fixtures: Vec::new(),

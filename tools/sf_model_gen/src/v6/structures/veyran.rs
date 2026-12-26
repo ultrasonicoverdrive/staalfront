@@ -917,3 +917,38 @@ pub fn ladder(cx: &Ctx, s: Skin, x: i32, z: i32, h: i32, out: i32) -> Mesh {
     }
     m
 }
+
+/// A worn stencil band on the ground or a flat roof at `y`, `w` by `d`: slanted bars with gaps, each broken once at
+/// its own place (WP11.14v1: a painted mark, not a blue rectangle).
+pub fn stencil(lod: u8, x: i32, z: i32, w: i32, d: i32, y: i32, team: Mat) -> Mesh {
+    // Far off a band is one patch.
+    if lod >= 2 {
+        let q = [
+            [x, y, z],
+            [x + w, y, z],
+            [x + w, y, z + d * 3 / 4],
+            [x, y, z + d * 3 / 4],
+        ];
+        let mut m = Mesh::new();
+        m.face(&q, team, [0, 1, 0]);
+        return m;
+    }
+    let mut m = Mesh::new();
+    let n = (d / if lod == 0 { 420 } else { 800 }).max(1);
+    let (step, skew) = (d / n, (w / 6).min(d / n));
+    let bar = step * 6 / 10;
+    for i in 0..n {
+        let z0 = z + i * step;
+        let h = crate::stages::hash((x as u32) ^ (z0 as u32).wrapping_mul(31));
+        let cut = w * (350 + (h % 350) as i32) / 1000;
+        for (a, b) in [(0, cut - 60), (cut + 60, w - (h >> 7) as i32 % (w / 8))] {
+            let at = |u: i32, v: i32| [x + u, y, z0 + v + skew * u / w];
+            m.face(
+                &[at(a, 0), at(b, 0), at(b, bar), at(a, bar)],
+                team,
+                [0, 1, 0],
+            );
+        }
+    }
+    m
+}
