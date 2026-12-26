@@ -13,7 +13,9 @@ use serde::Deserialize;
 
 use super::kit::running_gear as gear;
 use super::kit::{VehicleConfig, plain_box, plates, stowage};
-use super::wreck_plan::{HEAVY, Hang, Hatch, LIGHT, Plan};
+use super::wreck_plan::{
+    HARVESTER_ANGULAR, HARVESTER_ROUND, HEAVY, Hang, Hatch, LIGHT, Plan, SIEGE,
+};
 use super::{heavy_tank, tracked};
 use crate::kit::{Lod, Mat, Mesh, Model, Node, P, extrude_z1, frame, lathe, loft, ngon, shifted};
 use crate::paint::burnt::Burnt;
@@ -23,12 +25,18 @@ use crate::units::Style;
 /// The shipped file.
 pub const WRECK_RON: &str = include_str!("../../../../assets/design/wreck_v6.ron");
 
+mod other;
+
 /// The stems of the wrecks, Meridian first within each kind.
-pub const STEMS: [&str; 4] = [
+pub const STEMS: [&str; 8] = [
     "meridian_wreck_heavy_tank",
     "veyran_wreck_heavy_tank",
     "meridian_wreck_light_tank",
     "veyran_wreck_light_tank",
+    "meridian_wreck_siege_artillery",
+    "veyran_wreck_siege_artillery",
+    "meridian_wreck_harvester",
+    "veyran_wreck_harvester",
 ];
 
 /// The tanks that have a burnt-out model.
@@ -36,26 +44,37 @@ pub const STEMS: [&str; 4] = [
 pub enum Kind {
     HeavyTank,
     LightTank,
+    SiegeArtillery,
+    Harvester,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 2] = [Kind::HeavyTank, Kind::LightTank];
+    pub const ALL: [Kind; 4] = [
+        Kind::HeavyTank,
+        Kind::LightTank,
+        Kind::SiegeArtillery,
+        Kind::Harvester,
+    ];
 
-    fn plan(self) -> &'static Plan {
-        match self {
-            Kind::HeavyTank => &HEAVY,
-            Kind::LightTank => &LIGHT,
+    fn plan(self, style: Style) -> &'static Plan {
+        match (self, style) {
+            (Kind::HeavyTank, _) => &HEAVY,
+            (Kind::LightTank, _) => &LIGHT,
+            (Kind::SiegeArtillery, _) => &SIEGE,
+            (Kind::Harvester, Style::Round) => &HARVESTER_ROUND,
+            (Kind::Harvester, Style::Angular) => &HARVESTER_ANGULAR,
         }
     }
 
     /// The file stem of its wreck in `style`.
     pub fn stem(self, style: Style) -> String {
-        format!("{}_wreck_{}", style.faction(), self.plan().role)
+        format!("{}_wreck_{}", style.faction(), self.plan(style).role)
     }
 
     /// The middle of the turret ring in the hull's deck, in model space, and its radius.
     pub fn ring(self) -> (P, i32) {
-        (self.plan().turret_at, self.plan().ring_r)
+        let p = self.plan(Style::Round);
+        (p.turret_at, p.ring_r)
     }
 }
 
@@ -163,7 +182,7 @@ pub fn files() -> Vec<(String, Vec<u8>)> {
 
 /// The wreck of `kind` in `style`, unpainted.
 pub fn model(kind: Kind, style: Style) -> Model {
-    let p = kind.plan();
+    let p = kind.plan(style);
     let parts = Parts {
         p,
         k: p.geared(&VehicleConfig::shipped()),
@@ -175,10 +194,15 @@ pub fn model(kind: Kind, style: Style) -> Model {
     // No player colour: the third slot is one more plain paint.
     materials[2].name = "paint3".to_owned();
     Model::new(&kind.stem(style), materials, |lod| {
+        let mut hull = Node::part("hull", [0, 0, 0], parts.hull(lod));
+        hull = match kind {
+            Kind::HeavyTank | Kind::LightTank => hull.child(parts.turret(lod)),
+            Kind::SiegeArtillery => hull.child(parts.mount(lod)),
+            // No turret: its second fire is in the cab.
+            Kind::Harvester => hull.child(Node::empty("fx_fire_turret", parts.cab_fire())),
+        };
         vec![
-            Node::part("hull", [0, 0, 0], parts.hull(lod))
-                .child(parts.turret(lod))
-                .child(Node::empty("fx_fire_engine", p.engine))
+            hull.child(Node::empty("fx_fire_engine", p.engine))
                 .child(Node::empty("fx_smoke_0", [p.engine[0], p.smoke_y, 0])),
         ]
     })
@@ -188,7 +212,7 @@ pub fn model(kind: Kind, style: Style) -> Model {
 pub fn paint_config(kind: Kind, style: Style) -> crate::paint::Config {
     let k = VehicleConfig::shipped();
     let w = WreckConfig::shipped();
-    let p = kind.plan();
+    let p = kind.plan(style);
     let stem = kind.stem(style);
     let mut cfg = crate::paint::Config::shipped()
         .for_model(&stem)
@@ -203,6 +227,11 @@ pub fn paint_config(kind: Kind, style: Style) -> crate::paint::Config {
     burnt.paint = look.paint;
     cfg.seed = cfg.seed.wrapping_add(look.seed);
     let x = p.turret_at[0];
+    if matches!(kind, Kind::SiegeArtillery | Kind::Harvester) {
+        burnt.spots = other::spots(kind, style, p, w.soot_reach);
+        cfg.burnt = Some(burnt);
+        return cfg;
+    }
     let roof = p.deck + roof_height(kind, style);
     let s = w.soot_reach;
     let hatch = |[hx, z]: [i32; 2]| [x + hx, roof, z];
@@ -244,6 +273,7 @@ fn roof_height(kind: Kind, style: Style) -> i32 {
     match kind {
         Kind::HeavyTank => plates::roof_height(style),
         Kind::LightTank => tracked::light_shell(style == Style::Round, Lod(0)).roof,
+        Kind::SiegeArtillery | Kind::Harvester => unreachable!("no turret"),
     }
 }
 
@@ -533,8 +563,12 @@ impl Parts {
     fn hull(&self, lod: Lod) -> Mesh {
         let (p, q) = self.w.hull_list;
         // The body leans to the side that has no track any more; the wheels and what lies on the ground do not.
-        self.body(lod)
-            .turned(0, -p, q)
+        let body = match self.kind {
+            Kind::HeavyTank | Kind::LightTank => self.body(lod),
+            Kind::SiegeArtillery => self.siege_body(lod),
+            Kind::Harvester => self.harvester_body(lod),
+        };
+        body.turned(0, -p, q)
             .with(self.right_side(lod))
             .with(self.left_side(lod))
             .with(self.ground(lod))
@@ -554,6 +588,7 @@ impl Parts {
                 m
             }
             Kind::LightTank => tracked::light_body(&self.k, self.style, lod),
+            Kind::SiegeArtillery | Kind::Harvester => unreachable!("their own bodies"),
         }
     }
 
@@ -708,7 +743,9 @@ impl Parts {
         for i in s.right_skirts {
             m.add(self.skirt(lod, *i, s.skirt_z));
         }
-        m.add(self.hanging(lod, &s.right_hang));
+        if let Some(h) = &s.right_hang {
+            m.add(self.hanging(lod, h));
+        }
         m
     }
 
@@ -770,7 +807,9 @@ impl Parts {
         for i in s.left_skirts {
             m.add(self.skirt(lod, *i, s.skirt_z).moved([0, -60, 0]));
         }
-        m.add(self.hanging(lod, &s.left_hang));
+        if let Some(h) = &s.left_hang {
+            m.add(self.hanging(lod, h));
+        }
         m.mirrored_z()
     }
 
@@ -896,6 +935,7 @@ impl Parts {
                 let x = if round { 500 } else { 450 };
                 (t, rings[0].0.clone(), [x, roof - 40, 330])
             }
+            Kind::SiegeArtillery | Kind::Harvester => unreachable!("no turret shell"),
         }
     }
 
@@ -941,6 +981,7 @@ impl Parts {
         let guns = match self.kind {
             Kind::HeavyTank => heavy_tank::guns(k, self.style, lod),
             Kind::LightTank => tracked::light_gun(k, self.style, lod),
+            Kind::SiegeArtillery | Kind::Harvester => unreachable!("no turret"),
         };
         let guns = guns.turned(2, -dp, dq).turned(0, -tp, tq);
         let [x, z] = p.commander.0;

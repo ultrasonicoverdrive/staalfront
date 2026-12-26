@@ -1,0 +1,32 @@
+// The mission of the scenario `trigger_detected` (WP12.9-3, docs/rules/triggers.md): player 1 has one
+// rifleman as a guard, player 0 one as the intruder. The persistent trigger
+// `Detected(0 by 1, 40, 400) -> AddVariable(alarms, 1)` counts each detection.
+// Slots: 0 player 0's construction centre, 1 the intruder, 2 player 1's construction centre, 3 the guard.
+(
+    name: "trigger_detected",
+    map: "m1",
+    seed: 458760,
+    players: [
+        (
+            id: 0,
+            faction: Meridian,
+            credits: 0,
+            objects: [(role: "construction_center", cell: (12, 68)), (role: "rifleman", cell: (54, 38))],
+        ),
+        (
+            id: 1,
+            faction: Veyran,
+            credits: 0,
+            objects: [(role: "construction_center", cell: (72, 14)), (role: "rifleman", cell: (66, 38))],
+        ),
+    ],
+    variables: [(name: "alarms")],
+    triggers: [
+        (
+            name: "seen",
+            lifetime: Persistent,
+            events: [Detected(player: 0, by: 1, seen_for: 40, pause: 400)],
+            actions: [AddVariable(variable: "alarms", amount: 1)],
+        ),
+    ],
+)
