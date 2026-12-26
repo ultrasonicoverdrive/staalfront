@@ -5883,7 +5883,8 @@ fn match_fresh(
     // included, so the AIs stay silent then: they would play on top of the log.
     // `--ai LEVEL` or the start menu's level (WP9.4c) puts that shipped profile on every computer seat.
     let mut ais = crate::matchplay::ais(&played, &defs, &assets)?;
-    if let Some(level) = &options.ai_level {
+    let ai_level = options.ai_level.as_deref();
+    if let Some(level) = ai_level.filter(|l| sf_bridge::Difficulty::from_tag(l).is_none()) {
         match ai_level_line(level, &def.name, ais.len()) {
             Ok(line) => println!("{line}"),
             Err(note) => eprintln!("{note}"),
@@ -5897,9 +5898,10 @@ fn match_fresh(
         ais.clear();
     }
     let identity = save::match_identity(&file, &assets, options.ai_level.clone(), &world);
+    // The mission as played: at Easy or Hard its messages are numbered differently from the file's (WP12.8-9).
     Ok(MatchFresh {
         world,
-        def,
+        def: played,
         defs,
         roster,
         ais,

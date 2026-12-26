@@ -353,12 +353,26 @@ pub fn layout(
             let n = model.footer.len();
             if n > 0 {
                 let want = px(look.footer.button_width_px, scale);
-                let each = want.min(((inner_w - gap * (n as f32 - 1.0)) / n as f32).floor());
-                // The last button (Back) stands at the right end, the others from the left.
-                for i in 0..n - 1 {
-                    footer.push(Rect::new(x0 + i as f32 * (each + gap), y, each, h));
+                let between = gap * (n as f32 - 1.0);
+                let each = want.min(((inner_w - between) / n as f32).floor());
+                let wide = px(look.footer.wide_button_width_px, scale);
+                let mut widths: Vec<f32> = model
+                    .footer
+                    .iter()
+                    .map(|c| if c.wide { wide } else { each })
+                    .collect();
+                // A row too narrow for the wider one shares its width evenly.
+                if widths.iter().sum::<f32>() + between > inner_w {
+                    widths.fill(each);
                 }
-                footer.push(Rect::new(x0 + inner_w - each, y, each, h));
+                // The last button (Back) stands at the right end, the others from the left.
+                let mut x = x0;
+                for w in &widths[..n - 1] {
+                    footer.push(Rect::new(x, y, *w, h));
+                    x += w + gap;
+                }
+                let last = widths[n - 1];
+                footer.push(Rect::new(x0 + inner_w - last, y, last, h));
             }
             y += h + gap;
         }

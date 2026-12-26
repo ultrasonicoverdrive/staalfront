@@ -1903,10 +1903,16 @@ fn the_campaign_screen_shows_each_mission_with_place_and_state_and_what_the_chos
             Row::Note(about(1))
         ]
     );
-    assert_eq!(texts(&shown.footer), ["Start", "Back"]);
-    assert_eq!(items(&shown.footer), [Item::StartMission, Item::Back]);
-    // Start stands out from Back.
-    assert!(shown.footer[0].lit && !shown.footer[1].lit);
+    assert_eq!(
+        texts(&shown.footer),
+        ["Start", "Difficulty: Normal", "Back"]
+    );
+    assert_eq!(
+        items(&shown.footer),
+        [Item::StartMission, Item::CycleDifficulty, Item::Back]
+    );
+    // Start stands out from the others.
+    assert!(shown.footer[0].lit && !shown.footer[1].lit && !shown.footer[2].lit);
     assert_eq!(shown.notice, None);
     let third = about(2);
     // Another one can be chosen to read about it: its line shows; Start is off on a mission that is not open.

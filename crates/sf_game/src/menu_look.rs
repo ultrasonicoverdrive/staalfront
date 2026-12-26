@@ -69,6 +69,8 @@ pub struct RowLook {
 pub struct FooterLook {
     pub height_px: u16,
     pub button_width_px: u16,
+    /// A footer button with more words (the difficulty of the campaign).
+    pub wide_button_width_px: u16,
 }
 
 /// The key list.
@@ -549,6 +551,10 @@ pub struct CampaignLook {
     pub choose: String,
     pub chosen: String,
     pub start: String,
+    /// The button that chooses the difficulty (WP12.8-9); `{level}` is a word of `difficulty_names`.
+    pub difficulty: String,
+    /// Easy, Normal, Hard.
+    pub difficulty_names: (String, String, String),
     pub prev: String,
     pub next: String,
     /// `{page}` and `{pages}`.
@@ -566,6 +572,18 @@ pub struct CampaignLook {
     pub state_weight: u8,
     pub choose_weight: u8,
     pub result: MissionResultLook,
+}
+
+impl CampaignLook {
+    /// What the player reads for `level`.
+    pub fn difficulty_name(&self, level: sf_bridge::Difficulty) -> &str {
+        let (easy, normal, hard) = &self.difficulty_names;
+        match level {
+            sf_bridge::Difficulty::Easy => easy,
+            sf_bridge::Difficulty::Normal => normal,
+            sf_bridge::Difficulty::Hard => hard,
+        }
+    }
 }
 
 /// The screen after a mission (WP12.8-6).
@@ -710,7 +728,10 @@ impl MenuLook {
         if self.tab.height_px == 0 || self.row.height_px == 0 || self.footer.height_px == 0 {
             return Err("tab, row and footer heights must be above 0".into());
         }
-        if self.row.label_px == 0 || self.footer.button_width_px == 0 {
+        if self.row.label_px == 0
+            || self.footer.button_width_px == 0
+            || self.footer.wide_button_width_px == 0
+        {
             return Err("row.label_px and footer.button_width_px must be above 0".into());
         }
         if self.keys.columns == 0
@@ -906,6 +927,10 @@ impl MenuLook {
         }
         if k.label_px == 0 || k.place_weight == 0 || k.state_weight == 0 || k.choose_weight == 0 {
             return Err("campaign.label_px and the weights must be above 0".into());
+        }
+        let (easy, normal, hard) = &k.difficulty_names;
+        if !k.difficulty.contains("{level}") || [easy, normal, hard].iter().any(|w| w.is_empty()) {
+            return Err("campaign.difficulty needs a {level} place and three names".into());
         }
         if e.width_px == 0 || e.label_px == 0 {
             return Err("campaign.result: width_px and label_px must be above 0".into());
@@ -1178,6 +1203,7 @@ mod tests {
         );
         assert_eq!(l.row.pad_px, 12);
         assert_eq!((l.footer.height_px, l.footer.button_width_px), (32, 120));
+        assert_eq!(l.footer.wide_button_width_px, 180);
         let k = &l.keys;
         assert_eq!(
             (k.columns, k.column_min_px, k.key_weight, k.reset_weight),
@@ -1432,6 +1458,9 @@ mod tests {
     #[test]
     fn the_campaign_block_is_pinned_and_checked() {
         let k = &MenuLook::embedded().campaign;
+        assert_eq!(k.difficulty, "Difficulty: {level}");
+        let (easy, normal, hard) = &k.difficulty_names;
+        assert_eq!([&**easy, &**normal, &**hard], ["Easy", "Normal", "Hard"]);
         assert_eq!(
             [&*k.file, &*k.open, &*k.title, &*k.mission, &*k.page],
             [

@@ -82,6 +82,7 @@
     footer: (
         height_px: 32,
         button_width_px: 120,
+        wide_button_width_px: 180,
     ),
     // The key list: this many columns of rows when the panel is wide enough for them, else one.
     keys: (
@@ -199,6 +200,8 @@
         choose: "Choose",
         chosen: "Chosen",
         start: "Start",
+        difficulty: "Difficulty: {level}",
+        difficulty_names: ("Easy", "Normal", "Hard"),
         prev: "Previous",
         next: "Next",
         page: "Page {page} of {pages}",
