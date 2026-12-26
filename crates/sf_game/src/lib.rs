@@ -116,6 +116,7 @@ pub mod args;
 pub mod bench;
 pub mod bench_scene;
 pub mod bridge_view;
+pub mod briefing;
 pub mod build_mode;
 pub mod campaign_list;
 pub mod campaign_progress;

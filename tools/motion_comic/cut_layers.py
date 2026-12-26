@@ -15,8 +15,8 @@ the scene uses:
          set equals the original up to the colour quantisation below (a test checks this). The
          fill is crude: it shows as soon as a figure moves more than about 2 px against the set,
          and from then on its edge shows as a soft halo. Then pngquant (BG_PNGQUANT, 256 colours
-         at most, light dithering) and back to 8-bit RGB: this is what brings a briefing under
-         the 6 MiB budget (decision 12-12-2026).
+         at most, light dithering) and back to 8-bit RGB, which keeps the sets small (the old
+         6 MiB budget per briefing is gone, decision 15-12-2026).
   fg     generated, no cut: a soft dark vignette, one colour, alpha a smooth function of the
          distance from the centre; `seed` only shifts that centre by up to 20 px.
 
@@ -26,8 +26,8 @@ Usage:
       result is used instead of running rembg (rembg is the only step that needs a model).
   python cut_layers.py fg OUT.png SEED
   python cut_layers.py shrink SET.png OUT.png
-      quantises an existing set (BG_PNGQUANT, then the BG_KEEP boxes of its panel); this is how the three F1-M01 sets got under
-      the budget (the set before it is in git at f1ecadc).
+      quantises an existing set (BG_PNGQUANT, then the BG_KEEP boxes of its panel); this is how the three F1-M01 sets were
+      made smaller (the set before it is in git at f1ecadc).
   python cut_layers.py plain FIGURES.png PLATE.png OUT_PREFIX
       the pipeline for NEW briefings (tools/motion_comic/README.md): the figures were generated
       on a plain grey background and the set as a second picture without figures; writes
@@ -50,9 +50,9 @@ from PIL import Image
 
 W, H = 1920, 1080
 
-# The sets are quantised too (the budget of 6 MiB per briefing, decision 12-12-2026): fewer
+# The sets are quantised too (to keep the repository small): fewer
 # colours than the film grain asks for, and only a light dither, which is what measured best for
-# bytes and for error (README, "Image budget"). The engine reads 8-bit RGB/RGBA, so the result
+# bytes and for error (README, "Image size"). The engine reads 8-bit RGB/RGBA, so the result
 # is saved as RGB again, never as a palette PNG.
 BG_PNGQUANT = ["--quality", "70-90", "--floyd=0.3", "256"]
 
@@ -60,7 +60,7 @@ BG_PNGQUANT = ["--quality", "70-90", "--floyd=0.3", "256"]
 # visibly fails at 1:1 (review of #206): the glowing core of the p1 lamp posterises into a flat
 # disc, the p2 hand on the map gets blue dither dots. Inside these boxes (x0, y0, x1, y1) the set
 # keeps the unquantised pixels, blended in over a soft edge (BG_KEEP_SIGMA) so no seam shows.
-# Cost: about 37 kB for p1 and 15 kB for p2 (README, "Image budget").
+# Cost: about 37 kB for p1 and 15 kB for p2 (README, "Image size").
 BG_KEEP = {
     "p1_table": [(1560, 60, 1800, 260)],
     "p2_radio": [(1130, 450, 1280, 550)],
