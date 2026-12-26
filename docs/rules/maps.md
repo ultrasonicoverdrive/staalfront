@@ -208,8 +208,8 @@ never a unit, a config value or the computer player: per candidate 16 games, the
 versions of the drawing, `m4` 60, `m5` 252. `m3` was short of candidates that leave few games undecided.
 
 **Before the outlines** (WP15.1b-1, site 0 share on its fresh seed 1001): `m3` 52.2 % (16 undecided), `m4` 54.3 %
-(3), `m5` 44.5 % (18). `m5` had been accepted at that value (24-12-2026). All three have props since WP15.1f; see
-"With props (WP15.1f)" for the measurement with them.
+(3), `m5` 44.5 % (18). `m5` had been accepted at that value (24-12-2026). All three have props since WP15.1h; see
+"With props (WP15.1h)" for the measurement with them.
 
 ## m6 and m7: fairness, length and cost
 
@@ -294,7 +294,7 @@ From the repository root, after `cargo build --release -p sf_headless`:
 target/release/sf_headless tournament assets/matches/<map>_duel.ron --games 200 --profiles normal,normal --seed <seed>
 ```
 
-## With props (WP15.1f)
+## With props (WP15.1h)
 
 The `_ai` matches of `m3`, `m4`, `m5` and `m7` name `props.ron` ([`props.md`](props.md)); `m6_ai` and the `_duel`
 files do not. Measured with a scratch copy of
@@ -303,20 +303,21 @@ decided games.
 
 | map | games | site 0 : site 1 | site 0 share | undecided | without props |
 |---|---|---|---|---|---|
-| m3 | 800 | 323 : 435 | 42.6 % | 42 | 47.6 % |
-| m4 | 600 (no seed 3002) | 302 : 291 | 50.9 % | 7 | 58.1 % (200 games) |
-| m5 | 800 | 347 : 369 | 48.5 % | 84 | 52.7 % |
-| m6 (not shipped) | 408 | 228 : 152 | 60.0 % | 28 | 48.8 % |
-| m7 | 800 | 415 : 364 | 53.3 % | 21 | 48.7 % |
+| m3 | 800 | 323 : 435 | 42.6 % | 42 | 47.6 % (200 games) |
+| m4 | 600 (no seed 3002) | 302 : 291 | 50.9 % | 7 | 53.9 % (800 games) |
+| m5 | 800 | 347 : 369 | 48.5 % | 84 | 52.7 % (200 games) |
+| m6 (not shipped) | 408 | 228 : 152 | 60.0 % | 28 | 48.8 % (800 games) |
+| m7 | 800 | 415 : 364 | 53.3 % | 21 | 48.7 % (1,000 games) |
 
-`m3` is outside the 45 to 55 % target above; this is accepted for now. `m6` has no props: it is very sensitive to them.
+`m3` is outside the 45 to 55 % target above; this is accepted for now. So is `m5` with 10.5 games in 100 without a winner, just over
+the 10 of [`props.md`](props.md). `m6` has no props: it is very sensitive to them.
 A full scatter (the numbers of the other maps) gave site 0 89.2 % of 557 decided games, and the thin scatter with
 woods, farms and fields by hand round the border, the row above, still 60.0 %. It stays bare for now.
 
 ## Gaps
 
 - On `m6` 10 of 800 fresh games stand still (WP15.1e), not looked into. The computer builds no shipyard, so the water of `m7` is untested in play.
-- The fairness numbers of the sections above are of the maps without props; with props see "With props (WP15.1f)".
+- The fairness numbers of the sections above are of the maps without props; with props see "With props (WP15.1h)".
 - Measured only computer against computer with the `normal` profile on both sides. Nothing is measured for a
   human player or for the other profiles.
 - The computer player builds no shipyard, so `m5`'s water is untested in play; the tests check only that a
