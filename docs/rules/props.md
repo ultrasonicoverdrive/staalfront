@@ -179,8 +179,8 @@ direct damage of a point shot), `projectiles.rs` (`launch_at_point`, a point tar
 
 ## Props on the maps (WP11.14g)
 
-The matches a player starts (`m1`, `m1_ai`, `m2_ai`) name `props.ron` in the directory of their map. Nobody writes those files by hand: the
-example `gen_map_props` scatters them from one rules file. The duels (`m1_duel`, `m2_duel`) and every `ai_*` scenario stay without props,
+The matches a player starts (`m1`, `m1_ai`, `m2_ai` and, since WP15.1f, `m3_ai` to `m7_ai`) name `props.ron` in the directory of their map. Nobody writes those files by hand: the
+example `gen_map_props` scatters them from one rules file. The duels (`m1_duel` to `m7_duel`) and every `ai_*` scenario stay without props,
 because their results are pinned.
 
 Code: `tools/sf_headless/examples/gen_map_props.rs`. Data: `assets/design/map_props.ron` (the rules, the seeds, the list of maps; every number has

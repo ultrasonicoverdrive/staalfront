@@ -89,5 +89,10 @@
     maps: [
         (map: "m1", file: "props.ron", seed: 11161, symmetry: None, matches: ["m1", "m1_ai"], seeded: 1000, by_hand: []),
         (map: "m2", file: "props.ron", seed: 11142, symmetry: HalfTurn, matches: ["m2_ai"], seeded: 1000, by_hand: []),
+        (map: "m3", file: "props.ron", seed: 11513, symmetry: HalfTurn, matches: ["m3_ai", "m3_duel"], seeded: 1000, by_hand: []),
+        (map: "m4", file: "props.ron", seed: 11524, symmetry: MirrorNorthSouth, matches: ["m4_ai", "m4_duel"], seeded: 1000, by_hand: []),
+        (map: "m5", file: "props.ron", seed: 11515, symmetry: HalfTurn, matches: ["m5_ai", "m5_duel"], seeded: 1000, by_hand: []),
+        (map: "m6", file: "props.ron", seed: 11516, symmetry: HalfTurn, matches: ["m6_ai", "m6_duel"], seeded: 1000, by_hand: []),
+        (map: "m7", file: "props.ron", seed: 11517, symmetry: HalfTurn, matches: ["m7_ai", "m7_duel"], seeded: 1000, by_hand: []),
     ],
 )

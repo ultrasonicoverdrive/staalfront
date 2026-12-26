@@ -147,6 +147,19 @@ impl Committed {
         seen
     }
 
+    /// [`Committed::drive`] on the map without any prop.
+    fn drive_bare(&self, from: At) -> BTreeSet<At> {
+        let bare = Committed {
+            name: self.name.clone(),
+            rule: self.rule.clone(),
+            ground: self.ground.clone(),
+            objects: self.objects.clone(),
+            props: Vec::new(),
+            under: vec![false; self.under.len()],
+        };
+        bare.drive(from, |_| false)
+    }
+
     fn starts(&self) -> Vec<At> {
         let starts: Vec<At> = self
             .objects
@@ -204,6 +217,11 @@ fn the_counts_are_pinned() {
     let expected = [
         ("m1", [169, 162, 149, 55, 90, 3, 3, 3, 4, 67]),
         ("m2", [238, 188, 214, 94, 76, 2, 2, 2, 16, 180]),
+        ("m3", [126, 128, 140, 202, 34, 2, 2, 2, 0, 32]),
+        ("m4", [172, 152, 194, 106, 66, 2, 2, 2, 6, 102]),
+        ("m5", [134, 264, 184, 118, 64, 2, 2, 2, 0, 30]),
+        ("m6", [792, 1018, 1092, 718, 374, 12, 12, 12, 64, 638]),
+        ("m7", [616, 908, 804, 480, 270, 12, 12, 12, 18, 214]),
     ];
     let maps = Committed::all();
     assert_eq!(maps.len(), expected.len(), "a row for every map");
@@ -224,7 +242,8 @@ fn the_counts_are_pinned() {
 fn a_symmetric_map_has_symmetric_props() {
     let mut symmetric = 0;
     for c in Committed::all() {
-        if c.rule.symmetry != Symmetry::HalfTurn {
+        let symmetry = c.rule.symmetry;
+        if symmetry == Symmetry::None {
             continue;
         }
         symmetric += 1;
@@ -232,24 +251,21 @@ fn a_symmetric_map_has_symmetric_props() {
         for (kind, (x, y), facing, (w, h)) in &c.props {
             let turned = (
                 kind.clone(),
-                (c.ground.w - w - x, c.ground.h - h - y),
-                facing.wrapping_add(128),
+                symmetry.image((c.ground.w, c.ground.h), (*x, *y), (*w, *h)),
+                symmetry.facing(u32::from(*facing)) as u8,
                 (*w, *h),
             );
             assert!(all.contains(&turned), "{}: {kind} at ({x}, {y})", c.name);
         }
-        // The start positions are half turns too, or the clear rooms would favour one.
+        // The start positions are images of each other too, or the clear rooms would favour one.
         let starts = c.starts();
         for o in c.objects.iter().filter(|o| o.centre) {
-            let turned = Object {
-                x: c.ground.w - o.w - o.x,
-                y: c.ground.h - o.h - o.y,
-                ..*o
-            };
+            let (tx, ty) = symmetry.image((c.ground.w, c.ground.h), (o.x, o.y), (o.w, o.h));
+            let turned = Object { x: tx, y: ty, ..*o };
             assert!(c.objects.contains(&turned), "{}: {starts:?}", c.name);
         }
     }
-    assert!(symmetric >= 1, "m2");
+    assert_eq!(symmetric, 6, "m2 to m7");
     // The tool refuses the word for a map that is not.
     let rules = load_rules(&assets()).unwrap();
     let m1 = MapRule {
@@ -362,9 +378,23 @@ fn every_route_stays_open_for_the_widest_vehicle() {
             }
             let ore = |&(x, y): &At| c.name_at(x, y) == "ore";
             let all = (0..c.ground.names.len()).filter(|&i| c.ground.is(i, &["ore"]));
+            // Some ore of the bare terrain is not reached by the widest vehicle either; the props add none to it.
+            let mut bare = c.drive_bare(from);
+            bare.retain(ore);
+            let never = match c.name.as_str() {
+                "m3" | "m5" => 2,
+                "m4" | "m6" => 4,
+                "m7" => 20,
+                _ => 0,
+            };
+            assert_eq!(bare.len(), all.count() - never, "{}: bare", c.name);
             assert_eq!(
-                reached.iter().filter(|p| ore(p)).count(),
-                all.count(),
+                reached
+                    .iter()
+                    .copied()
+                    .filter(ore)
+                    .collect::<BTreeSet<At>>(),
+                bare,
                 "{}: ore cells reached from {from:?}",
                 c.name
             );
@@ -394,7 +424,7 @@ fn every_route_stays_open_for_the_widest_vehicle() {
 #[test]
 fn the_tool_keeps_its_routes_clear() {
     let rules = load_rules(&assets()).unwrap();
-    for (rule, routes) in rules.maps.iter().zip([8, 7]) {
+    for (rule, routes) in rules.maps.iter().zip([8, 7, 12, 14, 11, 32, 37]) {
         let done = scatter(&assets(), &rules, rule).unwrap();
         let c = Committed::of(rule);
         assert_eq!(done.routes.len(), routes, "{}", rule.map);
@@ -537,7 +567,12 @@ fn the_shipped_rules_are_pinned() {
         maps,
         [
             ("m1", 11_161, Symmetry::None, 1000),
-            ("m2", 11_142, Symmetry::HalfTurn, 1000)
+            ("m2", 11_142, Symmetry::HalfTurn, 1000),
+            ("m3", 11_513, Symmetry::HalfTurn, 1000),
+            ("m4", 11_524, Symmetry::MirrorNorthSouth, 1000),
+            ("m5", 11_515, Symmetry::HalfTurn, 1000),
+            ("m6", 11_516, Symmetry::HalfTurn, 1000),
+            ("m7", 11_517, Symmetry::HalfTurn, 1000)
         ]
     );
 }
@@ -814,5 +849,4 @@ fn m4_takes_mirrored_props() {
             "{p:?}"
         );
     }
-    assert!(!assets().join("maps/m4/props.ron").exists());
 }

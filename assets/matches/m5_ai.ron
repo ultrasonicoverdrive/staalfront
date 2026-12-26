@@ -6,6 +6,9 @@
 (
     name: "m5_ai",
     map: "m5",
+    // The props of the map (WP15.1f, docs/rules/props.md "Props on the maps"): written by
+    // `cargo run -p sf_headless --example gen_map_props`. The duel on this map has none, as on m1 and m2.
+    props: Some("props.ron"),
     seed: 458758,
     players: [
         (
