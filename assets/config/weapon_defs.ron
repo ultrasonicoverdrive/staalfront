@@ -47,9 +47,10 @@
         (kind: 2, id: "long_rifle", range: 8, reload: 3, damage: 40, damage_type: "precision", projectile: Instant), // placeholder: reload, damage
         (kind: 3, id: "pistol", range: 3, reload: 1, damage: 4, damage_type: "bullet", projectile: Instant), // placeholder: reload, damage
         (kind: 4, id: "carbine", range: 3, reload: 0.8, damage: 5, damage_type: "bullet", projectile: Instant), // placeholder: reload, damage
-        // Demolition team: destroys any structure on contact, so the range is
-        // touching distance and the damage is more than any structure's hit points.
-        (kind: 5, id: "satchel_charge", range: 0.5, reload: 1, damage: 5000, damage_type: "demolition", projectile: Instant), // placeholder: range, reload, damage
+        // Demolition team: destroys any structure it reaches; the damage is more than any structure's hit points.
+        // Range 1.5 (WP4.5-fix): a route ends in the middle of a cell beside the structure, at most 1.35 cells
+        // from its edge (a 4 x 5 shipyard); at 0.5 the team stood there for ever.
+        (kind: 5, id: "satchel_charge", range: 1.5, reload: 1, damage: 5000, damage_type: "demolition", projectile: Instant), // placeholder: range, reload, damage
         // light_tank: the shell crosses the full range in about 3.3 ticks.
         (kind: 6, id: "cannon", range: 5, reload: 2, damage: 35, damage_type: "cannon", projectile: Straight, projectile_speed: 30, mount: Turret), // placeholder: reload, damage, speed
         // heavy_tank: two barrels, a volley of two shots a quarter second apart (the 60 hit points of

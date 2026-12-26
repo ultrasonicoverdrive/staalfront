@@ -1,12 +1,16 @@
 //! WP12.9-1: the demolition charge of F1-M02 and the enemy-owned transmitter, in a small flat world built from the
 //! shipped definitions with the rules of a real match (`matchplay::configure` and `matchplay::schedule`).
 
+use sf_bridge::terrain_defs;
 use sf_data::mission::MissionDef;
+use sf_data::movement::MovementCosts;
 use sf_data::sidebar_look::SidebarLook;
+use sf_data::terrain::TerrainTypes;
 use sf_data::units::{Faction, UnitDefs};
 use sf_game::matchplay;
 use sf_game::sidebar::Catalog;
-use sf_sim::{BuildSpeed, Command, EntityId, Kind, Order, PlayerId, World, WorldConfig};
+use sf_math::Fx;
+use sf_sim::{BuildSpeed, Command, EntityId, Kind, Order, PlayerId, Terrain, World, WorldConfig};
 
 const ME: PlayerId = PlayerId(0);
 
@@ -27,7 +31,14 @@ fn world(mine: &[(&str, u32, u32)], theirs: &[(&str, u32, u32)]) -> (World, Unit
     .unwrap();
     let defs = UnitDefs::embedded();
     def.check(&defs, (64, 64)).unwrap();
-    let flat = World::new(WorldConfig::new(def.seed).with_map_size(64, 64)).unwrap();
+    // Grass everywhere: a world with terrain finds paths, as in a match (without it a unit walks straight at
+    // its target and every reach looks good enough).
+    let types = TerrainTypes::embedded();
+    let grass = vec![types.id_of("grass").unwrap(); 64 * 64];
+    let costs = terrain_defs(&types, &MovementCosts::embedded());
+    let terrain = Terrain::from_layer(64, 64, &grass, &costs).unwrap();
+    let flat =
+        World::with_terrain(WorldConfig::new(def.seed).with_map_size(64, 64), terrain).unwrap();
     let mut world = matchplay::configure(flat, &def, &defs).unwrap();
     let start = matchplay::schedule(&mut world, &def, &defs).unwrap();
     let report = world.step();
@@ -194,4 +205,91 @@ fn the_sidebar_lacks_the_demolition_engineer_and_only_the_armed_engineer_counts_
         run(&mut w, 5);
         assert_eq!(w.match_result().is_some(), over, "{role}");
     }
+}
+
+/// WP4.5-fix: a demolition team ordered onto a structure blows it up from anywhere around it: 1 by 1, 2 by 2,
+/// 3 by 4, 4 by 4 and
+/// 4 by 5 (the footprint's top left cell is (30, 30)), from every cell of two rings around the footprint.
+#[test]
+fn the_demolition_team_destroys_a_structure_of_any_size_from_every_side() {
+    let mut failed = Vec::new();
+    let mut tried = 0;
+    for (target, width, height) in [
+        ("decoy_emplacement", 1, 1),
+        ("radar", 2, 2),
+        ("refinery", 3, 4),
+        ("construction_center", 4, 4),
+        ("shipyard", 4, 5),
+    ] {
+        for off in [2, 9] {
+            let (left, right) = (30 - off, 29 + width + off);
+            let (top, bottom) = (30 - off, 29 + height + off);
+            let ring = (left..=right)
+                .flat_map(|x| [(x, top), (x, bottom)])
+                .chain((top + 1..bottom).flat_map(|y| [(left, y), (right, y)]));
+            for (x, y) in ring {
+                let (mut w, defs) = world(&[(target, 30, 30)], &[("demolition_team", x, y)]);
+                let team = all(&w, &defs, "demolition_team")[0];
+                // The one on the footprint: player 0's base has a construction centre of its own.
+                let kind = Kind(defs.kind_of(target).unwrap());
+                let middle =
+                    |v: Fx, size: u32| v == Fx::from_int(30) + Fx::from_ratio(size.into(), 2);
+                let building = w
+                    .snapshot()
+                    .iter()
+                    .find(|e| e.kind == kind && middle(e.pos.x, width) && middle(e.pos.y, height))
+                    .map(|e| e.id)
+                    .expect("the target stands on its footprint");
+                let order = Command::Order {
+                    ids: vec![team],
+                    order: Order::Attack(building),
+                    queued: false,
+                };
+                w.schedule(w.tick(), PlayerId(1), order).unwrap();
+                run(&mut w, 400);
+                tried += 1;
+                if w.get(building).is_some() {
+                    let c = w.get(team).unwrap().pos;
+                    failed.push(format!(
+                        "{target} from ({x}, {y}), team stands at ({}, {}) thousandths",
+                        (c.x.raw() * 1000) >> 16,
+                        (c.y.raw() * 1000) >> 16
+                    ));
+                }
+            }
+        }
+    }
+    assert!(
+        failed.is_empty(),
+        "{} of {tried}: {failed:#?}",
+        failed.len()
+    );
+}
+
+/// WP4.5-fix: the satchel's range covers the middle of every cell that shares a side with any shipped structure
+/// (where a route to it can end), measured as the sim does: from the footprint's middle, less half its shorter side.
+#[test]
+fn the_satchel_reaches_every_cell_beside_every_shipped_structure() {
+    let defs = UnitDefs::embedded();
+    let range = defs.weapon("satchel_charge").unwrap().range.milli();
+    let mut checked = 0;
+    for d in defs.units() {
+        let Some(f) = &d.footprint else { continue };
+        let (w, h) = (i64::from(f.width), i64::from(f.height));
+        // In half cells, from the top left corner: the middle is (w, h), a cell (x, y) is (2x + 1, 2y + 1).
+        let cells = (0..w)
+            .flat_map(|x| [(x, -1), (x, h)])
+            .chain((0..h).flat_map(|y| [(-1, y), (w, y)]));
+        for (x, y) in cells {
+            let (dx, dy) = (2 * x + 1 - w, 2 * y + 1 - h);
+            let reach = range + w.min(h) * 500;
+            assert!(
+                (dx * dx + dy * dy) * 500 * 500 <= reach * reach,
+                "{}: cell ({x}, {y})",
+                d.id
+            );
+            checked += 1;
+        }
+    }
+    assert!(checked > 100, "{checked}");
 }

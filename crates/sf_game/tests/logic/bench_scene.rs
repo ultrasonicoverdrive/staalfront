@@ -79,22 +79,24 @@ const PLAIN: [u64; 15] = [
 /// hundred ticks are the same with and without the guarded_transmitter.
 /// WP12.9-5 re-pin, all 15 (last 0xdaaa7752e51fe288 before): the transmitter_charge's range went from 0.5 to 0.75,
 /// and the weapon table is in the checksum. Measured: with 0.5 back the old list returns.
+/// WP4.5-fix re-pin, all 15 (last 0x97136e6bee333df3 before): the satchel_charge's range went from 0.5 to 1.5,
+/// and the weapon table is in the checksum. Measured: with 0.5 back the old list returns.
 const FIGHT: [u64; 15] = [
-    0x35a4f1b61dda4559,
-    0x68d757e6ace7bd54,
-    0xc679a922e3e16e32,
-    0x7cf16d3a4f4028f9,
-    0x2f8b76d8bdf710f5,
-    0x580f11d5fbd3e042,
-    0x40f178ecbc7cc2ac,
-    0x9e3207f197b93dc8,
-    0x12333b1eaea9872c,
-    0xddd9778987c3b1c2,
-    0x61a252f642c33f43,
-    0x130fabf9266c1ed5,
-    0x1c9340f3ca77da1e,
-    0xb79b28bc4b85260e,
-    0x97136e6bee333df3,
+    0x771f2f38dcfaba39,
+    0x1a2c2914e863194c,
+    0xaac2d2f831ee44ee,
+    0x1651911aa6043b71,
+    0x054729871d10ddbd,
+    0x09a2bc045fe284e2,
+    0x1b336df4fbc31850,
+    0xc5068bc05f2d6d0c,
+    0xfd89f2a964aab760,
+    0x1356588de47d5f62,
+    0x304ea86143e0d95f,
+    0x6098282e61386e95,
+    0x22dfff1d751b092a,
+    0x52aa9e36142bca92,
+    0xa77c107bad2e385f,
 ];
 
 /// What the demo's scene is made of, as `Runner::new` makes it: 256 x 256 cells, the test pack, 5,000 units.
