@@ -100,7 +100,7 @@ pub struct Slab {
 /// A slab: x range, z range, height.
 pub type Apron = ((i32, i32), (i32, i32), i32);
 
-/// The yard of one structure (its record id).
+/// The yard of one structure: `<record>` for a Meridian one, `veyran_<record>` for a Veyran one.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Yard {

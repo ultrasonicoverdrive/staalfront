@@ -27,7 +27,8 @@ pub struct VeyranShell {
     pub lift_mm: i32,
     pub chamfer_mm: i32,
     pub parapet_mm: i32,
-    /// Buttress width, depth at the foot and at the top, pitch along a wall.
+    /// Buttress width, depth at the foot, slope of its head (the head falls three times the foot depth less this), pitch
+    /// along a wall.
     pub buttress_mm: (i32, i32, i32, i32),
     /// Plinth height and how far it stands out.
     pub plinth_mm: (i32, i32),
@@ -1868,6 +1869,8 @@ impl Config {
         e.extend(c.veyran.check());
         e.extend(super::ruin::check(&c.ruin, c.cell_mm));
         e.extend(super::remains::check(&c.remains, |id| {
+            // A Veyran yard `veyran_<record>` stands on the record's footprint.
+            let id = id.strip_prefix("veyran_").unwrap_or(id);
             let r = c.records.iter().find(|r| r.id == id)?;
             Some((r.cells.0 * c.cell_mm / 2, r.cells.1 * c.cell_mm / 2))
         }));

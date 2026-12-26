@@ -1341,8 +1341,8 @@ fn the_veyran_shell_measures_are_pinned_and_checked() {
 }
 
 /// WP11.14v0: the two Veyran probes keep the harness's rules in every state and level, on the same `level` the set
-/// uses: team share in the band (finished) or between the floor and the top, no panel over the cap, inside the
-/// footprint, and a finished model within the kit's building budget.
+/// uses: team share in the band (finished), between the floor and the top (states) or none (ruin), no panel over the
+/// cap, inside the footprint, and every state and the ruin within the kit's building budget at every level.
 #[test]
 fn the_veyran_probes_keep_the_state_rules() {
     use sf_model_gen::v6::structures::veyran_probe::{HALL, SHED};
@@ -1427,4 +1427,55 @@ fn a_veyran_house_on_a_timber_record_breaks_as_masonry() {
         used(&meridian, State::Ruin, planks),
         "the Meridian ruin has planks"
     );
+}
+
+/// WP11.14v0: a yard `veyran_<record>` passes the load check (it stands on that record's footprint); an unknown id
+/// does not.
+#[test]
+fn a_veyran_yard_id_is_accepted_and_an_unknown_one_refused() {
+    // The last `id: "barracks",` of the file is the yard's (the first is the record's).
+    let at = RON.rfind("id: \"barracks\",").expect("the barracks yard");
+    let yard = |id: &str| {
+        let tail = RON[at..].replacen("barracks", id, 1);
+        format!("{}{tail}", &RON[..at])
+    };
+    let own = yard("veyran_barracks");
+    assert_ne!(own, RON);
+    let c = Config::parse(&own).expect("veyran_barracks names the barracks footprint");
+    use sf_model_gen::v6::structures::{Faction, Structure, remains, veyran_probe::SHED};
+    let meridian = Structure {
+        faction: Faction::Meridian,
+        ..SHED
+    };
+    assert!(remains::has_yard(&c, &SHED));
+    assert!(!remains::has_yard(&c, &meridian));
+    let bad = yard("veyran_shed");
+    let e = Config::parse(&bad).expect_err("no such record");
+    assert!(e.contains("veyran_shed"), "{e}");
+}
+
+/// WP11.14v0: the far (level 2) hall keeps its inner wall faces, looking into the hall.
+#[test]
+fn the_far_hall_has_inner_faces_that_look_inwards() {
+    use sf_model_gen::v6::structures::{Ctx, veyran};
+    let f = fixture();
+    let cx = Ctx {
+        k: &f.k,
+        c: &f.c,
+        pal: &f.pal,
+        lod: Lod(2),
+        wear: 0,
+        bare: false,
+    };
+    let s = veyran::Skin::new(&cx, &f.pal);
+    let (hx, t) = (4000, f.c.veyran.wall_mm);
+    let m = veyran::concrete_hall(&cx, s, (-hx, -hx, hx, hx), 3000, (2000, 2000));
+    // The inner face of the +x wall: at x = hx - wall, its normal towards -x.
+    let inner: Vec<_> = m
+        .tris
+        .iter()
+        .filter(|tri| tri.v.iter().all(|v| v[0] == hx - t))
+        .collect();
+    assert!(!inner.is_empty());
+    assert!(inner.iter().all(|tri| tri.normal()[0] < 0));
 }

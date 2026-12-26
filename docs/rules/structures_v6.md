@@ -494,7 +494,7 @@ are written to `assets/set_v6` and the game draws them (`destruction.md`, "A rui
   pieces of `rubble`, burnt and under grey ash), charred beams from a wall into the shell, and the `skirt`: slopes of brick
   rubble along the foot of every wall, outside and inside, the rim in tongues and bays 0.3 to 1.4 m out, with loose brick
   on them and past them.
-- **Yard** (`yards`, one entry per record): the slab in cracked plates, some heaved and some gone, its
+- **Yard** (`yards`, one entry per record; a Veyran structure's is `veyran_<record>`): the slab in cracked plates, some heaved and some gone, its
   corners broken off at an angle, scorch marks, and a list
   of wrecked things (beam, bar, lattice, drum, engine, planks, lumps, ash), each with the coarsest level that has it.
 - **No player colour and no lamps.** Anchors `fx_fire_<n>` and `fx_smoke_<n>`, two of each, on the rubble of level 0.

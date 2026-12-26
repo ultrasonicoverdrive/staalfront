@@ -1,7 +1,7 @@
 //! The shared shells of the Veyran structures (WP11.14v0): a board-formed concrete hall with chamfered corners and
 //! buttresses, a riveted grey-blue plate shed with a saw-tooth plate roof, a flat plate roof with a parapet and a steel
 //! lattice gantry. Same rules as [`super::pieces`]: a function of the config, the palette and a [`Lod`], a coarser form
-//! at every level. The measures that shape the shells are `veyran` of `assets/design/structures_v6.ron` (small
+//! at every level (the vent has one form for levels 1 and 2). The measures that shape the shells are `veyran` of `assets/design/structures_v6.ron` (small
 //! detail offsets stay in the code, as in `pieces.rs`); a recipe gives the place and size of its house.
 
 use crate::kit::{Mat, Mesh, P, PLAIN, RECESS, SEAM, Tone};
@@ -186,7 +186,16 @@ pub fn concrete_hall(
         for i in 0..8 {
             let r = Run::new(pts[i], pts[(i + 1) % 8], mid);
             m.add(r.mark((0, r.len), 0, (0, top), s.concrete, PLAIN));
-            m.add(r.mark((0, r.len), -t, (0, top), s.concrete, 800));
+            // The inner face looks into the hall, seen over the open top.
+            let inner = |u: i32, y: i32| {
+                let p = r.at(u, -t);
+                [p.0, y, p.1]
+            };
+            let back = [-r.out.0, 0, -r.out.1];
+            let (a, b) = (inner(0, 0), inner(r.len, 0));
+            let (c, d) = (inner(r.len, top), inner(0, top));
+            tri(&mut m, a, b, c, s.concrete, 800, back);
+            tri(&mut m, a, c, d, s.concrete, 800, back);
             let q = [r.at(0, -t), r.at(r.len, -t), r.at(r.len, 0), r.at(0, 0)];
             let p = |i: usize| [q[i].0, top, q[i].1];
             tri(&mut m, p(0), p(1), p(2), s.concrete, 850, [0, 1, 0]);
@@ -430,8 +439,9 @@ pub fn tooth_y(
 }
 
 /// The riveted plate shed: a concrete plinth, plate walls with seams, rivet rows and corner angles round `rect` up to
-/// `eave`, a door in +z, the crimson trim, a saw-tooth plate roof of `teeth` teeth with glazed faces, gable
-/// parapets following the teeth (glazed faces looking -z, away from the game camera) and rafters that show where a plate of `holes` (tooth, third across) is gone.
+/// `eave`, a door in +z, the crimson trim, a saw-tooth plate roof of `teeth` teeth with glazed faces looking -z (away from the
+/// game camera), gable parapets following the teeth and rafters that show where a plate of `holes` (tooth, third across)
+/// is gone.
 pub fn plate_shed(
     cx: &Ctx,
     s: Skin,
