@@ -106,7 +106,7 @@ enum Source {
 }
 
 /// The most shapes the roles may take together with the primitives: a save writes the shape of a ghost as a byte. The pieces of
-/// the outcrops and the parts of the bridges come after them, up to [`sf_render::MAX_SHAPES`].
+/// the ruins (never a ghost), the outcrops and the parts of the bridges come after them, up to [`sf_render::MAX_SHAPES`].
 pub const MAX_ROLE_SHAPES: usize = 255;
 
 /// One role: what the game calls it and how it is drawn.
@@ -691,42 +691,6 @@ impl Roster {
             wreck_by_unit.insert((unit_kind, entry.faction), kind.0);
             wreck_ways.insert(kind.0, entry.ways.clone());
         }
-        // A structure with a ruin of its own (WP11.14l-5): refused by name when the structure is unknown; a model
-        // that cannot be loaded is a warning and it leaves the rubble of its footprint. As `by_unit`, only with models.
-        let mut ruin_by_unit: BTreeMap<(u16, Faction), u16> = BTreeMap::new();
-        let ruins = if use_models {
-            wreck_data.ruins.as_slice()
-        } else {
-            &[]
-        };
-        for (i, entry) in ruins.iter().enumerate() {
-            let unknown = || format!("wrecks.ron ruins[{i}]: unknown structure \"{}\"", entry.unit);
-            let unit_kind = defs.kind_of(&entry.unit).ok_or_else(unknown)?;
-            let footprint = defs
-                .sim_unit(unit_kind)
-                .and_then(|u| u.footprint)
-                .ok_or_else(unknown)?;
-            let kind = ruin_wreck_kind(i);
-            let id = format!("ruin_{}", entry.unit);
-            let role = RoleCtx {
-                id: &id,
-                size: sf_math::Fx::ZERO,
-                footprint: Some(footprint),
-                shape: IconShape::Square,
-                icon: wreck_icon,
-            };
-            let Some(source) = loader.source(&role, None, &Model::Glb(entry.model.clone()), base)
-            else {
-                loader.warnings.push(format!(
-                    "wrecks.ron ruins[{i}] ({}): model \"{}\" cannot be loaded; it leaves the rubble of its footprint",
-                    entry.unit, entry.model
-                ));
-                continue;
-            };
-            sources.insert((kind.0, None), source);
-            extra_names.insert(kind.0, id);
-            ruin_by_unit.insert((unit_kind, entry.faction), kind.0);
-        }
         let footprints: std::collections::BTreeSet<(u8, u8)> = defs
             .units()
             .iter()
@@ -814,6 +778,44 @@ impl Roster {
                 }
             }
         }
+        // A structure with a ruin of its own (WP11.14l-5): refused by name when the structure is unknown; a model
+        // that cannot be loaded is a warning and it leaves the rubble of its footprint. As `by_unit`, only with models.
+        // Loaded last: the ruins are no ghost, so their shapes come after [`MAX_ROLE_SHAPES`].
+        let before_ruins = loader.entries.len();
+        let mut ruin_by_unit: BTreeMap<(u16, Faction), u16> = BTreeMap::new();
+        let ruins = if use_models {
+            wreck_data.ruins.as_slice()
+        } else {
+            &[]
+        };
+        for (i, entry) in ruins.iter().enumerate() {
+            let unknown = || format!("wrecks.ron ruins[{i}]: unknown structure \"{}\"", entry.unit);
+            let unit_kind = defs.kind_of(&entry.unit).ok_or_else(unknown)?;
+            let footprint = defs
+                .sim_unit(unit_kind)
+                .and_then(|u| u.footprint)
+                .ok_or_else(unknown)?;
+            let kind = ruin_wreck_kind(i);
+            let id = format!("ruin_{}", entry.unit);
+            let role = RoleCtx {
+                id: &id,
+                size: sf_math::Fx::ZERO,
+                footprint: Some(footprint),
+                shape: IconShape::Square,
+                icon: wreck_icon,
+            };
+            let Some(source) = loader.source(&role, None, &Model::Glb(entry.model.clone()), base)
+            else {
+                loader.warnings.push(format!(
+                    "wrecks.ron ruins[{i}] ({}): model \"{}\" cannot be loaded; it leaves the rubble of its footprint",
+                    entry.unit, entry.model
+                ));
+                continue;
+            };
+            sources.insert((kind.0, None), source);
+            extra_names.insert(kind.0, id);
+            ruin_by_unit.insert((unit_kind, entry.faction), kind.0);
+        }
         let Loader {
             models,
             model_index,
@@ -867,11 +869,18 @@ impl Roster {
         }
         let base_count = base.shape_count();
         let model_base = base_count + variants.len();
-        if model_base + entries.len() > MAX_ROLE_SHAPES {
+        if model_base + before_ruins > MAX_ROLE_SHAPES {
             return Err(format!(
                 "the roles need {} shapes, a save takes {}",
-                model_base + entries.len(),
+                model_base + before_ruins,
                 MAX_ROLE_SHAPES
+            ));
+        }
+        if model_base + entries.len() > sf_render::MAX_SHAPES {
+            return Err(format!(
+                "the roles and ruins need {} shapes, a style takes {}",
+                model_base + entries.len(),
+                sf_render::MAX_SHAPES
             ));
         }
         let model_files: BTreeMap<u16, String> = entries
@@ -1644,6 +1653,14 @@ mod tests {
                         )
                     }),
             );
+        // Each ruin (WP11.14l-5) is a model of its own, fitted to its structure's footprint.
+        let ruin_keys = wrecks.ruins.iter().map(|r| {
+            let footprint = defs
+                .kind_of(&r.unit)
+                .and_then(|k| defs.sim_unit(k))
+                .and_then(|u| u.footprint);
+            (format!("{:?}", Model::Glb(r.model.clone())), footprint)
+        });
         let prop_defs = sf_data::props::PropDefs::embedded();
         let prop_keys = PropLooks::shipped().looks.iter().flat_map(|l| {
             let footprint = prop_defs.get(&l.id).map(|d| d.footprint);
@@ -1663,12 +1680,13 @@ mod tests {
             .cloned()
             .chain(wreck_keys)
             .chain(prop_keys)
+            .chain(ruin_keys)
             .collect();
         assert!(all_keys.len() > glb_files.len() + roster.wreck_looks().count());
         assert_eq!(
             roster.warnings.len(),
             // Each `by_unit` entry adds the warning by name that its wreck takes the size class (WP11.12n-3).
-            all_keys.len() + wrecks.by_unit.len(),
+            all_keys.len() + wrecks.by_unit.len() + wrecks.ruins.len(),
             "{:?}",
             roster.warnings
         );
@@ -1678,7 +1696,8 @@ mod tests {
                 .iter()
                 .all(|w| w.contains("drawn as a primitive")
                     || w.contains("drawn with its generic model")
-                    || w.contains("its wreck takes the size class"))
+                    || w.contains("its wreck takes the size class")
+                    || w.contains("it leaves the rubble of its footprint"))
         );
     }
 
@@ -2616,15 +2635,15 @@ mod tests {
     fn a_destroyed_structure_leaves_its_own_ruin_else_the_rubble_of_its_footprint() {
         let (defs, roster) = built(true);
         assert!(
-            !roster.warnings().iter().any(|w| w.contains("ruins")),
+            !roster.warnings.iter().any(|w| w.contains("ruins")),
             "{:?}",
-            roster.warnings()
+            roster.warnings
         );
         let of = |unit: &str, owner: u8| {
             let mut w = wreck_view(&defs, unit, true);
-            let u = defs.sim_unit(w.unit).expect("unit");
+            let u = defs.sim_unit(w.unit.0).expect("unit");
             let (width, height) = u.footprint.expect("a structure");
-            w.footprint = Some(sf_sim::Footprint { width, height });
+            w.footprint = Some(sf_sim::units::Footprint { width, height });
             w.owner = sf_sim::PlayerId(owner);
             (roster.wreck_kind(&w), rubble_kind(width, height))
         };
@@ -2675,13 +2694,13 @@ mod tests {
         );
         let all = ((meridian.unit.0, None), by_unit_wreck_kind(6).0);
         let both = BTreeMap::from([own, all]);
-        assert_eq!(wreck_kind_with(&both, &meridian), by_unit_wreck_kind(5));
-        assert_eq!(wreck_kind_with(&both, &veyran), by_unit_wreck_kind(6));
-        assert_eq!(wreck_kind_with(&both, &nobody), by_unit_wreck_kind(6));
+        assert_eq!(wreck_kind_with(&both, &BTreeMap::new(), &meridian), by_unit_wreck_kind(5));
+        assert_eq!(wreck_kind_with(&both, &BTreeMap::new(), &veyran), by_unit_wreck_kind(6));
+        assert_eq!(wreck_kind_with(&both, &BTreeMap::new(), &nobody), by_unit_wreck_kind(6));
         let one = BTreeMap::from([own]);
         for w in [&veyran, &nobody] {
             assert_eq!(
-                wreck_kind_with(&one, w),
+                wreck_kind_with(&one, &BTreeMap::new(), w),
                 wreck_kind_with(&BTreeMap::new(), &BTreeMap::new(), w)
             );
         }
