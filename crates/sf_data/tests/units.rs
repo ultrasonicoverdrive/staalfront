@@ -782,6 +782,7 @@ fn every_role_is_wired_to_its_art_set() {
     let infantry = ["rifleman", "rocket_trooper", "engineer", "scout"];
     // WP11.12l-2: the first player structure of set v6, a role of one faction (the Veyran one stays set v5).
     let v6_pairs = [
+        ("veyran", "power_plant"),
         ("meridian", "construction_center"),
         ("meridian", "vehicle_factory"),
         ("meridian", "barracks"),

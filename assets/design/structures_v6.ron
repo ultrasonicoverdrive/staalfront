@@ -621,6 +621,24 @@
         holes_1: [(0, 800, 2200, 250, 450)],
         holes_2: [(0, -1300, 1500, 150, 700), (0, 2500, 4300, 400, 900)],
     ),
+    // The Veyran power plant (11.14v1, src/v6/structures/veyran_power.rs): a concrete turbine hall with a plate-clad boiler
+    // block behind it, two waisted concrete cooling towers at the back, a transformer yard under a steel portal on -x.
+    veyran_power: (
+        apron_mm: ((-3600, 3600), (-5500, 5500)),
+        hall_mm: (-900, -100, 3200, 4700),
+        hall_h_mm: 3400,
+        gate_mm: (1900, 2600),
+        boiler_mm: (-200, -1900, 3200, -300),
+        boiler_h_mm: 4700,
+        towers_mm: ((-1850, -3600), (1800, -3600)),
+        tower_h_mm: 6600,
+        tower_radius_mm: (1650, 1100, 1300),
+        tower_left_permille: ((1000, 720), (520, 340)),
+        transformers_mm: ((-2450, 600), (-2450, 3300)),
+        transformer_mm: (1300, 1500, 1100),
+        portal_mm: (-1300, -600, 4700, 3700),
+        stack_mm: (2600, -1100, 340, 3200),
+    ),
     // The Meridian radar (11.12l-5, src/v6/structures/radar.rs): a concrete bunker with a chamfered roof edge and
     // buttresses carrying the big dish on a pedestal and a radome, a lattice mast at the back corner, a small corrugated
     // hut with stove pipes and a radiator on +x, sandbag runs in front. Nothing turns the dish in the game (the engine
@@ -757,6 +775,9 @@
             (name: "ruin_char", srgb: (58, 46, 38), surface: "plain"),
             // The bed of a cold ruin (`remains`, WP11.14l-5).
             (name: "ruin_ash", srgb: (118, 114, 108), surface: "ash"),
+            // WP11.14v1: the Veyran heap and bed (concrete and plate, no brick).
+            (name: "st_rubble", srgb: (112, 111, 106), surface: "rubble_veyran"),
+            (name: "st_ash", srgb: (114, 114, 112), surface: "ash_veyran"),
         ],
         side: 1024,
         mound: (
@@ -1068,6 +1089,27 @@
                     (1, Ash(at: (-2900, 3900), radius: 1300, height: 180)),
                     (0, Ash(at: (4500, 5600), radius: 1300, height: 160)),
                     (0, Ash(at: (1200, 6200), radius: 1100, height: 120)),
+                ],
+            ),
+            (
+                id: "veyran_power_plant",
+                slab: Some(((-3600, 3600), (-5500, 5500), 100)),
+                tall: [(0, 1, 850), (0, 2, 640)],
+                scorch: [(-2450, 600, 1600), (-2450, 3300, 1600), (-1850, -3600, 2200), (1800, -3600, 2200), (1400, 2000, 2500)],
+                litter: [
+                    // The broken shells of the two cooling towers.
+                    (2, Shell(at: (-1850, -3600), radius: 1600, height: 2600)),
+                    (2, Shell(at: (1800, -3600), radius: 1600, height: 1500)),
+                    (1, Lumps(at: (200, -3200), reach: 900, n: 12)),
+                    // The transformers, the portal, sheets of the boiler cladding.
+                    (2, Engine(at: (-2400, 700), turn: 3, size: (1200, 1300, 1000))),
+                    (2, Engine(at: (-2400, 3300), turn: 60, size: (1200, 900, 1000))),
+                    (1, Lattice(from: (-3000, -400), to: (-900, 4700), half: 360, bays: 4)),
+                    (2, Sheet(at: (1400, -900), turn: 5, size: (1200, 900))),
+                    (1, Sheet(at: (2200, 2900), turn: 55, size: (900, 650))),
+                    (1, Sheet(at: (-700, 1900), turn: 11, size: (800, 550))),
+                    (0, Beam(from: (-3300, 150, 5100), to: (-1100, 130, 5300), half: 160)),
+                    (1, Ash(at: (1400, 2000), radius: 1500, height: 180)),
                 ],
             ),
         ],

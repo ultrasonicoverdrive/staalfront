@@ -63,6 +63,7 @@
     ruins: [
         (unit: "construction_center", faction: Meridian, model: "set_v6/meridian_construction_center_ruin.glb"),
         (unit: "power_plant", faction: Meridian, model: "set_v6/meridian_power_plant_ruin.glb"),
+        (unit: "power_plant", faction: Veyran, model: "set_v6/veyran_power_plant_ruin.glb"),
         (unit: "refinery", faction: Meridian, model: "set_v6/meridian_refinery_ruin.glb"),
         (unit: "barracks", faction: Meridian, model: "set_v6/meridian_barracks_ruin.glb"),
         (unit: "vehicle_factory", faction: Meridian, model: "set_v6/meridian_vehicle_factory_ruin.glb"),

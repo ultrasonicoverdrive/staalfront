@@ -88,7 +88,7 @@
             model: Glb("testpack_v1/models/energiecentrale.glb"), strategic_icon: Square,
             models: {
                 Meridian: Glb("set_v6/meridian_power_plant.glb"),
-                Veyran: Glb("set_v5/veyran_power_plant.glb"),
+                Veyran: Glb("set_v6/veyran_power_plant.glb"),
             },
             icon: "power_plant",
             build_picture: (color: (230, 190, 60), label: "PWR", order: 10),
