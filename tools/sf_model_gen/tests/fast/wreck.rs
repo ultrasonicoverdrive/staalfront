@@ -13,6 +13,21 @@ use sf_model_gen::v6::kit::{VehicleConfig, plain_box};
 use sf_model_gen::v6::wreck::{self, Kind, STEMS, WRECK_RON, WreckConfig};
 use sf_model_gen::v6::{heavy_tank, tracked};
 
+/// The tanks among the wrecks: they have a turret on a ring.
+fn tanks() -> impl Iterator<Item = (Kind, Style, &'static str)> {
+    wrecks().filter(|(k, ..)| matches!(k, Kind::HeavyTank | Kind::LightTank))
+}
+
+/// The kind of the living recipe of a wreck that is no heavy tank.
+fn living_kind(kind: Kind) -> tracked::Kind {
+    match kind {
+        Kind::HeavyTank => unreachable!("its own recipe"),
+        Kind::LightTank => tracked::Kind::LightTank,
+        Kind::SiegeArtillery => tracked::Kind::SiegeArtillery,
+        Kind::Harvester => tracked::Kind::Harvester,
+    }
+}
+
 /// Every wreck with its stem.
 fn wrecks() -> impl Iterator<Item = (Kind, Style, &'static str)> {
     wreck::all().zip(STEMS).map(|((k, s), stem)| (k, s, stem))
@@ -21,14 +36,14 @@ fn wrecks() -> impl Iterator<Item = (Kind, Style, &'static str)> {
 fn living_model(kind: Kind, style: Style) -> Model {
     match kind {
         Kind::HeavyTank => heavy_tank::model(style),
-        Kind::LightTank => tracked::model(tracked::Kind::LightTank, style),
+        _ => tracked::model(living_kind(kind), style),
     }
 }
 
 fn living_vehicle(kind: Kind, style: Style) -> Vehicle {
     match kind {
         Kind::HeavyTank => heavy_tank::vehicle(style),
-        Kind::LightTank => tracked::vehicle(tracked::Kind::LightTank, style),
+        _ => tracked::vehicle(living_kind(kind), style),
     }
 }
 
@@ -116,7 +131,7 @@ fn tree(n: &Node) -> Vec<(String, [i32; 3], bool, usize)> {
 
 #[test]
 fn the_wrecks_have_the_nodes_of_the_living_tank_and_the_fire_anchors() {
-    for (kind, style, stem) in wrecks() {
+    for (kind, style, stem) in tanks() {
         let (m, living) = (wreck::model(kind, style), living_model(kind, style));
         assert_eq!(m.stem, stem);
         assert_eq!(wreck::parts_of(stem), Some((kind, style)));
@@ -145,6 +160,7 @@ fn the_wrecks_have_the_nodes_of_the_living_tank_and_the_fire_anchors() {
                     [-1700, 1350, 0],
                 )
             }
+            _ => unreachable!("tanks only"),
         };
         for (lod, was) in m.lods.iter().zip(&living.lods) {
             let row = |n: &str, at, empty, kids| (n.to_owned(), at, empty, kids);
@@ -194,7 +210,7 @@ fn from_above(m: &Model, lod: usize) -> std::collections::BTreeSet<(i32, i32)> {
 
 #[test]
 fn from_above_the_outline_is_still_that_tank() {
-    let mut got = [[(0, 0); 3]; 4];
+    let mut got = [[(0, 0); 3]; 8];
     for (i, (kind, style, _)) in wrecks().enumerate() {
         let (living, dead) = (living_model(kind, style), wreck::model(kind, style));
         for (lod, got) in got[i].iter_mut().enumerate() {
@@ -212,11 +228,15 @@ fn from_above_the_outline_is_still_that_tank() {
 }
 
 /// `(kept, beside)` per wreck and level.
-const OUTLINE: [[(usize, usize); 3]; 4] = [
+const OUTLINE: [[(usize, usize); 3]; 8] = [
     [(99, 15), (99, 15), (99, 11)],
     [(98, 15), (98, 15), (98, 11)],
     [(98, 17), (99, 17), (99, 10)],
     [(97, 18), (98, 18), (99, 11)],
+    [(95, 16), (96, 15), (96, 12)],
+    [(96, 18), (96, 17), (95, 13)],
+    [(97, 15), (98, 14), (98, 11)],
+    [(97, 16), (98, 16), (98, 13)],
 ];
 
 #[test]
@@ -231,11 +251,15 @@ fn the_triangles_are_these_and_inside_the_vehicle_budget() {
     assert_eq!(counts, TRIANGLES);
 }
 
-const TRIANGLES: [[usize; 3]; 4] = [
+const TRIANGLES: [[usize; 3]; 8] = [
     [3955, 1193, 186],
     [3843, 1096, 212],
     [3435, 1012, 154],
     [3313, 958, 182],
+    [3730, 1173, 284],
+    [3664, 1121, 300],
+    [3065, 986, 269],
+    [3080, 888, 223],
 ];
 
 /// The highest face over a point of the ground: its index and height.
@@ -262,7 +286,7 @@ fn top(tris: &[Tri], x: i32, z: i32) -> Option<(usize, i32)> {
 
 #[test]
 fn the_hatches_the_engine_deck_and_the_side_are_open_and_dark_inside() {
-    for (kind, style, stem) in wrecks() {
+    for (kind, style, stem) in tanks() {
         // The commander's and the loader's hatch in the turret roof, the drivers' in the front deck, the tear in the left
         // side: what is seen from above there is the dark of a hole (at level 0 well under the plate round it).
         let holes = match kind {
@@ -280,6 +304,7 @@ fn the_hatches_the_engine_deck_and_the_side_are_open_and_dark_inside() {
                 ("driver left", 1400, -760, 1050),
                 ("tear", -1000, -1180, 1050),
             ],
+            _ => unreachable!("tanks only"),
         };
         for lod in Lod::ALL {
             let tris = wreck::model(kind, style).lods[usize::from(lod.0)].world_tris();
@@ -298,11 +323,12 @@ fn the_hatches_the_engine_deck_and_the_side_are_open_and_dark_inside() {
 /// strips of the sponson left out or bent the other way.
 #[test]
 fn the_tear_in_the_side_reads_from_above() {
-    for (kind, style, stem) in wrecks() {
+    for (kind, style, stem) in tanks() {
         // The strip between the turret and the edge of the deck; how far out the plate has to reach; the hull's length.
         let (strip, out, long) = match kind {
             Kind::HeavyTank => (-1500, -2500, 6200),
             Kind::LightTank => (-1180, -2000, 5150),
+            _ => unreachable!("tanks only"),
         };
         for lod in 0..2 {
             let tris = wreck::model(kind, style).lods[lod].world_tris();
@@ -327,7 +353,7 @@ fn the_tear_in_the_side_reads_from_above() {
 /// floor left out (one looks through the hull), a floor on the deck, a collar that closes the hole.
 #[test]
 fn the_ring_under_the_turret_is_open_and_has_a_floor() {
-    for (kind, style, stem) in wrecks() {
+    for (kind, style, stem) in tanks() {
         let ([cx, deck, cz], r) = kind.ring();
         for lod in 0..3 {
             let hull = &wreck::model(kind, style).lods[lod].children[0].mesh;
@@ -376,7 +402,7 @@ fn the_ring_under_the_turret_is_open_and_has_a_floor() {
 /// left out or its dark roof missing.
 #[test]
 fn the_turret_has_an_underside_with_a_dark_ring() {
-    for (kind, style, stem) in wrecks() {
+    for (kind, style, stem) in tanks() {
         let (_, r) = kind.ring();
         for lod in 0..3 {
             let hull = &wreck::model(kind, style).lods[lod].children[0];
@@ -404,7 +430,7 @@ fn the_turret_has_an_underside_with_a_dark_ring() {
 #[test]
 fn the_light_wreck_is_smaller_and_broken_elsewhere() {
     for style in [Style::Round, Style::Angular] {
-        let [heavy, light] = Kind::ALL.map(|k| wreck::model(k, style));
+        let [heavy, light] = [Kind::HeavyTank, Kind::LightTank].map(|k| wreck::model(k, style));
         let (a, b) = (from_above(&heavy, 0), from_above(&light, 0));
         assert!(b.len() * 100 < a.len() * 75, "{} {}", b.len(), a.len());
         // The middle of the dark in the strip beside the turret, from the hull's middle: before it and behind it.
@@ -444,6 +470,9 @@ fn one_track_lies_beside_the_hull_and_the_other_is_still_on() {
         let (beside, under) = match kind {
             Kind::HeavyTank => (-2500, 1550),
             Kind::LightTank => (-2080, 1130),
+            Kind::SiegeArtillery => (-1900, 1220),
+            Kind::Harvester if style == Style::Round => (-2200, 1320),
+            Kind::Harvester => (-2150, 1320),
         };
         assert!(track(0, beside), "{stem}: the thrown track");
         assert!(track(0, under), "{stem}: the right track under its wheels");
@@ -491,6 +520,8 @@ fn from_the_sky(kind: Kind, style: Style, dead: bool) -> Vec<[f64; 3]> {
     let (hx, hz) = match kind {
         Kind::HeavyTank => (3200, 1950),
         Kind::LightTank => (2640, 1500),
+        Kind::SiegeArtillery => (2900, 1550),
+        Kind::Harvester => (2900, 1550),
     };
     let p = Painter::new(&m, &cfg);
     let tris = m.lods[0].world_tris();
@@ -583,5 +614,145 @@ fn a_bad_config_is_refused_with_the_field_named() {
         assert!(WRECK_RON.contains(from), "{from}");
         let e = WreckConfig::parse(&WRECK_RON.replace(from, to)).unwrap_err();
         assert!(e.contains(name), "{to}: {e}");
+    }
+}
+
+// ---- The siege artillery and the harvester (WP11.12n-5b) ----------------------------------------
+
+/// The siege artillery keeps its gun mount on the hull with a broken barrel; the harvester has no turret and no ore
+/// node. Catches: a turret on the harvester, the load node or the muzzle taken along.
+#[test]
+fn the_siege_and_harvester_wrecks_have_these_nodes() {
+    for style in [Style::Round, Style::Angular] {
+        let row = |n: &str, at, empty, kids| (n.to_owned(), at, empty, kids);
+        for lod in &wreck::model(Kind::SiegeArtillery, style).lods {
+            assert_eq!(
+                tree(&lod.children[0]),
+                [
+                    row("hull", [0, 0, 0], false, 3),
+                    row("turret", [-1000, 1100, 0], false, 2),
+                    row("barrel", [300, 1450, 0], false, 0),
+                    row("fx_fire_turret", [0, 1900, 0], true, 0),
+                    row("fx_fire_engine", [-2350, 1050, 0], true, 0),
+                    row("fx_smoke_0", [-2350, 1400, 0], true, 0),
+                ]
+            );
+        }
+        let cab = if style == Style::Round { 1150 } else { 850 };
+        for lod in &wreck::model(Kind::Harvester, style).lods {
+            assert_eq!(
+                tree(&lod.children[0]),
+                [
+                    row("hull", [0, 0, 0], false, 3),
+                    row("fx_fire_turret", [cab, 2410, 0], true, 0),
+                    row("fx_fire_engine", [2280, 1350, 0], true, 0),
+                    row("fx_smoke_0", [2280, 1800, 0], true, 0),
+                ]
+            );
+        }
+    }
+}
+
+/// Each is torn elsewhere than the tanks: the siege artillery at the front, casemate and all, the harvester in its
+/// bin's left wall. Catches: the cuts left out, the plan of a tank used.
+#[test]
+fn the_siege_is_torn_at_the_front_and_the_harvester_in_its_bin() {
+    let hole = WreckConfig::shipped().burnt.hole_tone;
+    for style in [Style::Round, Style::Angular] {
+        for lod in 0..2 {
+            let tris = wreck::model(Kind::SiegeArtillery, style).lods[lod].world_tris();
+            // The casemate's blown corner and the engine deck behind the mount.
+            for (name, x, z, under) in [
+                ("casemate", 1750, -900, 1400),
+                ("engine", -2070, -420, 1100),
+            ] {
+                let (i, y) = top(&tris, x, z).unwrap();
+                assert!(tris[i].tone <= hole && y < under, "{name} LOD{lod}: {y}");
+            }
+        }
+        for lod in 0..2 {
+            let tris = wreck::model(Kind::Harvester, style).lods[lod].world_tris();
+            // The wall of the bin is gone there: nothing stands at rim height, as it does on the right.
+            let height = |z| top(&tris, -650, z).map_or(0, |(_, y)| y);
+            assert!(height(-1450) < 2000, "LOD{lod}: {}", height(-1450));
+            assert!(height(1450) > 2550, "LOD{lod}: {}", height(1450));
+            let (i, y) = top(&tris, 2200, -450).unwrap();
+            assert!(y < 1000, "the bonnet LOD{lod}: {y} {}", tris[i].tone);
+        }
+    }
+}
+
+/// A broken barrel: what is left on the mount ends far short of the living muzzle, and its front lies ahead on the
+/// right. Catches: the whole tube left on.
+#[test]
+fn the_barrel_of_the_siege_wreck_is_broken() {
+    for style in [Style::Round, Style::Angular] {
+        let far = |m: &Model| {
+            let tris = &m.lods[0].children[0].children[0].children[0].mesh.tris;
+            tris.iter().flat_map(|t| t.v).map(|p| p[0]).max().unwrap()
+        };
+        let dead = far(&wreck::model(Kind::SiegeArtillery, style));
+        let living = far(&living_model(Kind::SiegeArtillery, style));
+        assert!(dead < living / 2, "{dead} {living}");
+    }
+}
+
+/// The harvester's wreck is empty: no ore material, no ore triangle and not a pixel of the ore's orange.
+#[test]
+fn the_harvester_wreck_holds_no_ore() {
+    let ore = lab(sf_model_gen::v6::load::stone_color().map(f64::from));
+    for (i, (kind, ..)) in wrecks().enumerate() {
+        if kind != Kind::Harvester {
+            continue;
+        }
+        let dead = &pairs()[i].1;
+        assert!(
+            dead.model
+                .materials
+                .iter()
+                .all(|m| !m.name.starts_with("ore"))
+        );
+        assert!(dead.model.lods.iter().all(|l| l.find("load").is_none()));
+        let near = dead
+            .painted
+            .rgba
+            .chunks_exact(4)
+            .filter(|c| {
+                let l = lab([0, 1, 2].map(|k| f64::from(c[k])));
+                (0..3).map(|k| (l[k] - ore[k]).powi(2)).sum::<f64>().sqrt() < 20.0
+            })
+            .count();
+        assert_eq!(near, 0, "{}", dead.model.stem);
+    }
+}
+
+/// The wreck of the siege artillery and of the harvester is no higher than the living vehicle and hardly longer.
+#[test]
+fn a_wreck_is_no_bigger_than_the_living_vehicle() {
+    for (kind, style, stem) in wrecks() {
+        // The tanks' thrown turrets and lids are measured by their own tests.
+        if matches!(kind, Kind::HeavyTank | Kind::LightTank) {
+            continue;
+        }
+        let bounds = |m: Model| {
+            let v: Vec<[i32; 3]> = m.lods[0].world_tris().iter().flat_map(|t| t.v).collect();
+            [0, 1].map(|k| {
+                (
+                    v.iter().map(|p| p[k]).min().unwrap(),
+                    v.iter().map(|p| p[k]).max().unwrap(),
+                )
+            })
+        };
+        let (a, b) = (
+            bounds(living_model(kind, style)),
+            bounds(wreck::model(kind, style)),
+        );
+        println!("{stem}: {a:?} {b:?}");
+        assert!(b[1].1 <= a[1].1 + 100, "{stem}: higher {a:?} {b:?}");
+        assert!(b[1].0 >= -200, "{stem}: under the ground {b:?}");
+        assert!(
+            b[0].0 >= a[0].0 - 600 && b[0].1 <= a[0].1 + 200,
+            "{stem}: {a:?} {b:?}"
+        );
     }
 }

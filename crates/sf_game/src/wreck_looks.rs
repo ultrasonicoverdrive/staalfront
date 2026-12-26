@@ -293,8 +293,38 @@ mod tests {
                     Some(Faction::Veyran),
                     "set_v6/veyran_wreck_light_tank.glb"
                 ),
+                (
+                    "siege_artillery",
+                    Some(Faction::Meridian),
+                    "set_v6/meridian_wreck_siege_artillery.glb"
+                ),
+                (
+                    "siege_artillery",
+                    Some(Faction::Veyran),
+                    "set_v6/veyran_wreck_siege_artillery.glb"
+                ),
+                (
+                    "harvester",
+                    Some(Faction::Meridian),
+                    "set_v6/meridian_wreck_harvester.glb"
+                ),
+                (
+                    "harvester",
+                    Some(Faction::Veyran),
+                    "set_v6/veyran_wreck_harvester.glb"
+                ),
             ]
         );
+        // WP11.12n-5b: the siege artillery never throws its gun mount; the harvester has no turret.
+        use WreckWay::{BarrelDroop, SideTorn, TurretTwisted};
+        for b in &w.by_unit[4..] {
+            let want: &[WreckWay] = if b.unit == "harvester" {
+                &[SideTorn]
+            } else {
+                &[TurretTwisted, BarrelDroop, SideTorn]
+            };
+            assert_eq!(b.ways, want, "{}", b.model);
+        }
         let classes: Vec<_> = w
             .vehicles
             .iter()
