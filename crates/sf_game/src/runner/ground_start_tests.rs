@@ -273,7 +273,7 @@ fn the_loading_screen_shows_the_step_of_the_start() {
             columns: 2,
         };
         let p = r.menu.model(fit).unwrap().progress.expect("a bar");
-        assert_eq!((p.done, p.of), (step.done(), 9));
+        assert_eq!((p.done, p.of), (step.done(), 11));
     }
 }
 
