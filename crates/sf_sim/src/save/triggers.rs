@@ -11,7 +11,7 @@ use crate::entities::Entities;
 use crate::ids::{EntityId, Tick};
 use crate::terrain::NO_CELL;
 use crate::triggers::teams::{Team, TeamOrder, TeamState};
-use crate::triggers::{Lifetime, MAX_VALUE, TriggerState, Triggers, Zone};
+use crate::triggers::{DetectState, Event, Lifetime, MAX_VALUE, TriggerState, Triggers, Zone};
 
 /// Every saved field; destructured without `..`.
 pub(crate) fn save(w: &mut ByteWriter, t: &Triggers) -> SaveResult<()> {
@@ -34,6 +34,7 @@ pub(crate) fn save(w: &mut ByteWriter, t: &Triggers) -> SaveResult<()> {
         // Derived from the rules (WP10.3a).
         destroys: _,
         teams,
+        detect,
         // Test only, not state.
         #[cfg(test)]
             probe: _,
@@ -80,6 +81,12 @@ pub(crate) fn save(w: &mut ByteWriter, t: &Triggers) -> SaveResult<()> {
     // of every world without teams are the ones format 8 had.
     for t in teams {
         save_team(w, t)?;
+    }
+    // Likewise (WP12.9-3): one entry per `Detected` event, none without one.
+    for d in detect {
+        let DetectState { seen, last } = *d;
+        w.u32(seen);
+        put_opt_tick(w, last);
     }
     Ok(())
 }
@@ -168,6 +175,14 @@ pub(crate) fn restore(
     let teams = (0..t.rules.teams().len())
         .map(|_| read_team(r))
         .collect::<SaveResult<Vec<TeamState>>>()?;
+    let detect = (0..t.detect.len())
+        .map(|_| {
+            Ok(DetectState {
+                seen: r.u32()?,
+                last: get_opt_tick(r)?,
+            })
+        })
+        .collect::<SaveResult<Vec<DetectState>>>()?;
 
     let rules = &t.rules;
     ensure(
@@ -269,10 +284,25 @@ pub(crate) fn restore(
     // at tick 0 is refused by the slot check above: there are no slots yet.)
     let rest = variables.as_slice() == rules.variables()
         && state.iter().all(|s| *s == TriggerState::default())
-        && teams.iter().all(|s| *s == TeamState::default());
+        && teams.iter().all(|s| *s == TeamState::default())
+        && detect.iter().all(|s| *s == DetectState::default());
     ensure(
         (evaluated || rest) && (now > Tick::ZERO || !evaluated),
         "a trigger state before the first step or evaluation",
+    )?;
+    // `seen` stops one past `seen_for` and counts ticks that ran; `last` is a tick that ran.
+    let events = rules.triggers().iter().flat_map(|tr| &tr.events);
+    let seen_for = events.filter_map(|e| match *e {
+        Event::Detected { seen_for, .. } => Some(seen_for),
+        _ => None,
+    });
+    ensure(
+        detect.iter().zip(seen_for).all(|(d, seen_for)| {
+            d.seen <= seen_for + 1
+                && u64::from(d.seen) <= now.0
+                && d.last.is_none_or(|last| last < now)
+        }),
+        "a detection state that does not fit its event",
     )?;
     for (s, team) in teams.iter().zip(rules.teams()) {
         check_team(s, team, rules.zones(), now, entities)?;
@@ -285,6 +315,7 @@ pub(crate) fn restore(
         "a unit twice in the teams",
     )?;
     t.teams = teams;
+    t.detect = detect;
     t.variables = variables;
     t.bound = bound;
     t.state = state;

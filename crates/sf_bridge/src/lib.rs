@@ -836,6 +836,17 @@ pub fn mission_triggers(
                 },
                 m::Event::Destroyed { object: o } => t::Event::Destroyed(object(o, &at)?),
                 m::Event::TeamDestroyed { team: g } => t::Event::TeamDestroyed(team(g, &at)?),
+                m::Event::Detected {
+                    player: p,
+                    by,
+                    seen_for,
+                    pause,
+                } => t::Event::Detected {
+                    player: player(*p, &at)?,
+                    by: player(*by, &at)?,
+                    seen_for: *seen_for,
+                    pause: *pause,
+                },
                 m::Event::AllDestroyed { player: p } => t::Event::AllDestroyed(player(*p, &at)?),
                 m::Event::Built { player: p, role } => t::Event::Built {
                     player: player(*p, &at)?,

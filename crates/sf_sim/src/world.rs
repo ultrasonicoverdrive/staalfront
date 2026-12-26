@@ -208,6 +208,10 @@ pub enum ConfigError {
     TriggerTeam(usize),
     /// The owner of the team with this index does not take part in the match (WP12.8-2).
     TriggerTeamOwner(usize),
+    /// A `Detected` event of the trigger rules in a world without vision rules (WP12.9-3).
+    TriggerDetectedNoVision,
+    /// A `Detected` event of the trigger rules names this neutral player (WP12.9-3).
+    TriggerDetectedNeutral(PlayerId),
     /// The player factions were given to a world that has already started.
     PlayersAfterStart,
     /// A player faction is not exactly one faction bit, or a player is listed twice.
@@ -328,6 +332,12 @@ impl fmt::Display for ConfigError {
             }
             ConfigError::TriggerVerdictNoMatch => {
                 "a trigger with a Win or Lose action needs match rules, given before the trigger rules"
+            }
+            ConfigError::TriggerDetectedNoVision => {
+                "a Detected event of the trigger rules needs vision rules, given before them"
+            }
+            ConfigError::TriggerDetectedNeutral(_) => {
+                "a Detected event of the trigger rules names a neutral player"
             }
             // Written with the player above.
             ConfigError::TriggerVerdictPlayer(_)
@@ -1008,6 +1018,12 @@ impl World {
         let mut list = players.to_vec();
         list.sort_unstable();
         list.dedup();
+        // The other order of the two calls (WP12.9-3): a watched or watching player made neutral.
+        if let Some(t) = self.triggers.as_deref()
+            && let Some(p) = t.rules.detected_players().find(|p| list.contains(p))
+        {
+            return Err(ConfigError::TriggerDetectedNeutral(p));
+        }
         self.targeting.neutrals = list;
         Ok(self)
     }
@@ -1882,8 +1898,14 @@ impl World {
             &mut self.arsenal,
             tick,
             (self.config.width, self.config.height),
-            aim.is_some(),
-            self.destruction.config.is_some(),
+            weapons::Record {
+                attacks: aim.is_some(),
+                hurt: self.destruction.config.is_some(),
+                unit_hits: self
+                    .triggers
+                    .as_deref()
+                    .is_some_and(|t| !t.detect.is_empty()),
+            },
         );
         // The splash of the tick on the props (WP11.14b), then what the weapons took to zero is destroyed,
         // after all the damage of the tick is in (WP5.5); the props fall first, in `reap`.
