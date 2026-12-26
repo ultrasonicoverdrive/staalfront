@@ -326,7 +326,12 @@ fn a_splash_counts_and_a_hit_without_damage_does_not() {
         f.put(scout, 20, 15);
         // Aimed at the barn next to the guard.
         f.shoot_once(IN, scout, barn);
-        assert_eq!(f.count(), expected, "damage {damage}");
+        assert_eq!(f.count(), expected, "splash, damage {damage}");
+        // And at the guard itself, after the pause.
+        f.run(400);
+        let guard = f.guard;
+        f.shoot_once(IN, scout, guard);
+        assert_eq!(f.count(), 2 * expected, "direct, damage {damage}");
     }
 }
 
