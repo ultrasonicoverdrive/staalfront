@@ -2380,12 +2380,17 @@ mod tests {
         std::fs::remove_dir_all(d).ok();
     }
 
+    /// A spoken line as the output got it: file, gain, offset.
+    type Line = (PathBuf, f32, Duration);
+
     /// A player whose music "ends" when the test says so.
     struct Fake {
         name: Option<String>,
         ended: Arc<std::sync::atomic::AtomicBool>,
         started: Arc<std::sync::Mutex<Vec<String>>>,
         gains: Arc<std::sync::Mutex<Vec<f32>>>,
+        /// The spoken lines.
+        lines: Arc<std::sync::Mutex<Vec<Line>>>,
     }
 
     fn fake(
@@ -2398,11 +2403,14 @@ mod tests {
             ended: Arc::clone(ended),
             started: Arc::clone(started),
             gains: Arc::clone(gains),
+            lines: Arc::default(),
         })
     }
 
     impl Player for Fake {
-        fn play_line(&mut self, _: &Path, _: f32, _: Duration) -> Outcome {
+        fn play_line(&mut self, path: &Path, gain: f32, offset: Duration) -> Outcome {
+            let line = (path.to_path_buf(), gain, offset);
+            self.lines.lock().unwrap().push(line);
             Outcome::Played
         }
         fn pause_line(&mut self) {}
@@ -2437,6 +2445,22 @@ mod tests {
         fn clear_cache(&mut self) {}
         fn inject(&mut self, _: PathBuf, _: StaticSoundData) {}
         fn set_limiter(&mut self, _: f32, _: f32) {}
+    }
+
+    #[test]
+    fn a_spoken_line_plays_at_voice_times_master_from_its_offset() {
+        let player = fake(&Arc::default(), &Arc::default(), &Arc::default());
+        let lines = Arc::clone(&player.lines);
+        let mut s = AudioSystem::with_player(assets(), player);
+        s.set_category_volume(Category::Voice, 0.5);
+        s.set_master_volume(0.5);
+        s.play_line("audio/line.ogg", Duration::from_millis(1500));
+        let want = (
+            assets().join("audio/line.ogg"),
+            0.25,
+            Duration::from_millis(1500),
+        );
+        assert_eq!(*lines.lock().unwrap(), [want]);
     }
 
     #[test]

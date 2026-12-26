@@ -84,7 +84,8 @@ and the mission files themselves (WP10.1 format, authored per mission).
   from the campaign screen or with "Continue" plays it first; "Try again" (a restart) does not.
 * While it plays the mission is not loaded and the sim is held, so no tick of the mission runs.
 * Space, Esc or a left click starts the mission at once; Enter goes to the next picture; P pauses; the fullscreen
-  key and resizing work. At its end the mission starts by itself.
+  key (F11 or Alt+Enter, which does not go to the next picture) and resizing work. At its end the mission starts by
+  itself. The game goes on starting behind the briefing (sound and ground); `--briefing` closes the start menu.
 * Voices follow the voice and master volume; the music plays at `music_under_voices` (0.25) of its own setting.
   Both numbers' file: `assets/config/briefing.ron`.
 * A scene that cannot be read, or names a file that is missing, is skipped with a warning.

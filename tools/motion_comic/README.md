@@ -41,7 +41,7 @@ All steps are in the script (its docstring has the settings):
   `docs/cutscene-format.md` section 8).
 * `bg`: the inpaint fill (OpenCV Telea over the figure area dilated by 12 px, blurred) is blended in **only inside
   the figure** (alpha > 20, plus 2 px dilation, feather sigma 1, so it reaches about 5 px past the figure).
-  Everywhere else the set is the original up to the colour quantisation of the image budget below (test
+  Everywhere else the set is the original up to the colour quantisation described below (test
   `outside_the_figures_the_set_is_the_canva_original_up_to_the_quantisation`, margin 6 px). The fill is crude: as soon as the figures slide
   against the set, a thin soft halo shows at their edge. The scene keeps that slide to at most 3.4 px (rule: 4 px,
   test `the_camera_never_pans_past_the_edge_of_a_picture`).
@@ -56,7 +56,7 @@ byte. The sets have been quantised since (WP12.7-1), so `cut` no longer reproduc
 
 Sizes (bytes, WP12.7-0 / now): p1 bg 1,624,361 / 1,140,299, chars 1,051,343 (same), fg 105,785 (same); p2 bg
 1,693,411 / 1,146,858, chars 880,443, fg 105,951; p3 bg 1,912,003 / 1,164,921, chars 487,039, fg 105,979. Together 7.6
-MiB, now 5.90 MiB (6,188,618 bytes, budget 6 MiB); the three originals add 6.9 MiB and stay in `assets/source/`.
+MiB, then 5.90 MiB (6,188,618 bytes); the three originals add 6.9 MiB and stay in `assets/source/`.
 
 ## Image size (no budget since 15-12-2026)
 

@@ -197,7 +197,6 @@ fn the_first_mission_of_the_shipped_campaign_starts_from_the_list() {
     assert_eq!(states(&r)[..2], [Open, NotBuilt]);
     assert_eq!(r.menu.chosen_mission(), Some(0));
     assert_ne!(r.light.name(), "low_dusk", "the light before it");
-    let before = r.snap.tick();
     assert_eq!(click(&mut r, Item::StartMission), []);
     assert!(!r.menu.is_open());
     // The briefing plays first (WP12.8-7): the mission is not loaded, so none of its ticks run.
@@ -206,7 +205,14 @@ fn the_first_mission_of_the_shipped_campaign_starts_from_the_list() {
         r.save_identity.as_ref().map(|i| i.name.as_str()),
         Some("missions/f1_m01.ron")
     );
-    assert_eq!((r.snap.tick(), r.pristine), (before, true));
+    assert!(r.pristine);
+    // The sim is held: ticks that are asked for do not run.
+    let before = r.sim.latest().tick();
+    r.sim.advance(3);
+    let ran = r
+        .sim
+        .wait_for_tick(Tick(before.0 + 3), Duration::from_millis(300));
+    assert!(ran.is_none(), "a tick ran during the briefing");
     let skip = &mut r.briefing.playing.as_mut().unwrap().player;
     skip.skip_to_end();
     r.end_briefing();
@@ -498,6 +504,114 @@ fn a_missing_briefing_scene_starts_the_mission_at_once() {
     set_missions(&mut r, &[&won], &dir);
     r.campaign.campaign.missions[0].scene = Some("assets/scenes/briefing/none.ron".into());
     r.apply_to_game(vec![Outcome::StartMission { mission: 0 }]);
+    assert!(r.briefing.playing.is_none() && !r.pristine);
+    assert_eq!(r.options.match_file, Some(Some(PathBuf::from(&won))));
+}
+
+/// A scene of the shipped campaign on the first test mission, and the mission started.
+fn start_with_briefing(r: &mut Runner, won: &str, dir: &Path) {
+    set_missions(r, &[won], dir);
+    r.campaign.campaign.missions[0].scene = Some("assets/scenes/briefing/f1_m01.ron".into());
+    r.apply_to_game(vec![Outcome::StartMission { mission: 0 }]);
+    assert!(r.briefing.playing.is_some());
+}
+
+/// A silent audio system with the music at 0.8.
+fn silent_audio() -> sf_audio::AudioSystem {
+    let mut audio = sf_audio::AudioSystem::silent(sf_engine::AssetRoot::resolve().root());
+    audio.set_category_volume(sf_audio::Category::Music, 0.8);
+    audio
+}
+
+fn music(r: &Runner) -> f32 {
+    let audio = r.audio.as_ref().expect("audio");
+    audio.category_volume(sf_audio::Category::Music)
+}
+
+#[test]
+fn the_music_is_turned_down_for_the_briefing_and_given_back() {
+    let dir = scratch("campaign_briefing_duck");
+    let [won, _] = short_missions(&dir);
+    let mut r = runner("--menu start");
+    r.audio = Some(silent_audio());
+    start_with_briefing(&mut r, &won, &dir);
+    assert_eq!(music(&r), 0.2);
+    r.end_briefing();
+    assert_eq!(music(&r), 0.8);
+}
+
+/// The sound that is still being opened when the briefing begins comes in during it, and is turned down too.
+#[test]
+fn the_sound_that_comes_during_a_briefing_is_taken_and_ducked() {
+    let dir = scratch("campaign_briefing_sound");
+    let [won, _] = short_missions(&dir);
+    let mut r = runner("--menu start");
+    let saved = r.menu.settings().sound.clone();
+    let job = boot::job("t", move || {
+        let root = sf_engine::AssetRoot::resolve().root().to_path_buf();
+        let mut audio = sf_audio::AudioSystem::silent(&root);
+        let (fx, warning, base) =
+            crate::fx_sound::start_audio_with(&root, None, &saved, &mut audio);
+        audio.set_category_volume(sf_audio::Category::Music, 0.8);
+        boot::Sound {
+            audio,
+            fx,
+            warning,
+            base,
+            saved,
+        }
+    });
+    let until = Instant::now() + Duration::from_secs(20);
+    while !job.is_finished() {
+        assert!(Instant::now() < until, "the sound did not come");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    r.start.sound = Some(job);
+    start_with_briefing(&mut r, &won, &dir);
+    assert!(r.audio.is_none());
+    let root = sf_engine::AssetRoot::resolve().root().to_path_buf();
+    r.briefing_background(&root);
+    assert_eq!(music(&r), 0.2);
+    r.briefing_background(&root);
+    assert_eq!(music(&r), 0.2, "turned down once");
+}
+
+#[test]
+fn the_end_of_the_scene_starts_the_mission_by_itself() {
+    let dir = scratch("campaign_briefing_end");
+    let [won, _] = short_missions(&dir);
+    let mut r = runner("--menu start");
+    start_with_briefing(&mut r, &won, &dir);
+    r.end_briefing_if_over();
+    assert!(r.briefing.playing.is_some() && r.pristine);
+    let briefing = r.briefing.playing.as_mut().unwrap();
+    briefing.press(sf_cutscene::Key::Space);
+    r.frames = 100;
+    r.end_briefing_if_over();
+    assert!(r.briefing.playing.is_none() && !r.pristine);
+    assert_eq!(r.frames, 0, "the frame report starts afresh");
+}
+
+#[test]
+fn the_briefing_flag_opens_it_and_leaves_no_start_menu_over_the_mission() {
+    let mut r = runner("--briefing F1-M01");
+    assert!(r.menu.is_open());
+    r.open_asked_briefing();
+    assert!(r.briefing.playing.is_some() && !r.menu.is_open());
+    r.end_briefing();
+    assert!(!r.menu.is_open() && !r.pristine);
+    let name = r.save_identity.as_ref().map(|i| i.name.as_str());
+    assert_eq!(name, Some("missions/f1_m01.ron"));
+}
+
+#[test]
+fn try_again_does_not_play_the_briefing_again() {
+    let dir = scratch("campaign_briefing_again");
+    let [won, _] = short_missions(&dir);
+    let mut r = runner("--menu start");
+    start_with_briefing(&mut r, &won, &dir);
+    r.end_briefing();
+    r.apply_to_game(vec![Outcome::Restart]);
     assert!(r.briefing.playing.is_none() && !r.pristine);
     assert_eq!(r.options.match_file, Some(Some(PathBuf::from(&won))));
 }

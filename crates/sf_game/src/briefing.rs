@@ -40,6 +40,15 @@ pub fn key_of(code: KeyCode) -> Option<Key> {
     }
 }
 
+/// The keys of a frame that the briefing hears, from the keys that went down. None in the frame of the fullscreen
+/// key: Alt+Enter would otherwise also go to the next picture.
+pub fn heard_keys(fullscreen: bool, pressed: Vec<KeyCode>) -> Vec<Key> {
+    if fullscreen {
+        return Vec::new();
+    }
+    pressed.into_iter().filter_map(key_of).collect()
+}
+
 /// A briefing that plays, and the mission that starts when it ends.
 pub struct Briefing {
     /// The mission, an index into the campaign.
@@ -154,6 +163,24 @@ mod tests {
             assert!(b.player.duration_ms() > 40_000, "{scene}");
         }
         assert!(Briefing::load(0, &assets().join("scenes/briefing/none.ron"), &assets()).is_err());
+    }
+
+    #[test]
+    fn a_scene_that_names_a_missing_file_is_an_error() {
+        let scene = assets().join("scenes/briefing/f1_m01.ron");
+        // A root without any of the pictures and voices the scene names.
+        let empty = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let why = Briefing::load(0, &scene, &empty).err().expect("an error");
+        assert!(why.contains("of its files are missing"), "{why}");
+    }
+
+    #[test]
+    fn the_fullscreen_chord_does_not_reach_the_briefing() {
+        assert_eq!(heard_keys(true, vec![KeyCode::Enter]), []);
+        assert_eq!(
+            heard_keys(false, vec![KeyCode::Enter, KeyCode::KeyA]),
+            [Key::Enter]
+        );
     }
 
     #[test]

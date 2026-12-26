@@ -1,14 +1,15 @@
 //! The runner's side of the briefing (WP12.8-7): while one plays, the frame is the cutscene and nothing else. The
 //! mission is not loaded until it ends, so no tick of it runs.
 
-use std::time::Instant;
+use std::path::Path;
+use std::time::{Duration, Instant};
 
 use sf_cutscene::Key;
 use sf_cutscene::render::CutsceneRenderer;
 use sf_engine::{Action, Context, winit::event::MouseButton};
 
 use super::Runner;
-use crate::briefing::{Briefing, BriefingLook, duck, key_of, unduck};
+use crate::briefing::{Briefing, BriefingLook, duck, heard_keys, unduck};
 use crate::campaign_list;
 
 /// The frames a picture of `--shots` waits after its seek.
@@ -39,7 +40,11 @@ impl Runner {
             return;
         };
         match self.campaign.campaign.index_of(id) {
-            Some(index) => self.start_mission(index),
+            Some(index) => {
+                // As a click on "Start" does: the menu closes first, so it does not lie over the mission.
+                self.menu.close_over_load();
+                self.start_mission(index);
+            }
             None => eprintln!("sf_game: --briefing {id}: no such mission"),
         }
     }
@@ -93,7 +98,34 @@ impl Runner {
         if let Some(renderer) = &mut self.briefing.renderer {
             renderer.forget_pictures();
         }
+        // The frame report starts afresh: no line for each second the briefing took.
+        self.report_at = Instant::now() + Duration::from_secs(1);
+        self.frames = 0;
         self.play_mission(briefing.mission);
+    }
+
+    /// The scene is over: the mission starts by itself. Not with `--shots`, which seeks through the scene.
+    pub(super) fn end_briefing_if_over(&mut self) {
+        let over = self
+            .briefing
+            .playing
+            .as_ref()
+            .is_some_and(|b| b.player.is_finished());
+        if over && self.options.shots.is_none() {
+            self.end_briefing();
+        }
+    }
+
+    /// What a frame of the briefing does besides its picture: the start of the game goes on (the sound and the ground
+    /// come in from their threads), and the music is turned down also when the sound came only now.
+    pub(super) fn briefing_background(&mut self, root: &Path) {
+        self.go_on_starting(root);
+        if self.briefing.playing.is_some()
+            && self.briefing.music.is_none()
+            && let Some(audio) = &mut self.audio
+        {
+            self.briefing.music = Some(duck(audio));
+        }
     }
 
     /// One frame of the briefing: keys, sound, picture. `false` when `--shots` is done with it or cannot go on.
@@ -104,14 +136,13 @@ impl Runner {
         let Some(briefing) = &mut self.briefing.playing else {
             return true;
         };
-        if ctx.actions().pressed(Action::ToggleFullscreen) {
+        let fullscreen = ctx.actions().pressed(Action::ToggleFullscreen);
+        if fullscreen {
             ctx.toggle_fullscreen();
         }
         if shots.is_none() {
-            for key in ctx.input().keys_pressed_now() {
-                if let Some(key) = key_of(key) {
-                    briefing.press(key);
-                }
+            for key in heard_keys(fullscreen, ctx.input().keys_pressed_now()) {
+                briefing.press(key);
             }
             if ctx.input().button_pressed(MouseButton::Left) {
                 briefing.press(Key::Click);
@@ -169,7 +200,10 @@ impl Runner {
         hud.paused &= shots.is_none();
         let state = briefing.player.sample();
         let scene = briefing.player.scene();
-        if let Err(e) = renderer.render_with(|t| cutscenes.render(t, scene, &state, Some(&hud))) {
+        // No 3D scene under the cutscene, which clears the whole frame: the fill is never seen.
+        if let Err(e) = renderer.render_fill_with([0, 0, 0], |t| {
+            cutscenes.render(t, scene, &state, Some(&hud))
+        }) {
             eprintln!("sf_game: briefing: render failed: {e}");
         }
         if capture && let Some(dir) = &shots {
@@ -191,9 +225,8 @@ impl Runner {
             *settled = 0;
             return *next < times.len();
         }
-        if briefing.player.is_finished() && shots.is_none() {
-            self.end_briefing();
-        }
+        self.briefing_background(ctx.assets().root());
+        self.end_briefing_if_over();
         true
     }
 }
