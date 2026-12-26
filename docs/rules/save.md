@@ -2051,3 +2051,13 @@ waits a time, has died and was let go, and one whose second life waits for room 
 
 **Coverage record.** `World::save_coverage` names `teams.spawned`, `teams.waiting`, `teams.members`, `teams.step`, `teams.begun`,
 `teams.since`, `teams.place` and `teams.came`; the round trip reaches all eight.
+
+## WP12.9-3: detection (no new format)
+
+Section `T` ends, after the teams, with one entry per `Detected` event of the rules, in file order: the length of
+the sighting that goes on (`u32`) and the tick the event last happened (flag + `u64`). No count: the reader knows it
+from the rules of the fresh world. A world without the event writes nothing, so its bytes, rules digest and checksum
+are as before and every earlier save loads; a world with the event could not exist before, so the format stays 9.
+Restore checks: the length at most `seen_for + 1` and at most the tick, the last tick before the saved tick
+(`a detection state that does not fit its event`), and at rest before the first evaluation. The list of unit hits of
+a tick is not state: the trigger stage of the same step reads it.
