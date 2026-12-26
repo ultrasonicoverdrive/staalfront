@@ -138,21 +138,39 @@ fn defs() -> UnitDefs {
     UnitDefs::load(&a.join("config"), &a).expect("unit definitions load")
 }
 
-/// The shipped definitions with only the satchel's range put back to 0.5 (its value before WP4.5-fix), so
-/// that the contact rule still decides a case.
-fn defs_with_a_short_satchel() -> UnitDefs {
+/// The shipped definitions, but in this test's table only the demolition team is not used up
+/// (`consumed_on_use` off), so that it may fire at a vehicle and the rules of reach and contact can be driven
+/// with its satchel. With `short` the satchel's range is also put back to 0.5 (its value before WP4.5-fix),
+/// so that the contact rule still decides a case.
+fn defs_with_a_satchel_for_vehicles(short: bool) -> UnitDefs {
     let mut sources = DefSources::embedded();
+    let flag = "flags: (consumed_on_use: true),";
+    assert_eq!(
+        sources.units.text.matches(flag).count(),
+        1,
+        "the team's flag"
+    );
+    let units = sources
+        .units
+        .text
+        .replace(flag, "flags: (consumed_on_use: false),");
+    sources.units = DefFile {
+        name: sources.units.name,
+        text: &units,
+    };
     let long = "id: \"satchel_charge\", range: 1.5,";
     assert!(sources.weapons.text.contains(long), "the satchel's line");
-    let text = sources
-        .weapons
-        .text
-        .replace(long, "id: \"satchel_charge\", range: 0.5,");
+    let range = if short {
+        "id: \"satchel_charge\", range: 0.5,"
+    } else {
+        long
+    };
+    let weapons = sources.weapons.text.replace(long, range);
     sources.weapons = DefFile {
         name: sources.weapons.name,
-        text: &text,
+        text: &weapons,
     };
-    UnitDefs::from_sources(&sources, None).expect("unit definitions with a short satchel")
+    UnitDefs::from_sources(&sources, None).expect("unit definitions with a satchel for vehicles")
 }
 
 /// The `size` and the collision body of the vehicles, in thousandths of a cell, as shipped (the body is the
@@ -449,6 +467,8 @@ fn satchel_run(defs: &UnitDefs, target: &str, attack: bool) -> (Fx, Option<u32>)
 /// covers both, and the contact rule (`sf_sim::weapons::reach_to`) changes no shipped pair (the test below drives
 /// it with a short satchel).
 /// The heavy tank is measured with a move, as it kills the team before it gets there.
+/// Since WP4.5-consume the shipped team fires at structures only, so the hit is driven with a team that is not
+/// used up.
 #[test]
 fn a_satchel_charge_reaches_a_heavy_tank_and_a_harvester() {
     let defs = defs();
@@ -458,7 +478,9 @@ fn a_satchel_charge_reaches_a_heavy_tank_and_a_harvester() {
     assert!(near_tank <= reach, "heavy tank: {near_tank:?}");
     let (rest, _) = satchel_run(&defs, "harvester", false);
     assert!(rest <= reach, "harvester: {rest:?}");
-    let (_, hit) = satchel_run(&defs, "harvester", true);
+    let (_, shipped) = satchel_run(&defs, "harvester", true);
+    assert!(shipped.is_none(), "the shipped team fires at no vehicle");
+    let (_, hit) = satchel_run(&defs_with_a_satchel_for_vehicles(false), "harvester", true);
     assert!(hit.is_some(), "the satchel reaches the harvester");
 }
 
@@ -466,7 +488,7 @@ fn a_satchel_charge_reaches_a_heavy_tank_and_a_harvester() {
 /// harvester beyond that range, and still hits it because the two bodies touch.
 #[test]
 fn a_short_satchel_reaches_the_harvester_it_touches() {
-    let defs = defs_with_a_short_satchel();
+    let defs = defs_with_a_satchel_for_vehicles(true);
     let reach = Fx::from_ratio(5, 10) + Fx::from_ratio(75, 100);
     let contact = Fx::from_ratio(25, 100) + Fx::from_ratio(110, 100);
     let (rest, _) = satchel_run(&defs, "harvester", false);
