@@ -63,7 +63,7 @@ The patrol loop is `p_west_gate` -> `p_patrol_mast` -> `p_north_gate` -> `p_patr
 
 There is no line of sight and no height in the rules: only distance hides. The channel is 15 rows south of the
 compound. The test stamps the simulation's own disc (`sf_sim::Mask`) for: the gate guards anywhere within 3 of
-their gate with the sight of 7 that TR_05 gives them, the patrol anywhere in the compound, the yard guards within
+their gate with a sight of 7 (a wider bound for the test than the 5 they keep after the alarm), the patrol anywhere in the compound, the yard guards within
 4 of the workshop (sight 5), and both transmitters (sight 0 since WP12.9-5). No channel cell is in any of them, and a walk from
 the start to the exit exists that stays out of all of them. The response team, which moves through the compound
 and along the service path after the alarm, is not part of this; the channel is 17 rows south of the path.
@@ -81,6 +81,8 @@ and along the service path after the alarm, is not part of this; the channel is 
   the cell. Without water the picture shows the deck and its ramps, no sides or floats.
 * **Scrub** is the `hedge` prop on every cell of the three patches: infantry stands in it, a tank crushes it.
   A ruin cell (`stone_wall`) cannot be stood on; a scout hides in the scrub beside the ruins (package 7).
+* **The north road** from `p_north_entry` to the north gate is 18 cells; the design's timing takes 20. Muster
+  and road together are about 116 s against its 2:00.
 * **The patrol loop** is shorter on one leg and as long on the other than the design's 7 and 6 cells; the mission
   file sets the pauses to keep the loop's time.
 
@@ -127,8 +129,9 @@ TR_15: undisturbed it was in the yard 5,066 ticks (253 s) after the alarm. A fig
   to blow one up was seen, and the mast gone was two steps of the alarm, against acceptance test 4.
 * Rifles, pistols and the tank cannot hurt a transmitter and do not pick it. An explicit attack order by one of
   them never ends by itself.
-* On the footbridge the win takes a unit that **comes onto** it after both sets fell; one that waited there has to
-  step off and on again.
+* On the footbridge the win takes a unit that **comes onto** one of its eight cells after both sets fell. Each
+  cell is a zone of its own, so a unit parked on one does not keep others from winning; a unit that waited on the
+  bridge has to move to another cell of it, or off and on again.
 * "Has been in the yard" (`yard_entered`) is remembered from before the mast fell, so MSG_07 can come with MSG_06.
 * The second set has no hiding of its own: the yard is dark until revealed, but a scout that gets within sight of
   it sees it.

@@ -754,6 +754,24 @@ fn a_footprint_of_zero_or_too_big_is_refused() {
     .unwrap();
 }
 
+/// WP12.9-5: only objects and structures without weapons may see nothing.
+#[test]
+fn sight_0_is_refused_on_an_armed_structure_and_on_a_unit() {
+    for (from, to) in [
+        (
+            "footprint: (width: 1, height: 1), sight: 8,\n            weapons: [\"automated_gun\"]",
+            "footprint: (width: 1, height: 1), sight: 0,\n            weapons: [\"automated_gun\"]",
+        ),
+        // A harvester has no weapon and is no structure.
+        (
+            "size: 1.5, body: 2.2, sight: 4,\n            flags: (harvests: true)",
+            "size: 1.5, body: 2.2, sight: 0,\n            flags: (harvests: true)",
+        ),
+    ] {
+        refused(from, to, "sight must be above 0");
+    }
+}
+
 #[test]
 fn a_negative_build_time_is_refused() {
     refused(
