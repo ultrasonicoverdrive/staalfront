@@ -113,7 +113,11 @@ fn without_the_flag_the_textured_models_are_the_painted_units_structures_and_pro
     let stems: Vec<String> = sf_game::prop_looks::PropLooks::shipped()
         .looks
         .iter()
-        .flat_map(|l| std::iter::once(&l.standing).chain(l.fallen.as_ref()))
+        .flat_map(|l| {
+            std::iter::once(&l.standing)
+                .chain(l.fallen.as_ref())
+                .chain(l.burnt.as_ref())
+        })
         .filter_map(|look| look.model.as_deref())
         .map(|m| {
             let file = m.rsplit('/').next().unwrap();
@@ -130,7 +134,7 @@ fn without_the_flag_the_textured_models_are_the_painted_units_structures_and_pro
             "{p} is no model of prop_looks.ron"
         );
     }
-    assert_eq!(props.len(), 40, "{props:?}");
+    assert_eq!(props.len(), 43, "{props:?}");
     // The 16 vehicles and vessels (WP11.12b) and the rifleman of both factions (WP11.13a), and
     // their rocket trooper, engineer and scout (WP11.13b-1), and the roles of one side (WP11.13b-2).
     // The burnt-out heavy tank of both factions (WP11.12n-3) and the light one (WP11.12n-5).

@@ -135,6 +135,7 @@ struct VertexOut {
     @location(5) @interpolate(flat) player: vec3<f32>,
     // World position, for the sun shadow (WP11.11c).
     @location(6) world: vec3<f32>,
+    @location(7) burn: vec4<f32>,
 };
 
 // ---------------------------------------------------------------------------
@@ -234,17 +235,85 @@ fn instance_model(in: VertexIn) -> mat4x4<f32> {
     );
 }
 
+// A model fire has singed (sf_render::instancing, `singe_code`): `code` is the share in 64 steps plus the share of
+// its leaves left.
+fn singed(material: vec3<f32>, colour: vec3<f32>, code: f32) -> vec3<f32> {
+    return mix(material, colour, floor(code) / 64.0);
+}
+
+// What burnt ground and thinning leaves need of a vertex: its place in the model, metres, and in `w` the fire: 0 none,
+// 1 burnt out (no leaves left in the code), 2 still alight.
+fn burn_of(in: VertexIn) -> vec4<f32> {
+    var fire = 0.0;
+    if (in.model3.w < 0.0) {
+        fire = select(1.0, 2.0, fract(-in.model3.w) > 0.0);
+    }
+    return vec4<f32>(in.position * length(in.model0.xyz), fire);
+}
+
+// Shape of the burnt ground, engine constants like the other patterns here: how high it reaches, the cells of its
+// mottling and of the embers, the share of cells that glow, and the size of a clump of leaves that burns away.
+const CHAR_HEIGHT_M: f32 = 0.3;
+const CHAR_CELL_M: f32 = 0.14;
+const EMBER_CELL_M: f32 = 0.09;
+const EMBER_SHARE: f32 = 0.02;
+const CLUMP_M: f32 = 0.3;
+
+// A number from 0 to 1 for a cell, the same in every frame.
+fn cell_hash(p: vec3<f32>) -> f32 {
+    let c = vec3<u32>(vec3<i32>(floor(p)));
+    var h = c.x * 0x8da6b343u ^ c.y * 0xd8163841u ^ c.z * 0xcb1ab31fu;
+    h = (h ^ (h >> 13u)) * 0x5bd1e995u;
+    return f32((h ^ (h >> 15u)) >> 8u) / 16777216.0;
+}
+
+// The rim of the patch under a burnt tree is pulled in and out, so that its edge is ragged.
+fn ragged(position: vec3<f32>, normal: vec3<f32>, burn: vec4<f32>) -> vec3<f32> {
+    if (burn.w < 0.5 || burn.y > 0.12 || normal.y < 0.5 || length(burn.xz) < 0.6) {
+        return position;
+    }
+    let k = 0.8 + 0.5 * cell_hash(vec3<f32>(burn.x * 3.0, 0.0, burn.z * 3.0));
+    return vec3<f32>(position.x * k, position.y, position.z * k);
+}
+
+// The ground of a burnt tree is char with patches of ash, whatever it was.
+fn charred(albedo: vec3<f32>, burn: vec4<f32>) -> vec3<f32> {
+    if (burn.w < 0.5 || burn.y > CHAR_HEIGHT_M) {
+        return albedo;
+    }
+    let n = cell_hash(vec3<f32>(burn.x, 0.0, burn.z) / CHAR_CELL_M);
+    return mix(vec3<f32>(0.01, 0.008, 0.006), vec3<f32>(0.035, 0.029, 0.024), n * n);
+}
+
+// While it burns a few specks of that ground glow, whatever the light.
+fn embers(colour: vec4<f32>, burn: vec4<f32>) -> vec4<f32> {
+    if (burn.w < 1.5 || burn.y > CHAR_HEIGHT_M) {
+        return colour;
+    }
+    let n = cell_hash(vec3<f32>(burn.x, 7.0 * EMBER_CELL_M, burn.z) / EMBER_CELL_M);
+    if (n >= EMBER_SHARE) {
+        return colour;
+    }
+    return vec4<f32>(vec3<f32>(1.0, 0.28, 0.02) * (0.5 + n / EMBER_SHARE), colour.a);
+}
+
 @vertex
 fn vs_main(in: VertexIn) -> VertexOut {
     let model = instance_model(in);
     var out: VertexOut;
     // The same product as before WP11.11c (view_proj * model first), so the goldens keep their bits.
-    out.clip = globals.view_proj * model * vec4<f32>(in.position, 1.0);
-    out.world = (model * vec4<f32>(in.position, 1.0)).xyz;
+    let burn = burn_of(in);
+    let position = ragged(in.position, in.normal, burn);
+    out.burn = burn;
+    out.clip = globals.view_proj * model * vec4<f32>(position, 1.0);
+    out.world = (model * vec4<f32>(position, 1.0)).xyz;
     out.normal = (model * vec4<f32>(in.normal, 0.0)).xyz;
     let team_colour = mute_team(in.color.rgb);
     // The bottom row is not part of the model: its last number is how much of its light the instance shows (1, less in the fog of war).
     out.color = mix(in.material.rgb, team_colour, in.material.a) * in.model3.w;
+    if (in.model3.w < 0.0) {
+        out.color = singed(in.material.rgb, in.color.rgb, -in.model3.w);
+    }
     out.weight = in.color.a;
     out.uv = in.uv;
     out.team = in.material.a;
@@ -262,7 +331,7 @@ struct SceneOut {
 
 @fragment
 fn fs_main(in: VertexOut) -> SceneOut {
-    return SceneOut(scene_colour(in), 1.0);
+    return SceneOut(embers(scene_colour(in), in.burn), 1.0);
 }
 
 // The colour of `fs_main`.
@@ -282,10 +351,9 @@ fn scene_colour(in: VertexOut) -> vec4<f32> {
     // keeps the full player colour, a darker texel a darker one.
     let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
     let shade = dot(texel, luma) * dot(in.color, luma);
-    let albedo = select(
-        in.color * base,
-        mix(in.color * texel, in.player * shade, mask),
-        mask > 0.0,
+    let albedo = charred(
+        select(in.color * base, mix(in.color * texel, in.player * shade, mask), mask > 0.0),
+        in.burn,
     );
     // Weight 1 keeps every pixel (the thresholds are all below 1): skip the test.
     if (in.weight < 1.0 && dither_threshold(in.clip.xy) >= in.weight) {
@@ -527,6 +595,9 @@ struct CutoutOut {
     @location(6) world: vec3<f32>,
     // The alpha cutoff, the same for every vertex of a primitive (flat: the exact value).
     @location(7) @interpolate(flat) cutoff: f32,
+    @location(8) burn: vec4<f32>,
+    @location(9) @interpolate(flat) keep: f32,
+    @location(10) clump: vec3<f32>,
 };
 
 // How far the wind moves a vertex at `world` with sway weight `weight`, metres. Keep in step with
@@ -555,7 +626,9 @@ fn vs_cutout(in: VertexIn, foliage: FoliageIn) -> CutoutOut {
     var out: CutoutOut;
     // The model's world position, then the wind on top: the sway is in metres of the world, whatever
     // the instance's scale.
-    let at = (model * vec4<f32>(in.position, 1.0)).xyz;
+    let burn = burn_of(in);
+    let position = ragged(in.position, in.normal, burn);
+    let at = (model * vec4<f32>(position, 1.0)).xyz;
     let world = at + wind_offset(at, foliage.foliage.x);
     out.clip = globals.view_proj * vec4<f32>(world, 1.0);
     out.world = world;
@@ -563,6 +636,16 @@ fn vs_cutout(in: VertexIn, foliage: FoliageIn) -> CutoutOut {
     let team_colour = mute_team(in.color.rgb);
     out.color = mix(in.material.rgb, team_colour, in.material.a);
     out.weight = in.color.a;
+    if (in.model3.w < 0.0) {
+        out.color = singed(in.material.rgb, in.color.rgb, -in.model3.w);
+    }
+    out.burn = burn;
+    // Leaves (what sways) burn away in whole clumps; 1 keeps them all.
+    out.keep = 1.0;
+    if (in.model3.w < 0.0 && foliage.foliage.x > 0.0) {
+        out.keep = fract(-in.model3.w);
+        out.clump = in.position * length(in.model0.xyz) / CLUMP_M + vec3<f32>(in.model3.x, 0.0, in.model3.z);
+    }
     out.uv = in.uv;
     out.team = in.material.a;
     out.player = team_colour;
@@ -616,7 +699,10 @@ fn towards_viewer(n: vec3<f32>, v: vec3<f32>) -> vec3<f32> {
 fn cutout_colour(in: CutoutOut, sample: vec4<f32>) -> vec4<f32> {
     let texel = sample.rgb;
     let base = select(texel, vec3<f32>(1.0), in.team > 0.5);
-    let albedo = in.color * base;
+    let albedo = charred(in.color * base, in.burn);
+    if (in.keep < 0.985 && cell_hash(in.clump) >= in.keep) {
+        discard;
+    }
     if (in.weight < 1.0 && dither_threshold(in.clip.xy) >= in.weight) {
         discard;
     }
@@ -625,7 +711,7 @@ fn cutout_colour(in: CutoutOut, sample: vec4<f32>) -> vec4<f32> {
     let hemi = n.y * 0.5 + 0.5;
     let ambient = globals.ambient_ground.rgb + (globals.ambient.rgb - globals.ambient_ground.rgb) * hemi;
     let lit = ambient + globals.light_color.rgb * (diffuse * leaf_visibility(in.world, n));
-    return vec4<f32>(albedo * lit, 1.0);
+    return embers(vec4<f32>(albedo * lit, 1.0), in.burn);
 }
 
 @fragment
@@ -657,7 +743,7 @@ fn fs_cutout_a2c(in: CutoutOut) -> SceneOut {
 @fragment
 fn fs_cutout_shadow(in: CutoutOut) {
     let sample = textureSample(base_color, base_sampler, in.uv);
-    if (sample.a < in.cutoff) {
+    if (sample.a < in.cutoff || (in.keep < 0.985 && cell_hash(in.clump) >= in.keep)) {
         discard;
     }
 }

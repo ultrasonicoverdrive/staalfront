@@ -188,11 +188,30 @@ pub fn fallen(c: &Config, id: &str) -> Model {
     }
 }
 
+/// Whether the kind burns and so has a burnt model (WP11.12u).
+pub fn burns(id: &str) -> bool {
+    matches!(id, "sapling" | "pine" | "broadleaf")
+}
+
+/// The file stem of a kind after a fire.
+pub fn burnt_stem(id: &str) -> String {
+    format!("neutral_prop_{id}_burnt")
+}
+
+/// A tree after a fire.
+pub fn burnt(c: &Config, id: &str) -> Model {
+    let table = if id == "broadleaf" { "oak" } else { id };
+    one(c, &burnt_stem(id), 0, |x| plants::burnt(x, table))
+}
+
 /// Every model of the category, sorted by stem.
 pub fn all(c: &Config) -> Vec<Model> {
     let mut out = Vec::new();
     for id in KINDS {
         out.push(standing(c, id, Stage::Whole));
+        if burns(id) {
+            out.push(burnt(c, id));
+        }
         if destructible(id) {
             out.push(standing(c, id, Stage::Damaged));
             out.push(standing(c, id, Stage::Heavy));
