@@ -215,6 +215,7 @@ pub struct Dressing {
     pub ploughed: Vec<sf_data::props::Ploughed>,
     pub ditches: Vec<sf_data::props::Patch>,
     pub scrub: Vec<sf_data::props::Patch>,
+    pub ruins: Vec<sf_data::props::Patch>,
 }
 
 /// The ploughed plots of the match's props file (WP11.14g), for the picture; none without a file. A file that is wrong has
@@ -230,6 +231,7 @@ pub fn dressing(def: &MissionDef, assets: &Path) -> Dressing {
             ploughed: file.ploughed,
             ditches: file.ditches,
             scrub: file.scrub,
+            ruins: file.ruins,
         })
 }
 

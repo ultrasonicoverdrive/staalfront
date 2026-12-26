@@ -1281,3 +1281,40 @@ fn growth_stands_along_the_channel_but_not_beside_the_bridge() {
     book.update_with(&|_| Visibility::Shroud);
     assert!(book.motions().is_empty());
 }
+
+/// WP12.8-11: on the map of f1_m01 the houses in the `ruins` patch are drawn broken with their rubble, and the stone walls
+/// are closed with pieces where their ends do not meet.
+#[test]
+fn mission_one_draws_ruins_and_closed_walls() {
+    let looks = sf_game::prop_looks::PropLooks::shipped();
+    assert_eq!(looks.ruins.of, ["house_small", "house_large"]);
+    assert_eq!((looks.ruins.rubble, looks.ruins.soot), (1000, 500));
+    assert_eq!(looks.joined.of, ["stone_wall"]);
+    assert_eq!(looks.joined.size, 980);
+    let mut rig = Rig::new(demo_world(), shipped_looks());
+    let house = (0..rig.world.prop_count() as u32)
+        .find(|&i| rig.world.prop(i).is_some_and(|p| p.kind == 8) && rig.motion_of(i).is_some())
+        .expect("a large house");
+    let table = prop_events::table_of(&rig.world);
+    let cell = table[house as usize].cell;
+    let drawn = |rig: &Rig| -> Vec<sf_render::Motion> {
+        scene_motions_with(&rig.looks, &rig.snap, &rig.ghosts, Some(&rig.book))
+            .filter(|m| prop_index_of(m.id) == Some(house))
+            .collect()
+    };
+    assert_eq!(drawn(&rig).len(), 1);
+    rig.book.set_ruins(&[sf_data::props::Patch {
+        cell: (cell.x, cell.y),
+        size: (1, 1),
+    }]);
+    rig.book.install(&table);
+    rig.book.update(&rig.snap, &rig.looks);
+    let now = drawn(&rig);
+    let shape = |piece| rig.roster().prop_shape(8, piece);
+    assert_eq!(now.len(), 2);
+    assert_eq!(
+        Some(now[0].shape),
+        shape(PropPiece::of_stage(sf_data::damage::Stage::Heavy))
+    );
+    assert_eq!(Some(now[1].shape), shape(PropPiece::Fallen));
+}

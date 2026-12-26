@@ -112,6 +112,10 @@ pub struct PropLooks {
     pub looks: Vec<PropLook>,
     /// How a prop in a `scrub` patch of its map is drawn (WP12.9-8).
     pub scrub: Scrub,
+    /// How a house in a `ruins` patch of its map is drawn (WP12.8-11).
+    pub ruins: Ruins,
+    /// The kinds whose neighbouring props are closed with a piece between them (WP12.8-11).
+    pub joined: Joined,
     /// The growth along the banks of a `ditches` patch (WP12.9-8).
     pub reeds: Reeds,
 }
@@ -192,6 +196,24 @@ impl Reeds {
         }
         out
     }
+}
+
+/// Ruins: a standing prop of a kind `of` inside a `ruins` patch is drawn broken, with its fallen model (at `rubble` per
+/// mille of its size) on top and darkened to `soot` per mille.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Ruins {
+    pub of: Vec<String>,
+    pub rubble: u32,
+    pub soot: u32,
+}
+
+/// Joined walls: the kinds `of`, and the size of the piece between two, per mille.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Joined {
+    pub of: Vec<String>,
+    pub size: u32,
 }
 
 /// Scrub: a standing prop of kind `of` inside a `scrub` patch of the map's props file is drawn as bushes instead.
@@ -369,9 +391,15 @@ impl PropLooks {
                 ));
             }
         }
+        let parts = [self.ruins.rubble, self.ruins.soot, self.joined.size];
+        if parts.iter().any(|v| !(100..=1500).contains(v)) {
+            return Err("ruins or joined are out of range".to_owned());
+        }
         let named = [&self.scrub.of, &self.reeds.of]
             .into_iter()
-            .chain(self.scrub.bushes.iter().map(|b| &b.0));
+            .chain(self.scrub.bushes.iter().map(|b| &b.0))
+            .chain(&self.ruins.of)
+            .chain(&self.joined.of);
         for id in named {
             if defs.get(id).is_none() {
                 return Err(format!("scrub: \"{id}\" is no prop kind"));

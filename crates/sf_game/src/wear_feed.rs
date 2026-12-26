@@ -236,6 +236,7 @@ pub struct WearFeed {
     /// The drainage channels of the map's props file.
     ditches: Vec<Patch>,
     scrub: Vec<Patch>,
+    ruins: Vec<Patch>,
     /// The structures that have their skirt and paths, in the order they were seen, and their keys.
     sites: Vec<Site>,
     known: BTreeSet<u64>,
@@ -299,6 +300,7 @@ impl WearFeed {
             fields: Vec::new(),
             ditches: Vec::new(),
             scrub: Vec::new(),
+            ruins: Vec::new(),
             sites: Vec::new(),
             known: BTreeSet::new(),
             last: Vec::new(),
@@ -313,6 +315,7 @@ impl WearFeed {
         self.fields = dressing.ploughed.clone();
         self.ditches = dressing.ditches.clone();
         self.scrub = dressing.scrub.clone();
+        self.ruins = dressing.ruins.clone();
         (self.width, self.height) = (map.width(), map.height());
         self.wear = vec![0.0; (self.width * self.height) as usize];
         self.ruts = vec![Track::NONE; self.wear.len()];
@@ -336,7 +339,14 @@ impl WearFeed {
     /// The dark litter under every scrub patch: broken into spots, so that tall grass stands between them.
     fn litter(&mut self) {
         let l = self.look.litter;
-        for patch in self.scrub.clone() {
+        // The same churned litter lies round the ruins.
+        for patch in self
+            .scrub
+            .iter()
+            .chain(&self.ruins)
+            .copied()
+            .collect::<Vec<_>>()
+        {
             let lo = [patch.cell.0, patch.cell.1].map(|c| c as f32 * METRES_PER_CELL);
             let hi = [
                 lo[0] + patch.size.0 as f32 * METRES_PER_CELL,
@@ -400,6 +410,7 @@ impl WearFeed {
             ploughed: self.fields.clone(),
             ditches: self.ditches.clone(),
             scrub: self.scrub.clone(),
+            ruins: self.ruins.clone(),
         }
     }
 

@@ -827,6 +827,7 @@ impl Runner {
         // The map props (WP11.14i): the whole table once, as the sim thread was made with it.
         let mut props = crate::prop_view::PropBook::new();
         props.set_scrub(&dressing.scrub);
+        props.set_ruins(&dressing.ruins);
         take_props(&sim, &mut props);
         props.update(&snap, &looks);
         let mut dress = crate::ground_dress::DressBook::new(&map, scene_dress(&options));
