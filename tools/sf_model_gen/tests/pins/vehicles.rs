@@ -589,6 +589,8 @@ fn is_no_vehicle(name: &str) -> bool {
         "meridian_power_plant",
         "meridian_radar",
         "meridian_ore_silo",
+        // WP11.14v1: the Veyran power plant.
+        "veyran_power_plant",
     ]
     .iter()
     .any(|p| name.starts_with(p))
