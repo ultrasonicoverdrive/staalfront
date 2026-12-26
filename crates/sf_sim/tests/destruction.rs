@@ -1478,3 +1478,84 @@ fn the_same_fight_twice_gives_the_same_checksum_every_tick() {
     };
     assert_eq!(run_once(), run_once());
 }
+
+// ---- used up by its charge (WP4.5-consume) -------------------------------------------------------------
+
+/// The cast's world, with the bruiser used up by its charge.
+fn consuming() -> World {
+    World::new(WorldConfig::new(7).with_map_size(MAP, MAP))
+        .unwrap()
+        .with_units(units().with_consumed(&[BRUISER]))
+        .unwrap()
+        .with_weapons(table())
+        .unwrap()
+}
+
+#[test]
+fn the_consumed_kinds_are_part_of_the_rules_digest() {
+    assert_ne!(consuming().rules_digest(), base().rules_digest());
+}
+
+/// Choosing by itself, idle or on an attack-move, it passes a unit by and takes the structure.
+#[test]
+fn a_consumed_kind_takes_no_unit_by_itself() {
+    for given in [Order::Idle, Order::AttackMove(at(30, 10))] {
+        for with_hut in [false, true] {
+            let mut w = consuming()
+                .with_targeting(TargetingConfig::DEFAULT)
+                .unwrap()
+                .with_destruction(DestructionConfig::DEFAULT)
+                .unwrap();
+            let team = spawn_fresh(&mut w, &[(BRUISER, 0, mid(10, 10))])[0];
+            if given != Order::Idle {
+                go(&mut w, vec![order(team, given)], 1);
+            }
+            let mut enemies = vec![(SMALL, 1, mid(12, 10))];
+            if with_hut {
+                enemies.push((HUT, 1, at(14, 10)));
+            }
+            let ids = spawn(&mut w, &enemies);
+            // The shot may be fired on the tick the enemies appear.
+            let mut shots = w.shots().to_vec();
+            shots.extend(go(&mut w, vec![], 40));
+            assert_eq!(w.get(ids[0]).unwrap().hp, 12, "{given:?} {with_hut}");
+            if with_hut {
+                assert_eq!(shots.len(), 1, "{given:?}");
+                assert_eq!(w.get(ids[1]).unwrap().hp, 20, "{given:?}");
+                assert!(w.get(team).is_none(), "{given:?}");
+            } else {
+                assert_eq!(shots, [], "{given:?}");
+                assert_eq!(w.order_of(team), Some(given), "{given:?}");
+            }
+        }
+    }
+}
+
+/// Killed on the tick it fires, it is an ordinary death: in the report and the tallies, not in `spent`.
+#[test]
+fn a_consumed_unit_killed_on_the_tick_it_fires_is_a_death() {
+    let mut w = consuming()
+        .with_destruction(DestructionConfig::DEFAULT)
+        .unwrap();
+    let ids = spawn_fresh(
+        &mut w,
+        &[
+            (BRUISER, 0, mid(10, 10)),
+            (HUT, 1, at(15, 10)),
+            (BOMBER, 1, mid(10, 15)),
+        ],
+    );
+    let shots = go(
+        &mut w,
+        vec![attack(ids[0], ids[1]), attack(ids[2], ids[0])],
+        1,
+    );
+    let mut fired: Vec<EntityId> = shots.iter().map(|s| s.attacker).collect();
+    fired.sort_unstable_by_key(|id| id.index());
+    fired.dedup();
+    assert_eq!(fired, [ids[0], ids[2]]);
+    assert!(w.spent().is_empty());
+    assert_eq!(w.deaths().iter().filter(|d| d.victim == ids[0]).count(), 1);
+    assert_eq!(w.tally_of(PlayerId(0)).losses, 1);
+    assert_eq!(w.tally_of(PlayerId(1)).kills, 1);
+}

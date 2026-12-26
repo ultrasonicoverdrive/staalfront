@@ -357,6 +357,8 @@ listed in `World::spent` so the presentation can still show the shot. A team kil
 death. Two teams that fire on one structure in one tick are both used up. An idle team takes a structure in its
 reach by itself, as before, and that now costs the team. The flag is part of the rules digest of a save (only when
 a kind has it), so a save made before this change with the shipped definitions is refused; it is not in the checksum.
+In a mission with the `NothingLeft` goal, a team that was its owner's last armed thing defeats its owner on the tick
+it fires. The frozen definitions of the `ai_raid` scenario have the flag off, so its pinned saves stay readable.
 
 `transmitter_charge` (WP12.9-1) is the weapon of the demolition_engineer. Its damage type does 100 percent
 against the armor type `transmitter` and nothing against anything else, so it takes down a transmitter (400 hit
