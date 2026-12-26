@@ -1800,6 +1800,12 @@ fn the_level_sets_the_patrol_and_the_credits() {
         );
     }
     let def = shipped::read_match(&mission_path());
+    // The numbers and names a world, a save and a record get for each level.
+    assert_eq!([Easy, Normal, Hard].map(|l| l.value()), [0, 1, 2]);
+    assert_eq!(
+        [Easy, Normal, Hard].map(|l| l.tag()),
+        [Some("difficulty_easy"), None, Some("difficulty_hard")]
+    );
     // Hard only: one group more at 8:00.
     let followup = def
         .triggers
