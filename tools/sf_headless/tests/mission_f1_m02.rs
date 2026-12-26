@@ -1545,6 +1545,12 @@ fn the_pinned_games_play_the_shipped_mission() {
         s.rules_digest()
     };
     assert_eq!(world("f1_m02_win"), world("f1_m02_loss"));
+    // The scenario's world has the cover of the mission (WP12.9-7): without it, it has other rules.
+    let mut bare = pinned_scenario("f1_m02_win");
+    assert!(bare.match_cover.is_some());
+    bare.match_cover = None;
+    let bare = bare.build_fresh_world().unwrap().rules_digest();
+    assert_ne!(bare, world("f1_m02_win"));
 }
 
 /// The pinned game `name` to its end: the world, the last checksum.
