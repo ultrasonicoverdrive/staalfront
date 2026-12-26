@@ -620,3 +620,17 @@ fn a_tower_being_sold_fires_nothing_and_drops_its_target() {
     run(&mut w, 2);
     assert!(w.get(tower).is_none());
 }
+
+#[test]
+fn a_tower_leaves_a_neutral_alone_and_a_neutral_tower_picks_nothing() {
+    // The tower is P0's, the unit in its reach P1's; either one being neutral keeps it quiet.
+    for neutral in [P0, P1] {
+        let mut w = world(false).with_neutrals(&[neutral]).unwrap();
+        place(&mut w, TOWER, (30, 30));
+        dummy(&mut w, at(30, 35));
+        w.step();
+        let tower = id_at(&w, (30, 30));
+        assert!(run(&mut w, 60).is_empty(), "neutral player {}", neutral.0);
+        assert_eq!(w.turret_target_of(tower), None);
+    }
+}

@@ -588,8 +588,13 @@ pub fn terrain_defs(types: &TerrainTypes, costs: &MovementCosts) -> Vec<TerrainD
 /// listed takes part, with the default goals. [`mission_rules`] adds the goals of the file. The error is the
 /// simulation's refusal in words.
 pub fn match_rules(def: &MissionDef) -> Result<sf_sim::MatchRules, String> {
-    let players: Vec<sf_sim::PlayerId> =
-        def.players.iter().map(|p| sf_sim::PlayerId(p.id)).collect();
+    // A neutral player takes no part in victory or defeat.
+    let players: Vec<sf_sim::PlayerId> = def
+        .players
+        .iter()
+        .filter(|p| !p.neutral)
+        .map(|p| sf_sim::PlayerId(p.id))
+        .collect();
     sf_sim::MatchRules::new(&players).map_err(|e| format!("match rules refused: {e:?}"))
 }
 
@@ -632,14 +637,24 @@ pub fn mission_goals(
     sf_sim::Goals::new(&defeat, &victory).map_err(|e| format!("goals refused: {e:?}"))
 }
 
-/// The match rules of a mission: every player takes part, with its goals. What a mission has on top of
+/// The neutral players of a mission, for [`sf_sim::World::with_neutrals`]: what the game and the
+/// headless runner tell the world before it starts.
+pub fn neutral_players(def: &MissionDef) -> Vec<sf_sim::PlayerId> {
+    def.players
+        .iter()
+        .filter(|p| p.neutral)
+        .map(|p| sf_sim::PlayerId(p.id))
+        .collect()
+}
+
+/// The match rules of a mission: every player that is not neutral takes part, with its goals. What a mission has on top of
 /// that (zones, variables, named objects, triggers, teams) is [`mission_triggers`].
 pub fn mission_rules(
     def: &sf_data::mission::MissionDef,
     defs: &UnitDefs,
 ) -> Result<sf_sim::MatchRules, String> {
     let mut rules = match_rules(def)?;
-    for p in &def.players {
+    for p in def.players.iter().filter(|p| !p.neutral) {
         let goals = mission_goals(&p.goals, defs).map_err(|e| format!("player {}: {e}", p.id))?;
         rules = rules
             .with_goals(sf_sim::PlayerId(p.id), goals)

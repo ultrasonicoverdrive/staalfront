@@ -59,6 +59,7 @@ off the map the forbidden sign, with no command). The scroll cursor of row 1 win
 | 2 | no selected unit can take an order (nothing, or only structures) and the mouse is over an enemy or neutral thing | **Inspect** | nothing (a left-click inspects) |
 | 3 | the same, over anything else (own thing, ground, sky) | **Select** | nothing |
 | 4 | over an **enemy** unit or structure and at least one selected unit has a weapon | **Attack** | `Attack(entity)` |
+| 4a | over a **neutral** unit or structure, **force fire** (ctrl) held, and at least one selected unit has a weapon | **Attack** | `Attack(entity)` |
 | 5 | over **one of ours** (unit or structure) and some selected unit other than it can take the order | **Guard** | `Guard(Entity(entity))` |
 | 6 | no ground point under the mouse (the sky) | **Select** | nothing |
 | 7 | the ground point is off the map, or no selected unit can enter that cell | **NoGo** | nothing |
@@ -82,8 +83,9 @@ Notes on the rows:
   a shroud or fog cell is fine (the cell is not secret); a cell the picture cannot show an enemy on is just ground. A ghost (the last view
   of a structure) is not an entity: the cursor over it is the ground's too. Tested in `fog_view/tests.rs`
   (`selection_facts_and_the_inspected_unit_ignore_what_is_not_seen`).
-* **Row 4, neutral.** A neutral unit (the civilians, `owner` 2) is not attacked by a right-click;
-  it is ground for the orders. It can be inspected by a left-click.
+* **Row 4, neutral.** A neutral unit (the civilians, `owner` 2) is not attacked by an ordinary right-click;
+  it is ground for the orders. It can be inspected by a left-click. Row 4a is the way to attack it on purpose
+  (WP12.9-2): a shot at the ground (row F) does not hurt it unless the weapon has a splash.
 * **Row 5, guard needs no modifier.** Right-click on a friendly unit means "stay with it", the
   common practice of the genre, and the sim already has `Guard(entity)`. The cost is that a
   move onto a spot that a friendly icon covers (strategic zoom) becomes a guard; the
@@ -233,7 +235,7 @@ every zoom. I was the first wish but is `ProduceCycle`.
 ## Decisions that were open
 
 * Guard on a friendly unit needs no modifier (row 5); see the note about strategic zoom.
-* A neutral unit is not attackable by a right-click (row 4).
+* A neutral unit is not attackable by an ordinary right-click (row 4); with force fire it is (row 4a).
 * A click off the map or onto impassable ground is refused rather than clamped or sent (row 7).
 * Hover over a selected structure with only structures selected shows Select, not Guard:
   structures take no orders.
@@ -267,7 +269,7 @@ every zoom. I was the first wish but is `ProduceCycle`.
 ## Force fire (WP11.14k)
 
 Row F stands between row 4 and row 5: with the `OrderForceFire` modifier (ctrl, held) and at least one armed unit that can take an order selected, the mouse
-over **anything but an enemy** on the map (row 4 still answers Attack over an enemy; own units are no guard target while ctrl is held; water, rock and every ground a
+over **anything but an enemy or a neutral thing** on the map (rows 4 and 4a answer Attack there; row 4 still answers Attack over an enemy; own units are no guard target while ctrl is held; water, rock and every ground a
 unit cannot enter count, a shell crosses them) shows **ForceFireProp** over a standing prop that can be hurt (`PropBook::prop_at`, found by
 `Hover::look_up_prop` only while ctrl is held) and **ForceFire** over everything else. A right-click gives `AttackProp(index)` and `AttackGround(point)`;
 queue (shift) queues them. No point under the mouse (the sky): Select, as before. With nothing armed selected the modifier changes nothing. Pictures: `force_fire.png`

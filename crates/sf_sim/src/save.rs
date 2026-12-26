@@ -1933,6 +1933,14 @@ impl World {
             }
             None => h.write_u8(0),
         }
+        // The neutral players, only when there are any, so every other world's digest is as before.
+        if !self.targeting.neutrals.is_empty() {
+            h.write_bytes(b"neutrals");
+            h.write_u64(self.targeting.neutrals.len() as u64);
+            for player in &self.targeting.neutrals {
+                h.write_u8(player.0);
+            }
+        }
         match &self.destruction.config {
             Some(d) => {
                 h.write_u8(1);

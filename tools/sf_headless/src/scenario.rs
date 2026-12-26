@@ -2195,6 +2195,7 @@ impl Scenario {
                         .map_err(|e| ScenarioError::Sim(format!("match rules refused: {e:?}")))?;
                 }
             }
+            world = then(world, |w| w.with_neutrals(&sf_bridge::neutral_players(def)))?;
             world = then(world, |w| w.with_match(rules))?;
             // The trigger rules (WP10.2e) go on after the match rules and before the first entity.
             if let Some(triggers) = &self.match_triggers

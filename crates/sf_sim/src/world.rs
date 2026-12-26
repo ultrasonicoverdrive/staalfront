@@ -996,6 +996,27 @@ impl World {
         Ok(self)
     }
 
+    /// The same world with `players` neutral (`docs/rules/targeting.md`): nothing picks a unit or
+    /// structure of theirs by itself, and theirs pick nothing by themselves. Explicit orders, damage
+    /// and death are as for anyone. A world that is told of none is what it was, checksum and rules
+    /// digest included. Call it before the world starts ([`ConfigError::PlayersAfterStart`]
+    /// otherwise). The order and doubles in `players` mean nothing.
+    pub fn with_neutrals(mut self, players: &[PlayerId]) -> Result<World, ConfigError> {
+        if self.tick != Tick::ZERO || self.entities.len() != 0 || !self.queue.is_empty() {
+            return Err(ConfigError::PlayersAfterStart);
+        }
+        let mut list = players.to_vec();
+        list.sort_unstable();
+        list.dedup();
+        self.targeting.neutrals = list;
+        Ok(self)
+    }
+
+    /// The neutral players, ascending.
+    pub fn neutral_players(&self) -> &[PlayerId] {
+        &self.targeting.neutrals
+    }
+
     /// The same world with destruction (WP5.5, `docs/rules/destruction.md`): a unit or structure whose hit
     /// points the weapons take to zero is removed from the world at the end of the weapon stage, its
     /// cells are freed, it may leave a wreck or rubble, and the kill is credited. A world that is given no
@@ -1835,10 +1856,13 @@ impl World {
                 .filter(|&player| !self.defences_powered(player))
                 .collect()
         });
+        // A copy, because the pass borrows its own part of the world; empty (no allocation) as a rule.
+        let neutrals = self.targeting.neutrals.clone();
         if let Some(config) = aim {
             let cx = targeting::Context {
                 buildings: &self.buildings,
                 unpowered: &unpowered,
+                neutrals: &neutrals,
                 units: &self.units,
                 arsenal: &self.arsenal,
                 config,
@@ -1875,6 +1899,7 @@ impl World {
             let cx = targeting::Context {
                 buildings: &self.buildings,
                 unpowered: &unpowered,
+                neutrals: &neutrals,
                 units: &self.units,
                 arsenal: &self.arsenal,
                 config,
