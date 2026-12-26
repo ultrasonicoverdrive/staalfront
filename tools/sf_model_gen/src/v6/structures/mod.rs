@@ -226,7 +226,8 @@ pub fn paint_structure(
 
 /// The files of this category: per structure of [`SET`], five glTF files (the finished model and its foundation,
 /// scaffolding, damaged and heavily damaged states, [`states::State::SHARED`]) and the one PNG they all name
-/// (`<stem>_basecolor.png`, written once: WP11.12l-3).
+/// (`<stem>_basecolor.png`, written once: WP11.12l-3); and for a structure with a yard its cold ruin, one glTF file and
+/// an image of its own ([`remains::paint_ruin`], WP11.14l-5).
 pub fn files() -> Vec<(String, Vec<u8>)> {
     let (k, c) = (ArchConfig::shipped(), Config::shipped());
     let pal = Palette::new(&k, &c);
@@ -235,6 +236,17 @@ pub fn files() -> Vec<(String, Vec<u8>)> {
             let p = paint_structure(&k, &c, &pal, s).1;
             let mut out = p.glbs;
             out.push((p.png_name, p.png));
+            if c.remains.yards.iter().any(|y| y.id == s.record) {
+                let set = states::Setup {
+                    k: &k,
+                    c: &c,
+                    pal: &pal,
+                    s,
+                };
+                let ruin = remains::paint_ruin(&set).1;
+                out.extend(ruin.glbs);
+                out.push((ruin.png_name, ruin.png));
+            }
             out
         })
         .collect()

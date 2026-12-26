@@ -55,12 +55,13 @@ const STRUCTURES: [&str; 21] = [
 
 /// The suffixes of the states (`build_stages.ron`, `damage.ron`, and the mission objects' own);
 /// `_heavily_damaged` before `_damaged`, which it ends with.
-const STATES: [&str; 9] = [
+const STATES: [&str; 10] = [
     "_foundation",
     "_scaffolding",
     "_heavily_damaged",
     "_damaged",
     "_rubble",
+    "_ruin",
     "_burnt_out",
     "_destroyed",
     "_off",

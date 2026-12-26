@@ -138,6 +138,8 @@ pub struct Roster {
     wreck_looks: BTreeMap<u16, RoleLook>,
     /// The wreck look kind of each unit kind that has a model of its own in `wrecks.ron` (WP11.12n-1).
     wreck_by_unit: BTreeMap<(u16, Option<Faction>), u16>,
+    /// The ruin look kind of each structure and faction that has a ruin of its own in `wrecks.ron` (WP11.14l-5).
+    ruin_by_unit: BTreeMap<(u16, Faction), u16>,
     /// The ways a wreck of that look kind may be broken.
     wreck_ways: BTreeMap<u16, Vec<WreckWay>>,
     /// The poses of those ways, worked out from the model when the roster is built (WP11.12n-4).
@@ -689,6 +691,42 @@ impl Roster {
             wreck_by_unit.insert((unit_kind, entry.faction), kind.0);
             wreck_ways.insert(kind.0, entry.ways.clone());
         }
+        // A structure with a ruin of its own (WP11.14l-5): refused by name when the structure is unknown; a model
+        // that cannot be loaded is a warning and it leaves the rubble of its footprint. As `by_unit`, only with models.
+        let mut ruin_by_unit: BTreeMap<(u16, Faction), u16> = BTreeMap::new();
+        let ruins = if use_models {
+            wreck_data.ruins.as_slice()
+        } else {
+            &[]
+        };
+        for (i, entry) in ruins.iter().enumerate() {
+            let unknown = || format!("wrecks.ron ruins[{i}]: unknown structure \"{}\"", entry.unit);
+            let unit_kind = defs.kind_of(&entry.unit).ok_or_else(unknown)?;
+            let footprint = defs
+                .sim_unit(unit_kind)
+                .and_then(|u| u.footprint)
+                .ok_or_else(unknown)?;
+            let kind = ruin_wreck_kind(i);
+            let id = format!("ruin_{}", entry.unit);
+            let role = RoleCtx {
+                id: &id,
+                size: sf_math::Fx::ZERO,
+                footprint: Some(footprint),
+                shape: IconShape::Square,
+                icon: wreck_icon,
+            };
+            let Some(source) = loader.source(&role, None, &Model::Glb(entry.model.clone()), base)
+            else {
+                loader.warnings.push(format!(
+                    "wrecks.ron ruins[{i}] ({}): model \"{}\" cannot be loaded; it leaves the rubble of its footprint",
+                    entry.unit, entry.model
+                ));
+                continue;
+            };
+            sources.insert((kind.0, None), source);
+            extra_names.insert(kind.0, id);
+            ruin_by_unit.insert((unit_kind, entry.faction), kind.0);
+        }
         let footprints: std::collections::BTreeSet<(u8, u8)> = defs
             .units()
             .iter()
@@ -967,6 +1005,7 @@ impl Roster {
             barrel_pitches,
             wreck_looks,
             wreck_by_unit,
+            ruin_by_unit,
             wreck_ways,
             wreck_poses,
             prop_looks,
@@ -1129,7 +1168,7 @@ impl Roster {
     /// The kind number of the look of this wreck: the model of its unit when `wrecks.ron` lists one, else
     /// its size class (rubble by footprint).
     pub fn wreck_kind(&self, w: &WreckView) -> Kind {
-        wreck_kind_with(&self.wreck_by_unit, w)
+        wreck_kind_with(&self.wreck_by_unit, &self.ruin_by_unit, w)
     }
 
     /// The way this wreck is broken, when its unit has a model of its own (WP11.12n-1).
@@ -1273,12 +1312,23 @@ fn by_unit_wreck_kind(i: usize) -> Kind {
     Kind(0xFF00 + i as u16)
 }
 
+/// The kind number of the look of the `i`-th entry of `ruins` of `wrecks.ron`: after the `by_unit` range.
+fn ruin_wreck_kind(i: usize) -> Kind {
+    Kind(0xFF40 + i as u16)
+}
+
 /// The kind number of the look of this wreck or pile of rubble; `by_unit` maps a unit kind to the look
-/// kind of its own model.
-fn wreck_kind_with(by_unit: &BTreeMap<(u16, Option<Faction>), u16>, w: &WreckView) -> Kind {
+/// kind of its own model, `ruins` a structure and its faction to the look kind of its ruin.
+fn wreck_kind_with(
+    by_unit: &BTreeMap<(u16, Option<Faction>), u16>,
+    ruins: &BTreeMap<(u16, Faction), u16>,
+    w: &WreckView,
+) -> Kind {
     let own = faction_of_owner(w.owner.0).and_then(|f| by_unit.get(&(w.unit.0, Some(f))));
     match (w.kind, w.footprint) {
-        (WreckKind::Rubble, Some(f)) => rubble_kind(f.width, f.height),
+        (WreckKind::Rubble, Some(f)) => faction_of_owner(w.owner.0)
+            .and_then(|fa| ruins.get(&(w.unit.0, fa)))
+            .map_or_else(|| rubble_kind(f.width, f.height), |&k| Kind(k)),
         _ if own.is_some() || by_unit.contains_key(&(w.unit.0, None)) => {
             Kind(*own.unwrap_or_else(|| &by_unit[&(w.unit.0, None)]))
         }
@@ -2540,24 +2590,71 @@ mod tests {
     fn a_wreck_takes_the_look_of_its_unit_when_listed_else_its_size_class() {
         let (defs, roster) = built(false);
         let tank = wreck_view(&defs, "light_tank", false);
-        let class_kind = wreck_kind_with(&BTreeMap::new(), &tank);
+        let class_kind = wreck_kind_with(&BTreeMap::new(), &BTreeMap::new(), &tank);
         assert_eq!(roster.wreck_kind(&tank), class_kind);
         assert_eq!(roster.wreck_way(&tank), None);
         let listed = BTreeMap::from([((tank.unit.0, None), by_unit_wreck_kind(3).0)]);
-        assert_eq!(wreck_kind_with(&listed, &tank), by_unit_wreck_kind(3));
+        assert_eq!(wreck_kind_with(&listed, &BTreeMap::new(), &tank), by_unit_wreck_kind(3));
         let other = wreck_view(&defs, "rifleman", false);
         assert_ne!(other.unit, tank.unit);
         assert_eq!(
-            wreck_kind_with(&listed, &other),
-            wreck_kind_with(&BTreeMap::new(), &other)
+            wreck_kind_with(&listed, &BTreeMap::new(), &other),
+            wreck_kind_with(&BTreeMap::new(), &BTreeMap::new(), &other)
         );
         let rubble = wreck_view(&defs, "light_tank", true);
         assert_eq!(
-            wreck_kind_with(&listed, &rubble),
-            wreck_kind_with(&BTreeMap::new(), &rubble)
+            wreck_kind_with(&listed, &BTreeMap::new(), &rubble),
+            wreck_kind_with(&BTreeMap::new(), &BTreeMap::new(), &rubble)
         );
         assert_eq!(by_unit_wreck_kind(0), Kind(0xFF00));
         assert_eq!(by_unit_wreck_kind(63), Kind(0xFF3F));
+    }
+
+    /// WP11.14l-5, on the shipped roster: each Meridian structure with a ruin leaves it, another faction, an owner
+    /// without one and a structure without a ruin the rubble of the footprint.
+    #[test]
+    fn a_destroyed_structure_leaves_its_own_ruin_else_the_rubble_of_its_footprint() {
+        let (defs, roster) = built(true);
+        assert!(
+            !roster.warnings().iter().any(|w| w.contains("ruins")),
+            "{:?}",
+            roster.warnings()
+        );
+        let of = |unit: &str, owner: u8| {
+            let mut w = wreck_view(&defs, unit, true);
+            let u = defs.sim_unit(w.unit).expect("unit");
+            let (width, height) = u.footprint.expect("a structure");
+            w.footprint = Some(sf_sim::Footprint { width, height });
+            w.owner = sf_sim::PlayerId(owner);
+            (roster.wreck_kind(&w), rubble_kind(width, height))
+        };
+        let meridian = (0..4)
+            .find(|&o| faction_of_owner(o) == Some(Faction::Meridian))
+            .expect("a Meridian seat");
+        let veyran = (0..4)
+            .find(|&o| faction_of_owner(o) == Some(Faction::Veyran))
+            .expect("a Veyran seat");
+        for (i, unit) in [
+            "construction_center",
+            "power_plant",
+            "refinery",
+            "barracks",
+            "vehicle_factory",
+            "radar",
+            "ore_silo",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert_eq!(of(unit, meridian).0, ruin_wreck_kind(i), "{unit}");
+            let (kind, rubble) = of(unit, veyran);
+            assert_eq!(kind, rubble, "{unit}");
+        }
+        let (kind, rubble) = of("defence_tower", meridian);
+        assert_eq!(kind, rubble);
+        assert!(roster.wreck_looks().any(|(k, _)| k == ruin_wreck_kind(6)));
+        assert_eq!(ruin_wreck_kind(0), Kind(0xFF40));
+        assert_eq!(ruin_wreck_kind(63), Kind(0xFF7F));
     }
 
     /// WP11.12n-3: the entry of the owner's own faction goes before the one for all; an owner without a faction
@@ -2585,7 +2682,7 @@ mod tests {
         for w in [&veyran, &nobody] {
             assert_eq!(
                 wreck_kind_with(&one, w),
-                wreck_kind_with(&BTreeMap::new(), w)
+                wreck_kind_with(&BTreeMap::new(), &BTreeMap::new(), w)
             );
         }
     }

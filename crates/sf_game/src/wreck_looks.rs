@@ -22,6 +22,9 @@ pub const MAX_VEHICLE_CLASSES: usize = 16;
 /// `0xFF00..=0xFF3F`, below the vehicle classes.
 pub const MAX_BY_UNIT: usize = 64;
 
+/// The most structures with a ruin of their own: their looks take the kind numbers `0xFF40..=0xFF7F`.
+pub const MAX_RUINS: usize = 64;
+
 /// The largest side of a rubble footprint: the kind number of a rubble look packs the two sides in
 /// four bits each.
 pub const MAX_RUBBLE_SIDE: u8 = 15;
@@ -83,6 +86,17 @@ pub struct ByUnit {
     pub ways: Vec<WreckWay>,
 }
 
+/// The cold ruin of one structure of one faction (WP11.14l-5), taken in place of the rubble of its footprint.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Ruin {
+    /// The structure id of `units.ron`, checked against the definitions when the roster is built.
+    pub unit: String,
+    pub faction: Faction,
+    /// The glTF file under `assets/`.
+    pub model: String,
+}
+
 /// The whole of `wrecks.ron`, checked.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -97,6 +111,8 @@ pub struct WreckLooks {
     pub poses: PoseLooks,
     /// The rubble models by footprint.
     pub rubble: Vec<Rubble>,
+    /// The ruins of single structures; a structure not listed leaves the rubble of its footprint.
+    pub ruins: Vec<Ruin>,
     /// How a structure comes down (WP11.14l-3).
     pub collapse: CollapseLooks,
 }
@@ -196,6 +212,22 @@ impl WreckLooks {
                 return Err(format!("rubble[{i}]: footprint {w}x{h} twice"));
             }
             check_model(&r.model).map_err(|e| format!("rubble[{i}]: {e}"))?;
+        }
+        if self.ruins.len() > MAX_RUINS {
+            return Err(format!(
+                "ruins: {} entries, at most {MAX_RUINS}",
+                self.ruins.len()
+            ));
+        }
+        for (i, r) in self.ruins.iter().enumerate() {
+            if r.unit.is_empty()
+                || self.ruins[..i]
+                    .iter()
+                    .any(|o| o.unit == r.unit && o.faction == r.faction)
+            {
+                return Err(format!("ruins[{i}]: unit \"{}\" empty or twice", r.unit));
+            }
+            check_model(&r.model).map_err(|e| format!("ruins[{i}] ({}): {e}", r.unit))?;
         }
         self.collapse.check().map_err(|e| format!("collapse.{e}"))
     }
@@ -376,6 +408,26 @@ mod tests {
                 ((4, 5), "set_v6/neutral_rubble_4x5.glb"),
             ]
         );
+        // WP11.14l-5: the seven Meridian structures.
+        let ruins: Vec<_> = w
+            .ruins
+            .iter()
+            .map(|r| (r.unit.as_str(), r.faction, r.model.clone()))
+            .collect();
+        let want = [
+            "construction_center",
+            "power_plant",
+            "refinery",
+            "barracks",
+            "vehicle_factory",
+            "radar",
+            "ore_silo",
+        ]
+        .map(|u| {
+            let model = format!("set_v6/meridian_{u}_ruin.glb");
+            (u, Faction::Meridian, model)
+        });
+        assert_eq!(ruins, want);
         // Every model the file names is on disk.
         let models = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
         for file in w
@@ -383,6 +435,7 @@ mod tests {
             .iter()
             .map(|v| &v.model)
             .chain(w.rubble.iter().map(|r| &r.model))
+            .chain(w.ruins.iter().map(|r| &r.model))
         {
             assert!(models.join(file).is_file(), "{file} missing");
         }
