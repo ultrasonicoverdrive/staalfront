@@ -223,6 +223,7 @@ const SECTION_REPAIR: u8 = b'r';
 const SECTION_VISION: u8 = b'v';
 const SECTION_TRIGGERS: u8 = b't';
 const SECTION_PROPS: u8 = b'p';
+const SECTION_NEUTRALS: u8 = b'n';
 
 pub(crate) fn len64(n: usize) -> u64 {
     u64::try_from(n).unwrap_or(u64::MAX)
@@ -724,6 +725,15 @@ impl World {
         if let Some(props) = &self.props {
             h.write_u8(SECTION_PROPS);
             props.write_hash(&mut h);
+        }
+
+        // Neutral players (`n`): only in a world that has one, so every other world hashes as before.
+        if !self.targeting.neutrals.is_empty() {
+            h.write_u8(SECTION_NEUTRALS);
+            h.write_u64(len64(self.targeting.neutrals.len()));
+            for player in &self.targeting.neutrals {
+                h.write_u8(player.0);
+            }
         }
 
         h.finish()

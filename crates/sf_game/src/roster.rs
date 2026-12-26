@@ -789,7 +789,12 @@ impl Roster {
             &[]
         };
         for (i, entry) in ruins.iter().enumerate() {
-            let unknown = || format!("wrecks.ron ruins[{i}]: unknown structure \"{}\"", entry.unit);
+            let unknown = || {
+                format!(
+                    "wrecks.ron ruins[{i}]: unknown structure \"{}\"",
+                    entry.unit
+                )
+            };
             let unit_kind = defs.kind_of(&entry.unit).ok_or_else(unknown)?;
             let footprint = defs
                 .sim_unit(unit_kind)
@@ -2613,7 +2618,10 @@ mod tests {
         assert_eq!(roster.wreck_kind(&tank), class_kind);
         assert_eq!(roster.wreck_way(&tank), None);
         let listed = BTreeMap::from([((tank.unit.0, None), by_unit_wreck_kind(3).0)]);
-        assert_eq!(wreck_kind_with(&listed, &BTreeMap::new(), &tank), by_unit_wreck_kind(3));
+        assert_eq!(
+            wreck_kind_with(&listed, &BTreeMap::new(), &tank),
+            by_unit_wreck_kind(3)
+        );
         let other = wreck_view(&defs, "rifleman", false);
         assert_ne!(other.unit, tank.unit);
         assert_eq!(
@@ -2694,9 +2702,18 @@ mod tests {
         );
         let all = ((meridian.unit.0, None), by_unit_wreck_kind(6).0);
         let both = BTreeMap::from([own, all]);
-        assert_eq!(wreck_kind_with(&both, &BTreeMap::new(), &meridian), by_unit_wreck_kind(5));
-        assert_eq!(wreck_kind_with(&both, &BTreeMap::new(), &veyran), by_unit_wreck_kind(6));
-        assert_eq!(wreck_kind_with(&both, &BTreeMap::new(), &nobody), by_unit_wreck_kind(6));
+        assert_eq!(
+            wreck_kind_with(&both, &BTreeMap::new(), &meridian),
+            by_unit_wreck_kind(5)
+        );
+        assert_eq!(
+            wreck_kind_with(&both, &BTreeMap::new(), &veyran),
+            by_unit_wreck_kind(6)
+        );
+        assert_eq!(
+            wreck_kind_with(&both, &BTreeMap::new(), &nobody),
+            by_unit_wreck_kind(6)
+        );
         let one = BTreeMap::from([own]);
         for w in [&veyran, &nobody] {
             assert_eq!(

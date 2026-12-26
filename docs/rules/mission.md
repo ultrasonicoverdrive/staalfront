@@ -74,6 +74,22 @@ with two shapes, so the roles form is `NoStandingRoles`.
   center)"). A player whose defeat goals are something else, or empty, needs no construction centre
   (`a_player_must_start_with_what_its_defeat_goal_asks_for`).
 
+## Neutral players (WP12.9-2)
+
+A player with `neutral: true` (default false) is the civilians: nothing picks its things by itself and they pick
+nothing ([`targeting.md`](targeting.md)).
+
+* Only a neutral player may have the faction `Neutral`; it starts with the units and structures open to its
+  faction, needs no construction centre, and at least one object as every player does.
+* It takes no part in victory or defeat: it is not in the match rules, and its goals are not used.
+* Refused: a controller other than the default, a team it owns, `Win` or `Lose` naming it, fewer than two players
+  that are not neutral. The game also refuses a neutral local player and a neutral seat whose faction is not
+  `Neutral` (cursor, map and panel know a neutral by that seat, number 2).
+* A named neutral object that dies fires `Destroyed` like any other, so a mission counts civilian deaths with one
+  trigger and `AddVariable` per technician
+  (`a_civilian_is_left_alone_until_told_to_shoot_and_its_death_is_counted`). The event does not say who killed it.
+* `sf_bridge::neutral_players` tells the world (`playfield::with_match` and both headless loaders).
+
 ## Zones, variables, teams, triggers
 
 * `zones: [(name, min: (x, y), max: (x, y))]`: integer cells, both corners included, `min` not above `max`;
@@ -103,7 +119,8 @@ with two shapes, so the roles form is `NoStandingRoles`.
 * `triggers: [(name, lifetime: Once | Persistent, events, conditions, actions)]` (no owner since WP10.2e: every
   event names its player): it fires when **any** event happens and **all** conditions hold. 1 to 16 events,
   0 to 16 conditions, 1 to 16 actions. Events: `Always`, `Time(ticks)` (from the start, or from the last firing),
-  `EnterZone(zone, player)`, `Destroyed(object)`, `TeamDestroyed(team)` (WP12.8-4), `AllDestroyed(player)`, `MoneyAtLeast(player, credits)` (`>=`),
+  `EnterZone(zone, player)`, `Destroyed(object)`, `TeamDestroyed(team)` (WP12.8-4), `Detected(player, by, seen_for, pause)` (WP12.9-3: two different players, neither
+  neutral, `seen_for` 1 to 1,000,000, `pause` 0 to 1,000,000, `triggers.md`), `AllDestroyed(player)`, `MoneyAtLeast(player, credits)` (`>=`),
   `Built(player, role)`, `PowerShortage(player)`. Conditions: `VariableIs`, `VariableAtLeast`, `VariableAtMost`,
   `ObjectStanding(object)`, `TeamAlive(team)`, `MoneyAtLeast(player, credits)`. Actions: `Win`, `Lose`,
   `Message(text)`, `SpawnTeam(team, zone)`, `DisbandTeam`, `SetVariable`, `AddVariable(variable, amount)`

@@ -244,9 +244,14 @@ pub struct MissionPlayer {
     /// Who plays it.
     #[serde(default)]
     pub controller: Controller,
-    /// When it is defeated and when it has won.
+    /// When it is defeated and when it has won. Not used for a neutral player.
     #[serde(default)]
     pub goals: Goals,
+    /// A neutral player (the civilians): nothing picks its things by itself and they pick nothing
+    /// (`docs/rules/targeting.md`), and it takes no part in victory or defeat. Only such a player may
+    /// have the faction `Neutral`.
+    #[serde(default)]
+    pub neutral: bool,
 }
 
 /// A named rectangle of cells, both corners included.
@@ -357,6 +362,19 @@ pub enum Event {
     TeamDestroyed {
         /// A team.
         team: String,
+    },
+    /// The player `by` notices `player` (WP12.9-3): it has had one of its units in sight for
+    /// `seen_for` ticks without a break, or one of its own units was hit or killed by them. Then nothing
+    /// counts for `pause` ticks. Both players are different and not neutral.
+    Detected {
+        /// The intruder.
+        player: u8,
+        /// The watcher.
+        by: u8,
+        /// 1 to [`MAX_TICKS`].
+        seen_for: u32,
+        /// 0 to [`MAX_TICKS`].
+        pause: u32,
     },
     /// The player has nothing left: no standing structure and no armed unit (the rule of
     /// `Goal::NothingLeft`).
@@ -762,9 +780,15 @@ impl MissionDef {
             if !names.players.insert(p.id) {
                 return err(format!("{at}: player {} is listed twice", p.id));
             }
-            if p.faction == Faction::Neutral {
+            if p.faction == Faction::Neutral && !p.neutral {
                 return err(format!(
-                    "{at}: the faction cannot be Neutral (nobody plays it)"
+                    "{at}: the faction cannot be Neutral unless the player is neutral"
+                ));
+            }
+            if p.neutral && p.controller != Controller::Standard {
+                return err(format!(
+                    "{at}: a neutral player cannot have the controller {:?} (nobody plays it)",
+                    p.controller
                 ));
             }
             if p.credits > MAX_CREDITS {
@@ -798,6 +822,9 @@ impl MissionDef {
                 }
             }
             check_goals(&p.goals, &at)?;
+        }
+        if self.players.iter().filter(|p| !p.neutral).count() < 2 {
+            return err("fewer than 2 players that are not neutral: there is no match");
         }
         if names.objects.len() > MAX_NAMED_OBJECTS {
             return err(format!(
@@ -845,11 +872,33 @@ impl MissionDef {
             )?;
         }
         // The references.
+        let neutral = |id: u8| self.players.iter().any(|p| p.id == id && p.neutral);
         for (i, t) in self.teams.iter().enumerate() {
-            check_team(&format!("teams[{i}] \"{}\"", t.name), t, &names)?;
+            let at = format!("teams[{i}] \"{}\"", t.name);
+            check_team(&at, t, &names)?;
+            if neutral(t.owner) {
+                return err(format!("{at}: owner: player {} is neutral", t.owner));
+            }
         }
         for (i, t) in self.triggers.iter().enumerate() {
-            check_trigger(&format!("triggers[{i}] \"{}\"", t.name), t, &names)?;
+            let at = format!("triggers[{i}] \"{}\"", t.name);
+            check_trigger(&at, t, &names)?;
+            for e in &t.events {
+                if let Event::Detected { player, by, .. } = e
+                    && let Some(p) = [*player, *by].into_iter().find(|&p| neutral(p))
+                {
+                    return err(format!("{at}: player {p} is neutral, it is not detected"));
+                }
+            }
+            for a in &t.actions {
+                if let Action::Win { player } | Action::Lose { player } = a
+                    && neutral(*player)
+                {
+                    return err(format!(
+                        "{at}: player {player} is neutral, it neither wins nor loses"
+                    ));
+                }
+            }
         }
         self.check_objectives(&names)?;
         let mut roles = BTreeSet::new();
@@ -982,6 +1031,10 @@ impl MissionDef {
                         }
                     }
                 }
+            }
+            // A neutral player's goals are not used.
+            if p.neutral {
+                continue;
             }
             for g in p.goals.defeat.iter().chain(&p.goals.victory) {
                 if let Goal::NoStandingRoles { roles } = g {
@@ -1195,6 +1248,20 @@ fn check_trigger(at: &str, t: &Trigger, names: &Names) -> Result<(), MissionErro
             }
             Event::Destroyed { object } => names.object(&at, object)?,
             Event::TeamDestroyed { team } => names.team(&at, team)?,
+            Event::Detected {
+                player,
+                by,
+                seen_for,
+                pause,
+            } => {
+                names.player(&at, "player", *player)?;
+                names.player(&at, "by", *by)?;
+                if player == by {
+                    return err(format!("{at}: by: player {by} watches itself"));
+                }
+                in_range(&at, "seen_for", (*seen_for).into(), 1, MAX_TICKS.into())?;
+                in_range(&at, "pause", (*pause).into(), 0, MAX_TICKS.into())?;
+            }
             Event::AllDestroyed { player } | Event::PowerShortage { player } => {
                 names.player(&at, "player", *player)?;
             }

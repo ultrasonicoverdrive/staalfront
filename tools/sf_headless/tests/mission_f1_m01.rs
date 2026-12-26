@@ -72,7 +72,7 @@ fn fnv(bytes: impl IntoIterator<Item = u8>) -> u64 {
 fn the_committed_map_and_props_are_what_the_generator_draws() {
     let run =
         "re-run: cargo run -p sf_headless --example gen_campaign_maps -- f1_m01 assets/maps/f1_m01";
-    assert_eq!(maps::MAPS, ["f1_m01"]);
+    assert_eq!(maps::MAPS, ["f1_m01", "f1_m02"]);
     let (drawn, text) = maps::draw("f1_m01");
     assert!(map() == drawn, "the map files differ; {run}");
     let committed = std::fs::read_to_string(assets().join("maps/f1_m01/props.ron")).unwrap();

@@ -72,16 +72,17 @@ impl Runner {
 
     /// "Start" of the campaign screen and "Continue" of a result: mission `index` of the campaign.
     ///
-    /// This is the place of the briefing: a later package plays `missions[index].briefing` here and calls
-    /// [`Runner::play_mission`] when it ends or is skipped. "Try again" does not come here (it is a restart of the
-    /// match), so a briefing is not played twice for one mission.
+    /// The briefing plays first (WP12.8-7) and calls [`Runner::play_mission`] when it ends or is skipped. "Try
+    /// again" does not come here (it is a restart of the match), so a briefing is not played twice for one mission.
     pub(super) fn start_mission(&mut self, index: usize) {
-        self.play_mission(index);
+        if !self.start_briefing(index) {
+            self.play_mission(index);
+        }
     }
 
     /// Plays the mission file of mission `index` from its start. When it cannot be played the list comes back and says
     /// so, without a path (the reason is on stderr).
-    fn play_mission(&mut self, index: usize) {
+    pub(super) fn play_mission(&mut self, index: usize) {
         let file = self
             .campaign
             .campaign

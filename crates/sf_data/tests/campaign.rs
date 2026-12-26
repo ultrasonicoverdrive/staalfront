@@ -63,13 +63,14 @@ fn to_ron(c: &Campaign) -> String {
     );
     for m in &c.missions {
         o += &format!(
-            "(id: {:?}, title: {:?}, place: {:?}, about: {:?}, mission: {}, briefing: {:?}, unlocks: {}, planned_unlocks: {}, full_roster: {}),",
+            "(id: {:?}, title: {:?}, place: {:?}, about: {:?}, mission: {}, briefing: {:?}, scene: {}, unlocks: {}, planned_unlocks: {}, full_roster: {}),",
             m.id,
             m.title,
             m.place,
             m.about,
             opt(&m.mission),
             m.briefing,
+            opt(&m.scene),
             list(&m.unlocks),
             list(&m.planned_unlocks),
             m.full_roster

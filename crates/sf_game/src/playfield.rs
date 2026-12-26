@@ -237,6 +237,8 @@ pub fn with_match(
 ) -> Result<World, String> {
     let rules = sf_bridge::mission_rules(def, defs)?;
     let world = world
+        .with_neutrals(&sf_bridge::neutral_players(def))
+        .map_err(|e| format!("neutral players refused: {e}"))?
         .with_match(rules)
         .map_err(|e| format!("match rules refused: {e}"))?;
     match sf_bridge::mission_triggers(def, defs)? {

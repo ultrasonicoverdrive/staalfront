@@ -6217,6 +6217,14 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
 * **Tests.** The four `pins/structures_*` programs re-pinned (triangles, shares, hashes, joined triangles, texel density, checker warnings, heavy tops, shipped numbers); the center's rubble and jagged-break tests were rewritten for the new rubble and slanted cells.
 * **Known.** Diagonally cut window panes, the refinery's heavy state reads as a tall slice of a house, the dish reads partly as cloth, the flame in the power plant's torn tank is partly hidden by its rim, the damaged radar's smoke stands over the roof hole. Only the teeth and the steel ribs of the heavy state are level 0 only (levels in the rules file).
 
+## WP12.8-7 Briefing playback in the game (26-12-2026)
+
+F1-M01 and F1-M02 have their motion-comic briefing before the mission (docs/rules/campaign.md, "Briefing
+playback"; pictures in `docs/screenshots/wp12.8-7/`). Gaps: F1-M02 has no playable mission file on this branch, so
+from the menu its briefing comes only once it has one (`--briefing F1-M02` plays it, and then the start menu says the
+mission cannot be played). Ambience, music and effect cues in the scenes name no files and are silent. The voices were
+not judged by ear in this package. The image budget test of the briefings is removed (decision of 15-12-2026).
+
 ### WP11.14l-5 note: the cold ruins of the seven Meridian structures (26-12-2026, `wp/11.14l-5-ruins`)
 
 * **Done.** A destroyed Meridian construction center, power plant, refinery, barracks, vehicle factory, radar or ore silo leaves its own ruin (`ruins` of `assets/config/wrecks.ron`, 14 files in `assets/set_v6`), swapped in under the collapse dust like the rubble it replaces. Any other structure or faction, or a model that cannot be loaded, leaves the rubble of its footprint. The refinery yard has more lumps and ash.

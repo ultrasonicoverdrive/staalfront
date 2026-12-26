@@ -317,6 +317,34 @@ fn a_neutral_thing_is_ground_to_an_order_and_never_attacked() {
 }
 
 #[test]
+fn force_fire_over_a_neutral_thing_is_an_attack_on_it() {
+    let mut s = Scene::new();
+    let tank = s.unit("light_tank", MERIDIAN, 12, 10);
+    let engineer = s.unit("engineer", MERIDIAN, 12, 14);
+    let civilian = s.unit("civilian", NEUTRAL, 15, 12);
+    let depot = s.structure("fuel_depot", NEUTRAL, 16, 30);
+    let sel = s.drag(&[tank]);
+    let unarmed = s.drag(&[engineer]);
+    let force = Modifiers {
+        force_fire: true,
+        ..Modifiers::default()
+    };
+    for (id, hover) in [
+        (civilian, Hover::over(civilian, Cell::new(15, 12))),
+        (depot, Hover::over(depot, Cell::new(16, 30))),
+    ] {
+        assert_eq!(s.with(&sel, &hover, force), CursorKind::Attack);
+        assert_eq!(
+            order_for(CursorKind::Attack, &hover),
+            Some(Order::Attack(id))
+        );
+    }
+    // Nothing armed: the modifier changes nothing.
+    let hover = Hover::over(civilian, Cell::new(15, 12));
+    assert_eq!(s.with(&unarmed, &hover, force), CursorKind::Move);
+}
+
+#[test]
 fn over_one_of_ours_the_cursor_guards_without_a_modifier() {
     let mut s = Scene::new();
     let tank = s.unit("light_tank", MERIDIAN, 12, 10);

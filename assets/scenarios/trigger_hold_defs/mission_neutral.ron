@@ -1,0 +1,6 @@
+// WP12.9-2: two riflemen of different players two cells apart, player 2 neutral (tests/trigger_missions.rs).
+(name: "neutral", map: "m1", seed: 1, players: [
+    (id: 0, faction: Meridian, credits: 0, objects: [
+        (role: "construction_center", cell: (12, 68)), (role: "rifleman", cell: (20, 66))]),
+    (id: 1, faction: Veyran, credits: 0, objects: [(role: "construction_center", cell: (72, 14))]),
+    (id: 2, faction: Veyran, neutral: true, credits: 0, objects: [(role: "rifleman", cell: (22, 66))])])

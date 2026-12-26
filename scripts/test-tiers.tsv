@@ -276,6 +276,7 @@ sf_headless	map_m2	fast	-	-
 sf_headless	map_props	fast	timing	-
 sf_headless	match_m1	fast	timing	-
 sf_headless	mission_f1_m01	fast	-	-
+sf_headless	mission_f1_m02	fast	-	-
 sf_headless	money	fast	-	-
 sf_headless	orders	fast	-	-
 sf_headless	ore	fast	-	-

@@ -321,6 +321,7 @@ fn check_defence(
         map: (64, 64),
         buildings: &buildings,
         unpowered: dark,
+        neutrals: &[],
         gate: None,
     };
     let may_look = defence_check(&mut e, 0, &cx);
@@ -406,6 +407,7 @@ fn a_weaponless_structure_is_left_alone_by_the_update() {
         map: (64, 64),
         buildings: &buildings,
         unpowered: &[],
+        neutrals: &[],
         gate: None,
     };
     let mut t = Targeting::default();

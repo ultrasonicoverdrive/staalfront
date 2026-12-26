@@ -46,6 +46,8 @@ fn the_final_checksums_are_the_pinned_values() {
         "trigger_ford",
         "trigger_actions",
         "trigger_teams",
+        "trigger_neutral",
+        "trigger_detected",
     ] {
         let s = scenario(name);
         let outcome = run(&s, &RunOptions::for_scenario(&s)).unwrap();
@@ -522,4 +524,77 @@ fn teams_a_patrol_comes_walks_fights_and_a_follow_up_comes() {
     assert!(alive(&w, 11));
     // Nine fell: the patrol's four and the reserve's five.
     assert_eq!(w.tally_of(P1).losses, 9);
+}
+
+#[test]
+fn a_neutral_rifleman_and_the_one_next_to_it_never_fire() {
+    let s = scenario("trigger_neutral");
+    let mut w = s.build_world().unwrap();
+    let hp = |w: &World| [1, 3].map(|i| w.hp_of(EntityId::new(i, 0)));
+    w.step();
+    let full = hp(&w);
+    assert!(full.iter().all(Option::is_some), "{full:?}");
+    for _ in 1..s.ticks {
+        w.step();
+    }
+    assert_eq!(w.neutral_players(), &[PlayerId(2)]);
+    assert_eq!(hp(&w), full);
+}
+
+#[test]
+fn both_headless_loaders_tell_the_world_who_is_neutral() {
+    let temp = common::TempDir::new("neutral_loaders");
+    let slashed = |p: &std::path::Path| p.display().to_string().replace('\\', "/");
+    // The world of a recorded game.
+    let game = temp.path().join("game.ron");
+    std::fs::write(
+        &game,
+        format!(
+            "Scenario(name: \"recorded_neutral\", seed: 1, map: (width: 96, height: 96), \
+             game: Some((assets: \"{}\", match_path: \"{}\", speed_raw: 98304)), ticks: 20, recorded: [])",
+            slashed(&scenario_path("..")),
+            slashed(&scenario_path("trigger_hold_defs/mission_neutral.ron"))
+        ),
+    )
+    .unwrap();
+    // A scenario with a match file next to its definitions.
+    let path = scenario_path("trigger_hold.ron");
+    let text = std::fs::read_to_string(&path)
+        .unwrap()
+        .replace("\"mission.ron\"", "\"mission_neutral.ron\"");
+    for scenario in [
+        Scenario::load(&game).unwrap(),
+        Scenario::load_text(&path, &text).unwrap(),
+    ] {
+        let mut w = scenario.build_world().unwrap();
+        for _ in 0..100 {
+            w.step();
+        }
+        assert_eq!(w.neutral_players(), &[PlayerId(2)], "{}", scenario.name);
+        assert_eq!(w.match_players(), &[P0, P1], "{}", scenario.name);
+    }
+}
+
+// ---- trigger_detected -----------------------------------------------------------------------------
+
+#[test]
+fn detected_counts_once_by_sight_and_once_by_a_hit_after_the_pause() {
+    let s = scenario("trigger_detected");
+    let mut w = s.build_world().unwrap();
+    let mut counts = Vec::new();
+    let mut hurt = None;
+    for _ in 0..s.ticks {
+        let before = w.trigger_variables().first().copied().unwrap_or(0);
+        let t = w.step().tick.0;
+        let now = w.trigger_variables()[0];
+        if now != before {
+            counts.push((t, now));
+        }
+        if hurt.is_none() && w.hp_of(EntityId::new(3, 0)).is_some_and(|hp| hp < 50) {
+            hurt = Some(t);
+        }
+    }
+    // The first by sight alone (nobody is hurt yet), the second by the first hit, past the pause.
+    assert_eq!(counts, [(229, 1), (666, 2)]);
+    assert_eq!(hurt, Some(666));
 }

@@ -63,6 +63,9 @@ must have a kind of the function `Anchor` (`match_rules_need_a_construction_cent
 one nobody could stay in. Without destruction nothing is ever removed, so the question would never be asked; without weapons
 the world has no fight (the weapon table is still required, as before).
 
+**Neutral players** (WP12.9-2, `neutral: true` in the match file, [`mission.md`](mission.md)) do not take part:
+`MatchRules` lists only the others, so they are never defeated and never count for anyone's victory.
+
 ## Trigger verdicts (WP10.2d)
 
 A trigger `Lose(p)` or `Win(p)` (`triggers.md`, *Verdicts*) defeats a player by decree, **not** by the rule above: the

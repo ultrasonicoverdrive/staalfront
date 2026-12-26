@@ -77,3 +77,16 @@ tested with one). That a kind has a definition does not mean the game can build 
 
 The briefing before a mission (the rest of WP10.5b), choices between branches, the Veyran campaign file (`f2.ron`), the interlude scripts,
 and the mission files themselves (WP10.1 format, authored per mission).
+
+## Briefing playback (WP12.8-7)
+
+* A mission of `assets/campaigns/f1.ron` may name a `scene` (a cutscene RON under `assets/`). Starting the mission
+  from the campaign screen or with "Continue" plays it first; "Try again" (a restart) does not.
+* While it plays the mission is not loaded and the sim is held, so no tick of the mission runs.
+* Space, Esc or a left click starts the mission at once; Enter goes to the next picture; P pauses; the fullscreen
+  key (F11 or Alt+Enter, which does not go to the next picture) and resizing work. At its end the mission starts by
+  itself. The game goes on starting behind the briefing (sound and ground); `--briefing` closes the start menu.
+* Voices follow the voice and master volume; the music plays at `music_under_voices` (0.25) of its own setting.
+  Both numbers' file: `assets/config/briefing.ron`.
+* A scene that cannot be read, or names a file that is missing, is skipped with a warning.
+* `--briefing F1-M01` starts a mission with its briefing; with `--shots <dir>` it writes the pictures and exits.

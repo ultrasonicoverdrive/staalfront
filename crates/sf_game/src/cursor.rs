@@ -329,7 +329,8 @@ pub fn scroll_cursor(edges: Edges) -> Option<CursorKind> {
 ///    structures): with a standing own factory selected, **RallyClear** over
 ///    it and **Rally** over the ground (WP6.9, [`crate::rally::cursor`]); else
 ///    over an enemy or neutral thing **Inspect**, else **Select**.
-/// 3. Over an enemy and at least one selected unit has a weapon: **Attack**.
+/// 3. Over an enemy and at least one selected unit has a weapon: **Attack**; over a neutral thing
+///    only with force fire held.
 /// 4. Over one of ours that is not the only selected unit: **Guard**.
 /// 5. Over the ground (also under an entity the rules above did not take):
 ///    no mouse ground point: **Select**; off the map or ground that no
@@ -375,6 +376,9 @@ pub fn cursor_context(
 
     match under {
         Some((_, Relation::Enemy)) if armed => return CursorKind::Attack,
+        // A neutral is attacked only on purpose: with force fire held (row 4a). A shot at the ground
+        // under it would not hurt it with a weapon without a splash.
+        Some((_, Relation::Neutral)) if armed && modifiers.force_fire => return CursorKind::Attack,
         // A unit cannot guard itself: the only selected unit under the mouse
         // is ground like any other.
         // (Not with force fire held: then an own unit is only a spot to shoot at, row 6a.)
