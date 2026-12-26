@@ -1388,6 +1388,48 @@ impl VeyranPower {
     }
 }
 
+/// The Veyran barracks (WP11.14v2, `veyran_barracks.rs`): x, z pairs and sizes in mm.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct VeyranBarracks {
+    /// x range and z range of the apron.
+    pub apron_mm: ((i32, i32), (i32, i32)),
+    /// The dormitory block (x0, z0, x1, z1), its wall height and door.
+    pub hall_mm: (i32, i32, i32, i32),
+    pub hall_h_mm: i32,
+    pub gate_mm: (i32, i32),
+    /// The lower window row's foot, the step to the upper one, and the spacing along the sides.
+    pub window_rows_mm: (i32, i32),
+    pub window_pitch_mm: i32,
+    /// The saw-tooth mess wing (x0, z0, x1, z1) and its eave.
+    pub mess_mm: (i32, i32, i32, i32),
+    pub mess_eave_mm: i32,
+    /// The watch tower: centre and the cabin floor's height.
+    pub tower_at_mm: (i32, i32),
+    pub tower_h_mm: i32,
+}
+
+impl VeyranBarracks {
+    /// What is wrong (empty: nothing).
+    pub fn check(&self) -> Vec<String> {
+        let (first, row) = self.window_rows_mm;
+        [
+            ("hall_h_mm", (3000..=6000).contains(&self.hall_h_mm)),
+            (
+                "window_rows_mm",
+                first > 0 && first + row + 650 < self.hall_h_mm,
+            ),
+            ("window_pitch_mm", self.window_pitch_mm >= 600),
+            ("mess_eave_mm", self.mess_eave_mm < self.hall_h_mm),
+            ("tower_h_mm", self.tower_h_mm > self.hall_h_mm),
+        ]
+        .into_iter()
+        .filter(|(_, ok)| !ok)
+        .map(|(f, _)| format!("veyran_barracks.{f}: out of range"))
+        .collect()
+    }
+}
+
 /// The whole file.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -1404,6 +1446,7 @@ pub struct Config {
     pub yard: Yard,
     pub veyran: VeyranShell,
     pub veyran_power: VeyranPower,
+    pub veyran_barracks: VeyranBarracks,
     pub vehicle_factory: Factory,
     pub barracks: Barracks,
     pub refinery: Refinery,
@@ -1927,6 +1970,7 @@ impl Config {
         e.extend(check_l5(&c));
         e.extend(c.veyran.check());
         e.extend(c.veyran_power.check());
+        e.extend(c.veyran_barracks.check());
         e.extend(super::ruin::check(&c.ruin, c.cell_mm));
         e.extend(super::remains::check(&c.remains, |id| {
             // A Veyran yard `veyran_<record>` stands on the record's footprint.

@@ -1634,9 +1634,6 @@ fn identity_end(bytes: &[u8]) -> usize {
     13 + u32::from_le_bytes(bytes[9..13].try_into().unwrap()) as usize
 }
 
-/// A save whose match is not among the assets shows `MatchMissing` through the Runner's own read of the list;
-/// a save of a scenario (not a match) is damaged for the game; the world format and the AI format of a file,
-/// older or newer than ours, give "older version" and "newer version" as the container version does.
 /// WP13.1g: a file of another host version is not offered: "older version" or "newer version" on the list,
 /// and F9 passes it over for an older file it can load.
 #[test]
@@ -1678,6 +1675,9 @@ fn a_file_of_another_host_version_is_not_offered() {
     assert_eq!(r.sim.latest().tick(), Tick(100));
 }
 
+/// A save whose match is not among the assets shows `MatchMissing` through the Runner's own read of the list;
+/// a save of a scenario (not a match) is damaged for the game; the world format and the AI format of a file,
+/// older or newer than ours, give "older version" and "newer version" as the container version does.
 #[test]
 fn the_list_shows_a_missing_match_a_scenario_save_and_the_formats_through_the_runner() {
     use crate::quick_save::RowStatus::{Damaged, MatchMissing, Newer, Ok, Older};

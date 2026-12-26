@@ -190,7 +190,7 @@ fn tower_band(cx: &Ctx, (x, z): (i32, i32), team: Mat) -> Mesh {
 
 /// A slanted stencil band on an upright wall: from `a` to `b` on the ground plan, between the heights `y`, facing
 /// `out`.
-fn wall_band(
+pub(super) fn wall_band(
     a: (i32, i32),
     b: (i32, i32),
     (y0, y1): (i32, i32),
