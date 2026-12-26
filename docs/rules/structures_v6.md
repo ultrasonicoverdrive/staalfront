@@ -476,11 +476,11 @@ jagged cells and has rafters every 3000 mm; its rubble heaps and roof sheets exi
 slope for the damaged state at level 1 (level 2 has no break) and for the heavy state at level 2; the damaged state's
 rafters are level 0 only.
 
-## The cold ruin (WP11.14l-5, generator only)
+## The cold ruin (WP11.14l-5)
 
 Code `structures/remains.rs`, numbers `remains` in the RON, tests `tests/fast/structures_remains.rs`. What a destroyed
-structure leaves, in place of the neutral heap of its footprint. The construction center, barracks, vehicle factory, power plant, ore silo, radar and refinery have a yard; no file is
-written to the set and the game does not use it.
+structure leaves, in place of the neutral heap of its footprint. The construction center, barracks, vehicle factory, power plant, ore silo, radar and refinery have a yard; their ruin files
+are written to `assets/set_v6` and the game draws them (`destruction.md`, "A ruin by structure").
 
 - **Built new, not cut.** `wall_lines` asks the finished building where most of the outward wall of each side of a volume
   lies and of what material; where only the ends of two other walls lie there is no wall (the annex against the house).
@@ -502,7 +502,7 @@ written to the set and the game does not use it.
 
 The construction center: 3855 / 1283 / 308 triangles (budget 4000 / 1600 / 400), about 17 texels a metre.
 
-Gaps: the other three structures have no yard yet, and their walls (planks, sheet, vaults, tanks) were not looked at; a
+Gaps: a
 recipe without `volumes` takes the hull of its body; the rim of the rubble and the bed of the slab end without a fade on the grass.
 
 - **Timber** (`wreck: Timber`, the barracks): the planks are gone and the stumps are the brick the wall stood on, brick

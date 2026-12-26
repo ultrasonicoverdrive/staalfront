@@ -6216,3 +6216,10 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
 * **Measured.** Triangles, team shares and checker warnings per state are in the rules file; every state fits the budget 8000 / 2400 / 500, four damaged states pass their record's aim (the aims were not raised).
 * **Tests.** The four `pins/structures_*` programs re-pinned (triangles, shares, hashes, joined triangles, texel density, checker warnings, heavy tops, shipped numbers); the center's rubble and jagged-break tests were rewritten for the new rubble and slanted cells.
 * **Known.** Diagonally cut window panes, the refinery's heavy state reads as a tall slice of a house, the dish reads partly as cloth, the flame in the power plant's torn tank is partly hidden by its rim, the damaged radar's smoke stands over the roof hole. Only the teeth and the steel ribs of the heavy state are level 0 only (levels in the rules file).
+
+### WP11.14l-5 note: the cold ruins of the seven Meridian structures (26-12-2026, `wp/11.14l-5-ruins`)
+
+* **Done.** A destroyed Meridian construction center, power plant, refinery, barracks, vehicle factory, radar or ore silo leaves its own ruin (`ruins` of `assets/config/wrecks.ron`, 14 files in `assets/set_v6`), swapped in under the collapse dust like the rubble it replaces. Any other structure or faction, or a model that cannot be loaded, leaves the rubble of its footprint. The refinery yard has more lumps and ash.
+* **Shapes.** The ruin models come after the 255 shapes a save can name (a ruin is never a ghost), so the save format is unchanged.
+* **Pictures.** `docs/screenshots/wp11.14l-5/`: three ruins (barracks, power plant, vehicle factory) and one mid-collapse, from the game with a throw-away spawn hook that is not committed.
+* **Gaps.** Only three of the seven ruins were looked at in the game; no Veyran ruins; the ruins of large yards end in a hard rim on the grass; saving or loading with a ruin on the map has no test of its own.
