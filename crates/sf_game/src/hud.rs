@@ -2756,8 +2756,11 @@ mod tests {
     fn the_runner_calls_set_sidebar_pictures_before_it_builds_the_hud() {
         let src = include_str!("runner.rs").replace("\r\n", "\n");
         let call = src
+            .find("if self.start.ready() {\n            self.load_build_pictures();")
+            .expect("the frame chooses the pictures of the local faction");
+        let load = src
             .find("self.hud.set_sidebar_pictures(local_faction(), tint);")
-            .expect("the runner chooses the pictures of the local faction");
+            .expect("the pictures are those of the local faction");
         let frame = src
             .find("\n            .frame(ctx, &mut self.camera, &self.snap, &self.ghosts, stats, menu);")
             .expect("the runner builds the HUD frame");
@@ -2765,8 +2768,10 @@ mod tests {
             call < frame,
             "the pictures are chosen before the frame is built"
         );
-        let guard = src[..call].rfind("if self.catalog.is_some()").unwrap();
-        assert!(call - guard < 300, "inside the catalog check");
+        let guard = src[..load].rfind("if self.catalog.is_some()").unwrap();
+        assert!(load - guard < 300, "inside the catalog check");
+        // And the start reads them before the scene is first drawn (WP11.12t).
+        assert!(src.contains("Step::Pictures => self.load_build_pictures(),"));
     }
 
     // ---- WP11.17i part two: the selection panel, the mission cut, the setting, --no-hud ----

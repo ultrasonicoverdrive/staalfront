@@ -4604,10 +4604,8 @@ impl App for Runner {
         stats.objectives = stats.objectives.map(|o| o.with_key(ctx.bindings()));
         // The build pictures of the local faction (WP11.17h), their team area in the player's colour as
         // the world's light mutes it. Loaded into the atlas once per faction.
-        if self.catalog.is_some() && self.start.ready() {
-            let player = self.instancer.style().srgb(commands::LOCAL_PLAYER.0);
-            let tint = crate::sidebar_pictures::tint(player, self.light.params());
-            self.hud.set_sidebar_pictures(local_faction(), tint);
+        if self.start.ready() {
+            self.load_build_pictures();
         }
         self.show_progress();
         let menu = menu_was_open.then_some(&self.menu);
@@ -5306,6 +5304,15 @@ impl Runner {
         self.audio = Some(audio);
     }
 
+    /// The build pictures of the local faction for a scene that has a sidebar: read once, after that only chosen.
+    fn load_build_pictures(&mut self) {
+        if self.catalog.is_some() {
+            let player = self.instancer.style().srgb(commands::LOCAL_PLAYER.0);
+            let tint = crate::sidebar_pictures::tint(player, self.light.params());
+            self.hud.set_sidebar_pictures(local_faction(), tint);
+        }
+    }
+
     /// Does the step the start is at and goes to the next. The ground is made on a thread: without `wait` the start stays
     /// at that step until it is there.
     fn start_step(&mut self, root: &std::path::Path, wait: bool) {
@@ -5391,6 +5398,18 @@ impl Runner {
                     eprintln!("sf_game: bloom: {e}; drawing without it");
                 }
             }
+            Step::Models => {
+                let budget = if wait {
+                    Duration::MAX
+                } else {
+                    ground_start::MODEL_UPLOAD_PER_FRAME
+                };
+                if !renderer.upload_models_step(&self.instancer, budget) {
+                    self.renderer = Some(renderer);
+                    return;
+                }
+            }
+            Step::Pictures => self.load_build_pictures(),
             Step::Scene => {
                 // No game before its sound is there.
                 self.take_sound(true);
