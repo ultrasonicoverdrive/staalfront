@@ -1715,17 +1715,17 @@ fn the_committed_ruin_files_are_what_a_fresh_run_writes_and_are_pinned() {
             1_027_836,
             0x69c7_a182_9fee_0c8e,
         ),
-        ("veyran_power_plant_ruin.glb", 669592, 0x5e3268f3afa6c80f),
-        (
-            "veyran_power_plant_ruin_basecolor.png",
-            864003,
-            0x625173bee88719ec,
-        ),
         ("veyran_barracks_ruin.glb", 692532, 0x42ca2e3aa865c104),
         (
             "veyran_barracks_ruin_basecolor.png",
             856048,
             0x5a657bcafadcbaa4,
+        ),
+        ("veyran_power_plant_ruin.glb", 669592, 0x5e3268f3afa6c80f),
+        (
+            "veyran_power_plant_ruin_basecolor.png",
+            864003,
+            0x625173bee88719ec,
         ),
     ];
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/set_v6");
