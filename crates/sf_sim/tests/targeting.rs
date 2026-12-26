@@ -1801,7 +1801,9 @@ fn a_neutral_changes_the_checksum_and_the_rules_only_when_there_is_one() {
         (w.rules_digest(), w.checksum())
     };
     let plain = digest(&mut fought());
-    assert_eq!(plain, digest(&mut fought().with_neutrals(&[]).unwrap()));
+    // An empty list takes a neutral away again: the list replaces the one before it.
+    let mut cleared = neutral_world().with_neutrals(&[]).unwrap();
+    assert_eq!(plain, digest(&mut cleared));
     let neutral = digest(&mut neutral_world());
     assert_ne!(plain.0, neutral.0);
     assert_ne!(plain.1, neutral.1);

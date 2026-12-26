@@ -143,8 +143,10 @@ fn without_the_flag_the_textured_models_are_the_painted_units_structures_and_pro
             "meridian_scout",
             "meridian_siege_artillery",
             "meridian_sniper",
+            "meridian_wreck_harvester",
             "meridian_wreck_heavy_tank",
             "meridian_wreck_light_tank",
+            "meridian_wreck_siege_artillery",
             "neutral_civilian",
             "neutral_ferry",
             "neutral_rubble_1x1",
@@ -172,8 +174,10 @@ fn without_the_flag_the_textured_models_are_the_painted_units_structures_and_pro
             "veyran_scout",
             "veyran_siege_artillery",
             "veyran_transport_truck",
+            "veyran_wreck_harvester",
             "veyran_wreck_heavy_tank",
             "veyran_wreck_light_tank",
+            "veyran_wreck_siege_artillery",
         ]
     );
 }

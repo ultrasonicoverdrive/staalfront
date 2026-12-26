@@ -10,11 +10,23 @@ use sf_model_gen::v6::wreck::{self, STEMS};
 use sf_render::glb::{self, AxisConvention};
 
 /// `(stem, length, FNV-1a 64)`, from `cargo run -p sf_model_gen -- --set v6 --only wrecks`.
-const PINS: [(&str, usize, u64); 4] = [
+const PINS: [(&str, usize, u64); 8] = [
     ("meridian_wreck_heavy_tank", 827224, 0xa1ae_1ae6_c172_5649),
     ("veyran_wreck_heavy_tank", 795312, 0xfc4a_b5c6_70f9_0585),
     ("meridian_wreck_light_tank", 735164, 0x4983_8dd4_18b3_e670),
     ("veyran_wreck_light_tank", 719228, 0x1c07_bf45_81f2_4d07),
+    (
+        "meridian_wreck_siege_artillery",
+        811724,
+        0x1276_07f8_236a_0045,
+    ),
+    (
+        "veyran_wreck_siege_artillery",
+        801324,
+        0xbac9_b0df_5a54_bf76,
+    ),
+    ("meridian_wreck_harvester", 750988, 0xff1d_4e2d_2028_b3a1),
+    ("veyran_wreck_harvester", 729284, 0x7a11_8c8f_3fd7_3dbd),
 ];
 
 fn fnv1a(bytes: &[u8]) -> u64 {
@@ -89,11 +101,14 @@ fn the_engine_loads_the_parts_a_pose_needs() {
                 .iter()
                 .map(|p| (p.name.as_str(), p.parent))
                 .collect();
-            assert_eq!(
-                parts,
-                [("hull", None), ("turret", Some(0)), ("barrel", Some(1))],
-                "{stem} LOD{n}"
-            );
+            // The harvester has no turret.
+            let turret = !stem.ends_with("harvester");
+            let want: &[(&str, Option<usize>)] = if turret {
+                &[("hull", None), ("turret", Some(0)), ("barrel", Some(1))]
+            } else {
+                &[("hull", None)]
+            };
+            assert_eq!(parts, want, "{stem} LOD{n}");
             let mut anchors: Vec<(&str, Option<usize>)> = l
                 .anchors
                 .iter()
@@ -104,7 +119,7 @@ fn the_engine_loads_the_parts_a_pose_needs() {
                 anchors,
                 [
                     ("fx_fire_engine", Some(0)),
-                    ("fx_fire_turret", Some(1)),
+                    ("fx_fire_turret", Some(usize::from(turret))),
                     ("fx_smoke_0", Some(0)),
                 ],
                 "{stem} LOD{n}"
