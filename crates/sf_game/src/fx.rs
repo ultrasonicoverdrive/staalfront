@@ -885,6 +885,7 @@ impl FxPlayer {
             let high = |m: f32| Some(at + Vec3::Y * m);
             book.fires.burn(&Burn {
                 on: On::Tree,
+                crown: Some((t.tree.crown_radius_m, t.tree.crown.0, t.tree.crown.1)),
                 seed: t.seed,
                 length_m: t.tree.body_m,
                 at,
@@ -1164,6 +1165,7 @@ impl FxPlayer {
                 None => [0, 1].map(|n| anchor(&e.fire_anchor, n)),
             };
             book.fires.burn(&Burn {
+                crown: None,
                 on,
                 seed: own_seed(
                     wreck.born.0,
@@ -1309,6 +1311,7 @@ impl FxPlayer {
                 let (from, to) = (v.prev_facing.raw(), v.facing.raw());
                 let turned = f32::from(to.wrapping_sub(from) as i8) * f.alpha;
                 book.fires.burn(&Burn {
+                    crown: None,
                     on: if structure {
                         On::Structure
                     } else {

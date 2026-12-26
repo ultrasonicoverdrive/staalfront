@@ -29,6 +29,10 @@ pub struct Tree {
     pub body_m: f32,
     /// The two heights of its flames, metres.
     pub crown: (f32, f32),
+    /// How far from the trunk its flames stand, metres.
+    pub crown_radius_m: f32,
+    /// How wide the ground under it is scorched, metres.
+    pub scorch_m: f32,
 }
 
 /// What one sort of source does to the trees round it.
@@ -66,7 +70,9 @@ pub struct TreeFireCfg {
     pub trees: Vec<Tree>,
     pub max_burning: u32,
     pub char_at_permille: u32,
-    pub scorch_dim_permille: u32,
+    /// The colour a burning crown goes to (sRGB), and the share of its leaves left when the bare model takes over.
+    pub singe: (u8, u8, u8),
+    pub leaves_left_permille: u32,
     pub charred_log_dim_permille: u32,
     pub impacts: Impacts,
     pub deaths: Deaths,
@@ -509,21 +515,25 @@ mod tests {
         let trees: Vec<_> = c
             .trees
             .iter()
-            .map(|t| (t.id.as_str(), t.burn_ticks, t.body_m, t.crown))
+            .map(|t| {
+                let around = (t.crown_radius_m, t.scorch_m);
+                (t.id.as_str(), t.burn_ticks, t.body_m, t.crown, around)
+            })
             .collect();
         assert_eq!(
             trees,
             [
-                ("sapling", 260, 3.0, (1.0, 2.0)),
-                ("pine", 640, 8.0, (2.0, 4.4)),
-                ("broadleaf", 700, 7.0, (2.8, 4.8)),
+                ("sapling", 260, 3.0, (1.0, 2.2), (0.6, 3.5)),
+                ("pine", 640, 8.0, (1.8, 6.0), (1.2, 7.0)),
+                ("broadleaf", 700, 7.0, (2.6, 5.6), (2.2, 8.5)),
             ]
         );
         assert_eq!(
-            (c.max_burning, c.char_at_permille, c.scorch_dim_permille),
-            (12, 380, 180)
+            (c.max_burning, c.char_at_permille, c.leaves_left_permille),
+            (12, 550, 350)
         );
         assert_eq!(c.charred_log_dim_permille, 220);
+        assert_eq!(c.singe, (190, 64, 24));
         let i = &c.impacts;
         assert_eq!(
             i.damage_types,

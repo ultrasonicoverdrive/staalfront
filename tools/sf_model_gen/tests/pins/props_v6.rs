@@ -70,7 +70,7 @@ const PINS: [(&str, usize, u64); 43] = [
         0x9e8a95d1eb443cd8,
     ),
     ("neutral_prop_pine", 960000, 0xcf8efd659ee6d29c),
-    ("neutral_prop_pine_burnt", 372704, 0xa889d7abcb51f302),
+    ("neutral_prop_pine_burnt", 366136, 0xf4e9bf5fe3268af9),
     ("neutral_prop_pine_damaged", 943092, 0xbb508e8969a3d0dd),
     ("neutral_prop_pine_fallen", 941276, 0x4f23dc05c17beae3),
     (
@@ -265,7 +265,7 @@ const BOXES: [Box3; 43] = [
         "neutral_prop_pine_burnt",
         [-1258, 0, -1552],
         [1911, 7600, 1271],
-        [637, 376, 48],
+        [637, 322, 45],
     ),
     (
         "neutral_prop_pine_damaged",

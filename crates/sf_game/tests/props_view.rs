@@ -1498,6 +1498,13 @@ fn a_fire_in_the_fog_is_not_shown_and_a_seen_one_leaves_the_tree_charred() {
     }
     assert!(matches!(rig.book.fire_look(pine), Look::Burning { .. }));
     assert!(rig.book.tree_flames().any(|f| f.index == pine));
+    // Its crown is brown and has lost leaves, and its ground is to be scorched, once.
+    let (_, share, keep) = rig.motion_of(pine).unwrap().singe().expect("singed");
+    assert!(share > 0.0 && keep < 1.0, "{share} {keep}");
+    let burns = rig.book.take_burns();
+    assert!(burns.iter().any(|b| b.1 == 7.0), "{burns:?}");
+    rig.step();
+    assert!(rig.book.take_burns().iter().all(|b| !burns.contains(b)));
     let scout_id = rig
         .world
         .snapshot()
@@ -1548,4 +1555,5 @@ fn a_fire_in_the_fog_is_not_shown_and_a_seen_one_leaves_the_tree_charred() {
     assert_ne!(rig.snap.visibility(cell), Visibility::Visible);
     assert_eq!(rig.book.fire_look(pine), Look::Green);
     assert!(rig.book.tree_flames().next().is_none());
+    assert!(rig.book.take_burns().is_empty(), "no scorch out of sight");
 }

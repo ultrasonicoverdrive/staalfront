@@ -154,8 +154,10 @@ Picture only; nothing reaches `sf_sim`. Data: `assets/config/tree_fire.ron` (eve
   rubble that lies set trees within their radius alight, with their chance, after their delay. Chance and delay are a
   hash of the source's tick and the tree's cell; candidates are let in by (tick, prop). A tree burns once. At most
   `max_burning` burn at once; one more stays green.
-* **Look.** The crown darkens, from `char_at_permille` of the burn the bare black model (`neutral_prop_*_burnt.glb`) stands;
-  flames, embers, smoke and light are those of the sprite fires. A charred tree that falls lies as its blackened trunk. Branches
+* **Look.** The crown goes to the `singe` colour and loses leaves down to `leaves_left_permille`, with flames all
+  through it (`crown`, `crown_radius_m`); from `char_at_permille` of the burn the bare black model (`neutral_prop_*_burnt.glb`) stands;
+  flames, embers, smoke and light are those of the sprite fires.
+  The ground under a tree seen alight or charred gets a scorch mark (`scorch_m`), which fades as every scorch mark. A charred tree that falls lies as its blackened trunk. Branches
   and splinters fly off a tree in sight that a hit lands close to.
 * **Fog.** A fire nobody has seen is not shown. Once seen burning (or seen at all after it caught) the tree is charred
   when it is seen or remembered later.

@@ -837,6 +837,10 @@ pub fn burnt(cx: &Ctx, name: &str) -> Mesh {
         if !cx.lod.has(1) && i % 3 != 0 {
             continue;
         }
+        // The pine has the most boughs: one in five goes from the second level on.
+        if pine && !cx.lod.has(0) && i % 5 == 4 {
+            continue;
+        }
         let [x, z] = on_circle(reach, angle, 64);
         let mid = [x * 55 / 100, y + rise * 40 / 100, z * 55 / 100];
         let end = [x, y + rise, z];

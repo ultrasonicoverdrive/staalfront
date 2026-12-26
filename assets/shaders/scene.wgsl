@@ -234,6 +234,12 @@ fn instance_model(in: VertexIn) -> mat4x4<f32> {
     );
 }
 
+// A model fire has singed (sf_render::instancing, `singe_code`): `code` is the share in 64 steps plus the share of
+// its leaves left.
+fn singed(material: vec3<f32>, colour: vec3<f32>, code: f32) -> vec3<f32> {
+    return mix(material, colour, floor(code) / 64.0);
+}
+
 @vertex
 fn vs_main(in: VertexIn) -> VertexOut {
     let model = instance_model(in);
@@ -245,6 +251,9 @@ fn vs_main(in: VertexIn) -> VertexOut {
     let team_colour = mute_team(in.color.rgb);
     // The bottom row is not part of the model: its last number is how much of its light the instance shows (1, less in the fog of war).
     out.color = mix(in.material.rgb, team_colour, in.material.a) * in.model3.w;
+    if (in.model3.w < 0.0) {
+        out.color = singed(in.material.rgb, in.color.rgb, -in.model3.w);
+    }
     out.weight = in.color.a;
     out.uv = in.uv;
     out.team = in.material.a;
@@ -563,6 +572,12 @@ fn vs_cutout(in: VertexIn, foliage: FoliageIn) -> CutoutOut {
     let team_colour = mute_team(in.color.rgb);
     out.color = mix(in.material.rgb, team_colour, in.material.a);
     out.weight = in.color.a;
+    if (in.model3.w < 0.0) {
+        out.color = singed(in.material.rgb, in.color.rgb, -in.model3.w);
+        if (foliage.foliage.x > 0.0) {
+            out.weight = in.color.a * fract(-in.model3.w);
+        }
+    }
     out.uv = in.uv;
     out.team = in.material.a;
     out.player = team_colour;

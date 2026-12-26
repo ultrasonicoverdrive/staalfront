@@ -81,6 +81,7 @@ pub(super) fn changed_in(a: &Rgba8, b: &Rgba8, [x0, y0, x1, y1]: [u32; 4]) -> us
 }
 
 pub(super) struct Scene {
+    decals: Option<sf_game::decal_feed::DecalFeed>,
     pub(super) map: Map,
     ground: Arc<TerrainGround>,
     world: World,
@@ -113,6 +114,7 @@ impl Scene {
         let queue = PropQueue::with_table(prop_events::table_of(&world));
         Scene {
             map,
+            decals: None,
             ground,
             world,
             queue,
@@ -254,6 +256,12 @@ impl Scene {
             let (sprites, lights) = fx.sprites_and_lights();
             r.set_sprites(sprites);
             r.set_fx_lights(lights);
+        }
+        if let Some(decals) = &mut self.decals {
+            let now = snap.tick().0 as f64 / 20.0;
+            decals.burns(self.book.take_burns(), now, &**ground);
+            let live = decals.frame(&snap, &**ground, &[], 1.0, now, &|_| false, None);
+            r.set_decals(live);
         }
         (r.render_to_image().expect("render"), snap)
     }
@@ -463,6 +471,10 @@ fn a_shelled_wood_catches_burns_and_stands_black() {
     fx.set_sprites(Some(
         SpriteBook::new(&table, &sheet.entries, &defs).expect("the sprite book"),
     ));
+    let look = sf_data::decal_look::DecalLook::embedded();
+    let (atlas, _) = sf_render::decal::DecalAtlas::load(&look, &assets());
+    r.set_decal_atlas(&atlas).expect("the decal atlas uploads");
+    scene.decals = Some(sf_game::decal_feed::DecalFeed::new(&look, &atlas));
     let near = scene.camera(0.2, (21.0, 63.0));
     let far = scene.camera(0.45, (21.0, 63.0));
     let cams = [("close", &near), ("wide", &far)];

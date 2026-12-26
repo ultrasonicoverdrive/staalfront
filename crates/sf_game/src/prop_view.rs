@@ -176,6 +176,10 @@ pub struct PropBook {
     smokers: Vec<u32>,
     /// The landings since [`PropBook::take_impacts`].
     impacts: Vec<Impact>,
+    /// The trees in sight that stand scorched ground since [`PropBook::take_burns`]: where, metres, and how wide.
+    burns: Vec<([f32; 2], f32)>,
+    /// The props whose ground is scorched already, ascending.
+    scorched: Vec<u32>,
     /// The snapshot tick of the last [`PropBook::update`].
     tick: u64,
     /// Falls played to the end since the book was made.
@@ -268,6 +272,8 @@ impl PropBook {
             .collect();
         self.fires.clear();
         self.fire_drawn.clear();
+        self.burns.clear();
+        self.scorched.clear();
         for (i, row) in self.rows.iter().enumerate() {
             if let Some(d) = defs.props.iter().find(|d| d.kind == row.kind) {
                 let at = sf_math::render_bridge::vec2_cells_to_metres(row.at);
@@ -415,6 +421,11 @@ impl PropBook {
         std::mem::take(&mut self.impacts)
     }
 
+    /// The ground to scorch since the last call: each tree once, when it is first seen burning or charred.
+    pub fn take_burns(&mut self) -> Vec<([f32; 2], f32)> {
+        std::mem::take(&mut self.burns)
+    }
+
     /// The props that smoke now: a house the local player sees (a cell of it is visible) that stands damaged,
     /// and the rubble of one that fell not long ago. Ascending by index.
     pub fn smoke_sources(&self) -> impl Iterator<Item = SmokeSource> + '_ {
@@ -517,6 +528,20 @@ impl PropBook {
                 (i, step)
             })
             .collect();
+        for &(i, step) in &now {
+            if step == 0 || self.visible.get(i as usize) != Some(&true) {
+                continue;
+            }
+            let Err(at) = self.scorched.binary_search(&i) else {
+                continue;
+            };
+            if let (Some((tree, _)), Some((_, place, _))) =
+                (self.fires.since(i, self.tick), self.fires.flame_of(i))
+            {
+                self.scorched.insert(at, i);
+                self.burns.push((place, tree.scorch_m));
+            }
+        }
         if now != self.fire_drawn {
             self.fire_drawn = now;
             self.dirty = true;
@@ -938,7 +963,7 @@ fn prop_motion(
     };
     // A fire: the crown darkens, then the bare black model stands; what falls of it lies blackened.
     let cfg = TreeFireCfg::shipped();
-    let (mut piece, mut dim) = (piece, 1.0);
+    let (mut piece, mut dim, mut singe) = (piece, 1.0, 0.0);
     if fire != tree_fire::Look::Green {
         let share = match (fire, tree) {
             (tree_fire::Look::Burning { ticks }, Some(t)) => {
@@ -951,7 +976,8 @@ fn prop_motion(
         } else if share >= 1.0 {
             piece = PropPiece::Burnt;
         } else {
-            dim = 1.0 - share * (1.0 - cfg.scorch_dim_permille as f32 / 1000.0);
+            // Brown early: a crown that has caught does not stay green.
+            singe = share.sqrt();
         }
     }
     // A stage with no model file of its own keeps the finished look.
@@ -966,6 +992,11 @@ fn prop_motion(
         Motion::from_fixed(shape, colour, row.at, row.at, facing, facing)
             .with_size(row.size)
             .with_dim(dim)
+            .with_singe(
+                [cfg.singe.0, cfg.singe.1, cfg.singe.2].map(sf_render::style::srgb_to_linear),
+                singe,
+                1.0 - singe * (1.0 - cfg.leaves_left_permille as f32 / 1000.0),
+            )
             .with_fall(prev, now)
             .with_id(UnitId::from_parts(PROP_SLOT_BASE + index, PROP_GENERATION))
             // A prop is as big as a structure at every zoom, casts no contact shadow and is no strategic symbol.
