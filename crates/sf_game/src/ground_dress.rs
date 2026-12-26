@@ -16,6 +16,7 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 
 use sf_data::map::Map;
+use sf_data::props::Patch;
 use sf_math::{Facing, Fx, Vec2};
 use sf_render::glb::{self, LoadedPack};
 use sf_render::ground_dress::{Dress, Kit, PIECES, Put, place};
@@ -65,6 +66,8 @@ type Fog = (Option<u64>, Option<PlayerId>);
 /// The outcrops of a scene and the motions of their pieces.
 #[derive(Debug, Default)]
 pub struct DressBook {
+    /// The growth along the ditches, each with its cell.
+    reeds: Vec<(Motion, Cell)>,
     map: Option<Arc<Map>>,
     making: Option<JoinHandle<Placed>>,
     placed: Placed,
@@ -186,11 +189,28 @@ impl DressBook {
     /// [`DressBook::update`] with the visibility of the cells given.
     pub fn update_with(&mut self, seen: &dyn Fn(Cell) -> Visibility) {
         self.motions.clear();
+        let fogged = 1.0 - crate::fog_view::shipped_look().fog_dim;
+        // The reeds take the slots from the far end of the range.
+        for (i, (motion, cell)) in (0u32..).zip(&self.reeds) {
+            let v = seen(*cell);
+            if v != Visibility::Shroud {
+                let slot = DRESS_SLOT_BASE + sf_sim::props::MAX_PROPS as u32 - 1 - i;
+                let dim = if v == Visibility::Visible {
+                    1.0
+                } else {
+                    fogged
+                };
+                self.motions.push(
+                    (*motion)
+                        .with_dim(dim)
+                        .with_id(UnitId::from_parts(slot, DRESS_GENERATION)),
+                );
+            }
+        }
         let Some(first_shape) = self.first_shape else {
             return;
         };
         self.puts();
-        let fogged = 1.0 - crate::fog_view::shipped_look().fog_dim;
         let placed = &self.placed;
         let mut from = 0;
         // At most as many pieces as the slots a range has (`looks::DRESS_SLOT_BASE` and the ranges before it).
@@ -216,6 +236,47 @@ impl DressBook {
                         .with_id(UnitId::from_parts(slot, DRESS_GENERATION)),
                 );
             }
+        }
+    }
+
+    /// The growth along the ditches of the map (WP12.9-8, `reeds` in `prop_looks.ron`): none on a bridge or off the map.
+    /// It is known where its cell is, as a piece of rock is; it needs no kit of the outcrops, so a map without rock has it too.
+    pub fn set_reeds(&mut self, roster: &crate::roster::Roster, map: &Map, ditches: &[Patch]) {
+        let looks = crate::prop_looks::PropLooks::shipped();
+        let types = sf_data::terrain::TerrainTypes::embedded();
+        let bridge = types.id_of("bridge");
+        let kind = sf_data::props::PropDefs::embedded()
+            .get(&looks.reeds.of)
+            .map(|d| d.kind);
+        let shape = kind.and_then(|k| roster.prop_shape(k, crate::prop_looks::PropPiece::Standing));
+        self.reeds.clear();
+        self.fog = None;
+        let (Some(shape), Some(layer)) = (shape, map.terrain()) else {
+            return;
+        };
+        for clump in ditches.iter().flat_map(|d| looks.reeds.clumps_of(d)) {
+            let (x, z) = (clump.at.0.div_euclid(1000), clump.at.1.div_euclid(1000));
+            let (Ok(x), Ok(z)) = (u32::try_from(x), u32::try_from(z)) else {
+                continue;
+            };
+            // Clear of the bridge by the cell to either side of the clump.
+            let decked = [x.saturating_sub(1), x, x + 1].into_iter().any(|x| {
+                [z.saturating_sub(1), z]
+                    .into_iter()
+                    .any(|z| x < layer.width() && z < layer.height() && layer.get(x, z) == bridge)
+            });
+            if decked || x >= layer.width() || z >= layer.height() {
+                continue;
+            }
+            let along = |v: i64| Fx::from_ratio(v, 1000);
+            let at = Vec2::new(along(clump.at.0), along(clump.at.1));
+            let facing = Facing::new(clump.facing);
+            let motion = Motion::from_fixed(shape, 0, at, at, facing, facing)
+                .with_size(clump.size as f32 / 1000.0)
+                .with_structure(true)
+                .with_no_icon(true)
+                .with_inert(true);
+            self.reeds.push((motion, Cell::new(x, z)));
         }
     }
 

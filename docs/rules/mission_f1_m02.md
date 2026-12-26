@@ -75,13 +75,21 @@ and along the service path after the alarm, is not part of this; the channel is 
   way in. The map test shows a way for the tank that needs no crushing (the two gates).
 * **No water tower and no parked trucks** (no model). Walls north and east of the second set stand for the
   tower, three short walls in the yard for the trucks. "Under the water tower" is only a place.
-* **Sunk channel:** the bed is lower in the picture; it does not hide by itself. Its floor is the road terrain
-  (concrete), so infantry walks a little faster there (110 %).
+* **Sunk channel:** the bed is lower in the picture; it does not hide by itself. Its floor is the road terrain, so
+  infantry walks a little faster there (110 %).
+* **How the channel is drawn** (WP12.9-8, picture only): the props file names rows 46 and 47 as `ditches`. The ground is
+  made from a copy of the map in which those road cells are grass (`sf_game::wear_feed::picture_map`); the wear map holds
+  wet mud there from the start (`decal_look.ron` `wear.ditch`) and a wear of 1.0 along a wandering strip, which
+  `terrain.wgsl` draws as standing water (only a ditch wears that high). Clusters of knee-high tufts (the oak drawn
+  small) with long gaps and a bush here and there grow along both banks (`prop_looks.ron` `reeds`): no prop, no cover, none beside the bridge. The north bank slopes over 3 to 5 m with a
+  wandering brow; the south bank rises in two steps (a quarter of the height at metre 191, half at 192). Without the splat tiles the channel looks as the road did. The minimap still shows road.
 * **The footbridge** is 2 x 2 cells of bridge terrain in the channel: a man on the bridge and one under it share
   the cell. Without water the picture shows the deck and its ramps, no sides or floats.
 * **Scrub** is the `hedge` prop on every cell of the three patches: infantry stands in it, a tank crushes it.
   A ruin cell (`stone_wall`) cannot be stood on; a scout hides in the scrub beside the ruins (WP12.9-7,
-  below).
+  below). **How it is drawn** (WP12.9-8, picture only): the props file names the patches as `scrub`; a standing hedge
+  there is drawn as eight small bushes scattered over its cell (`prop_looks.ron` `scrub`), on spotted dark litter
+  (`decal_look.ron` `wear.litter`). Crushed or shot down it looks like a broken hedge.
 * **The north road** from `p_north_entry` to the north gate is 18 cells; the design's timing takes 20. Muster
   and road together are about 116 s against its 2:00.
 * **The patrol loop** is shorter on one leg and as long on the other than the design's 7 and 6 cells; the mission
@@ -189,3 +197,15 @@ So the four riflemen can win by fighting alone, but not easily, and no such plan
 fight can be quicker than the sneaking script (3:41 against 5:46); it pays in men. The garrison was therefore left as it
 was. These are scripts, not players: somebody who draws single guards out or uses the four rifles better than a script
 may do better, and no hand has played the mission yet.
+
+## Difficulty (WP12.8-9)
+
+| | Easy | Normal | Hard |
+|---|---|---|---|
+| patrol | 2 riflemen | 3 riflemen | 4 riflemen |
+| sighting counts after | 4 s | 2 s | 1.5 s |
+| response team | 4 riflemen, no tank, musters 3 min | 6 riflemen, 1 tank, 90 s | 8 riflemen, 1 tank, 60 s |
+
+The alarm stays at two sightings on every level, so the messages stay true. Guards at the gates and in the yard do not
+change. The plan of the pinned win also wins on Easy (tick 6,862) and Hard (tick 6,966) without losses, and walking in
+still loses: the script never meets what differs much, so the levels are felt by a player who is seen or fights.

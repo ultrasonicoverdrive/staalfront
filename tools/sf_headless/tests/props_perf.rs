@@ -76,6 +76,8 @@ fn props_file() -> PropsFile {
     }
     assert_eq!(props.len(), PROPS);
     PropsFile {
+        ditches: Vec::new(),
+        scrub: Vec::new(),
         props,
         ploughed: Vec::new(),
     }

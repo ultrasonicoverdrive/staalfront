@@ -1505,3 +1505,17 @@ fn the_heading_rows_are_drawn_larger_than_the_body() {
         body.1
     );
 }
+
+/// WP12.8-9: the level button keeps its padding at 1366 x 768, so it is in capitals like Start and Back.
+#[test]
+fn the_level_button_is_drawn_in_capitals_at_1366() {
+    let mut m = ten_missions();
+    for word in ["DIFFICULTY: NORMAL", "DIFFICULTY: HARD", "DIFFICULTY: EASY"] {
+        let mut ui = Ui::new(UiConfig::default());
+        begin_frame(&mut ui, UiInput::default(), (1366, 768), 1.0, true);
+        ui.record_texts();
+        finish_frame(&mut ui, UiInput::default(), Some(&m));
+        assert!(ui.texts().any(|(t, _)| t == word), "{word}");
+        m.handle(Event::Click(Item::CycleDifficulty));
+    }
+}

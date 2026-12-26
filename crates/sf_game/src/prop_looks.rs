@@ -110,6 +110,141 @@ pub struct PropLooks {
     pub palette: Vec<(String, (u8, u8, u8))>,
     /// One entry per kind of `prop_defs.ron`.
     pub looks: Vec<PropLook>,
+    /// How a prop in a `scrub` patch of its map is drawn (WP12.9-8).
+    pub scrub: Scrub,
+    /// The growth along the banks of a `ditches` patch (WP12.9-8).
+    pub reeds: Reeds,
+}
+
+/// Growth along both long banks of a ditch: clusters of small clumps with long bare stretches between them, the standing
+/// model of a kind drawn small; here and there a cluster has a bush.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Reeds {
+    pub of: String,
+    /// The smallest and the largest size of a tuft, and of a bush, per mille of the model.
+    pub size: (u32, u32),
+    pub bush: (u32, u32),
+    /// From one place a cluster may be to the next along a bank, per mille of a cell, and the share of them left bare,
+    /// per mille.
+    pub step: u32,
+    pub gaps: u32,
+    /// The fewest and the most tufts of a cluster.
+    pub tufts: (u32, u32),
+    /// The share of the clusters that have a bush, per mille.
+    pub bushy: u32,
+    /// How far a tuft stands from the middle of its cluster along the bank and across it, per mille of a cell.
+    pub long: u32,
+    pub wander: u32,
+}
+
+/// One clump: where it stands, per mille of a cell from the north-west corner of the map, its size and facing.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Clump {
+    pub at: (i64, i64),
+    pub size: u32,
+    pub facing: u8,
+}
+
+impl Reeds {
+    /// The clumps of one ditch, along its two longer sides.
+    pub fn clumps_of(&self, patch: &sf_data::props::Patch) -> Vec<Clump> {
+        let along_x = patch.size.0 >= patch.size.1;
+        let (from, long, side, wide) = if along_x {
+            (patch.cell.0, patch.size.0, patch.cell.1, patch.size.1)
+        } else {
+            (patch.cell.1, patch.size.1, patch.cell.0, patch.size.0)
+        };
+        let mut out = Vec::new();
+        for (bank, edge) in [side, side + wide].into_iter().enumerate() {
+            for k in 0..long * 1000 / self.step {
+                let roll = |salt: u32, below: u32| {
+                    mix_bits(mix_bits(k ^ (salt << 16)) ^ (edge * 2 + bank as u32)) % below
+                };
+                if roll(1, 1000) < self.gaps {
+                    continue;
+                }
+                let middle = i64::from(from * 1000 + k * self.step + roll(2, self.step));
+                // Drawn in from the edge, towards the bed.
+                let inward = if bank == 0 { 200 } else { -200 };
+                let line = i64::from(edge * 1000) + inward;
+                let (few, many) = self.tufts;
+                let tufts = few + roll(3, many - few + 1);
+                let bushes = u32::from(roll(4, 1000) < self.bushy);
+                for i in 0..tufts + bushes {
+                    let near = |salt: u32, below: u32| roll(salt + 8 * (i + 1), below);
+                    let off =
+                        |salt, most: u32| i64::from(near(salt, 2 * most + 1)) - i64::from(most);
+                    let (small, large) = if i < tufts { self.size } else { self.bush };
+                    let along = middle + off(1, self.long);
+                    let across = line + off(2, self.wander);
+                    out.push(Clump {
+                        at: if along_x {
+                            (along, across)
+                        } else {
+                            (across, along)
+                        },
+                        size: small + near(3, large - small + 1),
+                        facing: near(4, 256) as u8,
+                    });
+                }
+            }
+        }
+        out
+    }
+}
+
+/// Scrub: a standing prop of kind `of` inside a `scrub` patch of the map's props file is drawn as bushes instead.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Scrub {
+    /// The kind that is scrub there.
+    pub of: String,
+    /// The most a bush stands off the middle of its cell along x and along y, per mille of a cell.
+    pub spread: u32,
+    /// The bushes of a cell: the kind whose standing model is drawn, and its smallest and largest size per mille.
+    pub bushes: Vec<(String, (u32, u32))>,
+    /// The darkest and the lightest a bush is drawn, per mille.
+    pub tone: (u32, u32),
+}
+
+/// One bush of a scrub cell: the kind it is the model of, where it stands off the middle of its cell (per mille of a
+/// cell), its size per mille and its facing.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Bush<'a> {
+    pub kind: &'a str,
+    pub off: (i32, i32),
+    pub size: u32,
+    pub facing: u8,
+    /// How light it is drawn, per mille.
+    pub tone: u32,
+}
+
+impl Scrub {
+    /// The bushes of the cell `(x, y)`, the same every time.
+    pub fn bushes_of(&self, x: u32, y: u32) -> impl Iterator<Item = Bush<'_>> {
+        self.bushes
+            .iter()
+            .zip(0u32..)
+            .map(move |((kind, (small, large)), k)| {
+                let roll = |salt: u32, below: u32| {
+                    mix_bits(mix_bits(x ^ ((k * 4 + salt) << 16)) ^ y) % below
+                };
+                // One bush after the other takes a quarter of the cell, so that no cell is bare in its middle or on a side.
+                let off = |salt, side: u32| {
+                    let v = roll(salt, self.spread + 1) as i32;
+                    if side == 0 { -v } else { v }
+                };
+                let (dark, light) = self.tone;
+                Bush {
+                    kind,
+                    off: (off(8, k & 1), off(9, (k >> 1) & 1)),
+                    tone: dark + roll(12, light - dark + 1),
+                    size: small + roll(10, large - small + 1),
+                    facing: roll(11, 256) as u8,
+                }
+            })
+    }
 }
 
 impl PropLooks {
@@ -189,6 +324,34 @@ impl PropLooks {
                 ));
             }
         }
+        let s = &self.scrub;
+        if s.spread > 1000
+            || s.bushes.is_empty()
+            || s.bushes.len() > 8
+            || s.bushes
+                .iter()
+                .any(|(_, (small, large))| *small < 100 || large < small || *large > 1500)
+        {
+            return Err(
+                "scrub wants a spread up to 1000 and 1 to 8 bushes of 100 to 1500".to_owned(),
+            );
+        }
+        let r = &self.reeds;
+        let range = |(small, large): (u32, u32)| small >= 30 && large >= small && large <= 1500;
+        if !range(r.size)
+            || !range(r.bush)
+            || r.step < 100
+            || r.gaps > 1000
+            || r.bushy > 1000
+            || r.tufts.1 < r.tufts.0
+            || r.tufts.1 > 16
+            || r.long > 2000
+            || r.wander > 500
+            || self.scrub.tone.1 < self.scrub.tone.0
+            || self.scrub.tone.1 > 1000
+        {
+            return Err("reeds or the tone of scrub are out of range".to_owned());
+        }
         Ok(())
     }
 
@@ -204,6 +367,14 @@ impl PropLooks {
                     "prop \"{}\": a destructible kind has a fallen look and an indestructible one has none",
                     d.id
                 ));
+            }
+        }
+        let named = [&self.scrub.of, &self.reeds.of]
+            .into_iter()
+            .chain(self.scrub.bushes.iter().map(|b| &b.0));
+        for id in named {
+            if defs.get(id).is_none() {
+                return Err(format!("scrub: \"{id}\" is no prop kind"));
             }
         }
         for l in &self.looks {
@@ -276,6 +447,38 @@ mod tests {
                 )
             })
             .collect();
+        let s = &p.scrub;
+        let bushes: Vec<_> = s
+            .bushes
+            .iter()
+            .map(|(k, size)| (k.as_str(), *size))
+            .collect();
+        assert_eq!(
+            (s.of.as_str(), s.spread, s.tone),
+            ("hedge", 640, (620, 1000))
+        );
+        assert_eq!(
+            bushes,
+            [
+                ("broadleaf", (270, 430)),
+                ("broadleaf", (180, 300)),
+                ("broadleaf", (120, 240)),
+                ("broadleaf", (170, 340)),
+                ("broadleaf", (100, 190)),
+                ("sapling", (500, 900)),
+                ("pine", (110, 200)),
+                ("sapling", (300, 560)),
+            ]
+        );
+        let r = &p.reeds;
+        assert_eq!(
+            (r.of.as_str(), r.size, r.bush, r.step, r.gaps),
+            ("broadleaf", (55, 120), (150, 270), 1300, 360)
+        );
+        assert_eq!(
+            (r.tufts, r.bushy, r.long, r.wander),
+            ((4, 14), 300, 700, 200)
+        );
         let fallen = |m: &'static str, h: i64, c: &'static str| Some((Some(m), h, c));
         assert_eq!(
             rows,
@@ -511,12 +714,20 @@ mod tests {
             ok.replacen("id: \"pine\"", "id: \"sapling\"", 1),
             // An unknown field.
             ok.replacen("palette:", "paletta: [],\n    palette:", 1),
+            // Scrub that spreads out of its cell; reeds with more gaps than there is bank; a tone the wrong way round.
+            ok.replacen("spread: 640", "spread: 1001", 1),
+            ok.replacen("gaps: 360", "gaps: 1001", 1),
+            ok.replacen("tone: (620, 1000)", "tone: (1000, 620)", 1),
         ];
         for (i, text) in by_itself.iter().enumerate() {
             assert_ne!(text, ok, "edit {i} did not apply");
             assert!(PropLooks::from_ron(text).is_err(), "edit {i} was accepted");
         }
         let against = [
+            // Scrub or reeds of a kind there is not.
+            ok.replacen("scrub: (of: \"hedge\"", "scrub: (of: \"gorse\"", 1),
+            ok.replacen("reeds: (of: \"broadleaf\"", "reeds: (of: \"rush\"", 1),
+            ok.replacen("(\"sapling\", (500, 900))", "(\"gorse\", (500, 900))", 1),
             // A kind without a look: rename one.
             ok.replacen("id: \"cliff\"", "id: \"cliffs\"", 1),
             // A destructible kind without a fallen look.

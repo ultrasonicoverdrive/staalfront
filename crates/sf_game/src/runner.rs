@@ -771,7 +771,7 @@ impl Runner {
             restored,
             replay: replay_loaded,
             mission,
-            ploughed,
+            dressing,
         } = start;
         if let Some(role) = &options.build
             && !build.choose(role)
@@ -826,10 +826,14 @@ impl Runner {
         }
         // The map props (WP11.14i): the whole table once, as the sim thread was made with it.
         let mut props = crate::prop_view::PropBook::new();
+        props.set_scrub(&dressing.scrub);
         take_props(&sim, &mut props);
         props.update(&snap, &looks);
         let mut dress = crate::ground_dress::DressBook::new(&map, scene_dress(&options));
         add_dress(&mut dress, &mut instancer);
+        if let Some(roster) = looks.roster() {
+            dress.set_reeds(roster, &map, &dressing.ditches);
+        }
         // The water lies lower when the ground will be drawn with it (`terrain_sets`).
         let laying = Instant::now();
         let (bed, mut bridges) = crate::bridge_view::lay_water(
@@ -920,7 +924,7 @@ impl Runner {
         let gizmos = sf_render::gizmo::Gizmos::new(reload_looks.gizmos.gizmos.max_lines as usize);
         let loading = Instant::now();
         let decals = Self::make_decals(&reload_looks.decal, &options, &assets_root);
-        let wear = Self::make_wear(&reload_looks.decal.wear, &map, &ploughed);
+        let wear = Self::make_wear(&reload_looks.decal.wear, &map, &dressing);
         let (smoke, smoke_note) = Self::make_smoke(&reload_looks.smoke, &options, &assets_root);
         lap("decals, wear, smoke of the runner", loading);
         let loading = Instant::now();
@@ -1545,7 +1549,7 @@ impl Runner {
         self.decals.clear();
         self.decals_filled = false;
         // Nor with its trodden ground (WP11.18c2): `self.map` is the new one here.
-        self.wear.start(&self.map, fresh_wear.fields());
+        self.wear.start(&self.map, &fresh_wear.dressing());
         self.mission = mission;
         self.pack = pack;
         self.looks = looks;
@@ -1692,6 +1696,7 @@ impl Runner {
         let mut job = renderer.ground_job();
         let (map, options) = (self.map.clone(), self.options.clone());
         let bed = self.bed.clone();
+        let ditches = self.wear.ditches().to_vec();
         let meshes = self.instancer.models().extra_meshes().to_vec();
         let mips = boot::job("sf_game mips", move || sf_render::ModelMips::of(&meshes));
         boot::job("sf_game ground", move || {
@@ -1699,7 +1704,10 @@ impl Runner {
             let root = sf_engine::AssetRoot::resolve().root().to_path_buf();
             fill_ground(&mut job.sources, &options, &root, bed);
             lap("the tiles of the ground read", began);
-            let ground = job.make(&map, &sf_render::TerrainConfig::embedded());
+            // A drainage channel is grass to the ground's look (WP12.9-8); only the picture is told so.
+            let drawn = job.sources.splat.is_some();
+            let picture = crate::wear_feed::picture_map(&map, &ditches, drawn);
+            let ground = job.make(&picture, &sf_render::TerrainConfig::embedded());
             (ground, boot::joined(mips))
         })
     }
@@ -1767,7 +1775,13 @@ impl Runner {
         renderer.set_terrain_tufts(self.terrain_tufts.clone());
         renderer.set_terrain_water(self.terrain_water.clone());
         renderer.set_terrain_bed(self.bed.clone());
-        renderer.set_terrain(&self.map);
+        // A drainage channel is grass to the ground's look (WP12.9-8); only the picture is told so.
+        let picture = crate::wear_feed::picture_map(
+            &self.map,
+            self.wear.ditches(),
+            self.terrain_splat.is_some(),
+        );
+        renderer.set_terrain(&picture);
         self.wear.resend();
         renderer.set_terrain_lod(self.lod);
         self.hand_decal_atlas(&mut renderer);
@@ -3379,7 +3393,8 @@ impl Runner {
                         self.decals = crate::decal_feed::DecalFeed::new(&look, &atlas);
                         self.decal_note = why;
                         // The ground is trodden anew by the new numbers.
-                        self.wear = Self::make_wear(&look.wear, &self.map, self.wear.fields());
+                        let dressing = self.wear.dressing();
+                        self.wear = Self::make_wear(&look.wear, &self.map, &dressing);
                         if let Some(renderer) = &mut self.renderer {
                             renderer.fill_terrain_wear(0);
                         }
@@ -3706,10 +3721,10 @@ impl Runner {
     fn make_wear(
         look: &sf_data::decal_look::Wear,
         map: &Map,
-        ploughed: &[sf_data::props::Ploughed],
+        dressing: &crate::matchplay::Dressing,
     ) -> crate::wear_feed::WearFeed {
         let mut wear = crate::wear_feed::WearFeed::new(look, &UnitDefs::embedded());
-        wear.start(map, ploughed);
+        wear.start(map, dressing);
         wear
     }
 
@@ -5515,8 +5530,8 @@ struct SceneStart {
     replay: Option<replay::Loaded>,
     /// The texts and zones of the mission (WP10.3a); empty outside a match.
     mission: crate::mission_notes::MissionHost,
-    /// The ploughed plots of the map, for the ground's wear.
-    ploughed: Vec<sf_data::props::Ploughed>,
+    /// What the map's props file says of the picture alone.
+    dressing: crate::matchplay::Dressing,
 }
 
 /// What a load gives the scene besides the world and the AIs.
@@ -5554,7 +5569,7 @@ fn crowd_scene(
         restored: None,
         replay: None,
         mission: crate::mission_notes::MissionHost::default(),
-        ploughed: Vec::new(),
+        dressing: crate::matchplay::Dressing::default(),
     }
 }
 
@@ -5689,7 +5704,7 @@ fn fight_scene(
         restored: None,
         replay: None,
         mission: crate::mission_notes::MissionHost::default(),
-        ploughed: Vec::new(),
+        dressing: crate::matchplay::Dressing::default(),
     }
 }
 
@@ -5784,7 +5799,7 @@ fn sandbox_scene(
         restored: None,
         replay: None,
         mission: crate::mission_notes::MissionHost::default(),
-        ploughed: Vec::new(),
+        dressing: crate::matchplay::Dressing::default(),
     }
 }
 
@@ -5868,7 +5883,8 @@ fn match_fresh(
     // included, so the AIs stay silent then: they would play on top of the log.
     // `--ai LEVEL` or the start menu's level (WP9.4c) puts that shipped profile on every computer seat.
     let mut ais = crate::matchplay::ais(&played, &defs, &assets)?;
-    if let Some(level) = &options.ai_level {
+    let ai_level = options.ai_level.as_deref();
+    if let Some(level) = ai_level.filter(|l| sf_bridge::Difficulty::from_tag(l).is_none()) {
         match ai_level_line(level, &def.name, ais.len()) {
             Ok(line) => println!("{line}"),
             Err(note) => eprintln!("{note}"),
@@ -5882,9 +5898,10 @@ fn match_fresh(
         ais.clear();
     }
     let identity = save::match_identity(&file, &assets, options.ai_level.clone(), &world);
+    // The mission as played: at Easy or Hard its messages are numbered differently from the file's (WP12.8-9).
     Ok(MatchFresh {
         world,
-        def,
+        def: played,
         defs,
         roster,
         ais,
@@ -6031,7 +6048,7 @@ fn match_scene_start(
         restored,
         replay: None,
         mission: crate::mission_notes::MissionHost::of(def),
-        ploughed: crate::matchplay::ploughed(def, sf_engine::AssetRoot::resolve().root()),
+        dressing: crate::matchplay::dressing(def, sf_engine::AssetRoot::resolve().root()),
     }
 }
 

@@ -397,6 +397,30 @@ pub struct PropsFile {
     /// The ploughed plots of the map (WP11.14g). For the picture only: the simulation is not told of them.
     #[serde(default)]
     pub ploughed: Vec<Ploughed>,
+    /// Road cells the picture draws as the bed of a drainage channel (WP12.9-8). For the picture only.
+    #[serde(default)]
+    pub ditches: Vec<Patch>,
+    /// Where the picture draws the hedge props as scrub (WP12.9-8). For the picture only.
+    #[serde(default)]
+    pub scrub: Vec<Patch>,
+}
+
+/// A rectangle of cells.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Patch {
+    /// The north-west cell.
+    pub cell: (u32, u32),
+    /// Its cells along x and along y.
+    pub size: (u32, u32),
+}
+
+impl Patch {
+    /// Whether the cell `(x, y)` lies in it.
+    pub fn holds(&self, x: u32, y: u32) -> bool {
+        let along = |v: u32, from: u32, n: u32| v >= from && v - from < n;
+        along(x, self.cell.0, self.size.0) && along(y, self.cell.1, self.size.1)
+    }
 }
 
 /// A plot of ploughed ground.
@@ -441,6 +465,16 @@ impl PropsFile {
             };
             if !on(p.cell.0, p.size.0, map_cells.0) || !on(p.cell.1, p.size.1, map_cells.1) {
                 return err(format!("ploughed[{i}]: empty or not on the map"));
+            }
+        }
+        for (name, list) in [("ditches", &self.ditches), ("scrub", &self.scrub)] {
+            for (i, p) in list.iter().enumerate() {
+                let on = |from: u32, n: u32, side: u32| {
+                    n > 0 && from.checked_add(n).is_some_and(|end| end <= side)
+                };
+                if !on(p.cell.0, p.size.0, map_cells.0) || !on(p.cell.1, p.size.1, map_cells.1) {
+                    return err(format!("{name}[{i}]: empty or not on the map"));
+                }
             }
         }
         for (i, p) in self.props.iter().enumerate() {

@@ -70,8 +70,13 @@ pub fn read_match(path: &Path) -> MissionDef {
 /// The game's world for the match at `match_path` (a shipped file or a scratch one that names a shipped map), on
 /// the shipped assets, after its first tick, with the computer opponents of the file when `with_ais`.
 pub fn game(match_path: &Path, with_ais: bool) -> Game {
+    game_at(match_path, with_ais, sf_bridge::Difficulty::Normal)
+}
+
+/// [`game`] at a level of a campaign mission, as a record of such a game is loaded (WP12.8-9).
+pub fn game_at(match_path: &Path, with_ais: bool, level: sf_bridge::Difficulty) -> Game {
     let assets = assets();
-    let def = read_match(match_path);
+    let def = sf_bridge::with_difficulty(&read_match(match_path), level);
     let map_dir = assets.join("maps").join(&def.map);
     let map = Map::load(&map_dir).unwrap_or_else(|e| panic!("{}: {e}", map_dir.display()));
     let cells = map.size_in_cells();
@@ -79,7 +84,7 @@ pub fn game(match_path: &Path, with_ais: bool) -> Game {
         assets: assets.to_string_lossy().into_owned(),
         match_path: match_path.to_string_lossy().into_owned(),
         speed_raw: GAME_SPEED_RAW,
-        ai_level: None,
+        ai_level: level.tag().map(str::to_owned),
         props: None,
     };
     let text = render_recording(&def.name, def.seed, cells, &spec, 1, &[]).expect("a record");

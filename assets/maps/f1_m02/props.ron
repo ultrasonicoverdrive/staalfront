@@ -355,4 +355,12 @@
         (def: "broadleaf", cell: (57, 22), facing: 78),
         (def: "pine", cell: (58, 22), facing: 211),
     ],
+    ditches: [
+        (cell: (0, 46), size: (64, 2)),
+    ],
+    scrub: [
+        (cell: (14, 27), size: (4, 3)),
+        (cell: (23, 22), size: (4, 3)),
+        (cell: (33, 27), size: (4, 3)),
+    ],
 )

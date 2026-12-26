@@ -70,6 +70,16 @@ name a model of set v6 (`set_v6/neutral_prop_<id>.glb`, `natural_size: true`: ma
 (one broadleaf model for all trees, boxes for houses, walls and hedges) are gone. A look without `natural_size` is fitted to the footprint as before.
 The real looks are WP11.12o (done, see above).
 
+## Scrub and growth (WP12.9-8, picture only)
+A map's props file may name `scrub` and `ditches` rectangles (refused when empty or off the map).
+
+* `scrub` in `prop_looks.ron`: a prop of kind `of` (the hedge) inside a `scrub` rectangle is drawn as the listed bushes,
+  scattered up to `spread` per mille of a cell, each of its own size and `tone`. All have the prop's id. Seen being
+  crushed or shot down the bushes go down with the fall pose of the prop; once down it is the broken hedge.
+* `reeds` in `prop_looks.ron`: clusters along both long sides of a `ditches` rectangle (`step`, `gaps`, `tufts`, `bushy`,
+  `long`, `wander`, sizes `size` and `bush`), none on or beside a bridge. No prop and no cover; dark in the fog, hidden
+  in the shroud. They take the slots from the far end of the dressing range.
+
 ## Cost
 
 Numbers in `docs/progress.md` (WP11.14i). Nothing is rebuilt while nothing changes (`rebuilds()` stays; test

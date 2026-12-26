@@ -187,7 +187,14 @@ pub fn load_game(
     let mut def = MissionDef::from_ron(&text).map_err(|e| invalid(e.to_string()))?;
     // WP9.4b-2: a game played at an AI level (`game.ai_level`) has that profile on every computer seat, as
     // `sf_game::matchplay::with_level` puts it, so the world gets the level's income bonus.
-    if let Some(level) = &game.ai_level {
+    // WP12.8-9: or the difficulty of a campaign mission.
+    let difficulty = game
+        .ai_level
+        .as_deref()
+        .and_then(sf_bridge::Difficulty::from_tag);
+    if let Some(difficulty) = difficulty {
+        def = sf_bridge::with_difficulty(&def, difficulty);
+    } else if let Some(level) = &game.ai_level {
         for p in &mut def.players {
             if let sf_data::mission::Controller::Ai { profile } = &mut p.controller {
                 profile.clone_from(level);

@@ -171,7 +171,7 @@ fn the_layout_is_pinned() {
     assert!(ids[48 * 64..].iter().all(|&id| id == 3));
     assert_eq!(fnv(ids), 0x3cef_362a_677e_e5e8);
     let heights = map.heights().iter().flat_map(|h| h.to_le_bytes());
-    assert_eq!(fnv(heights), 0x5372_1fdd_6765_1301);
+    assert_eq!(fnv(heights), 0x73a1_70a3_ed6d_d065);
 
     let props = props().props;
     let count = |def: &str| props.iter().filter(|p| p.def == def).count();
@@ -383,6 +383,13 @@ fn the_channel_is_out_of_every_sight_and_leads_to_the_exit() {
     assert_eq!(g.ids[(exit.1 * SIDE + exit.0) as usize], 5);
 }
 
+fn cells_of(list: &[sf_data::props::Patch]) -> impl Iterator<Item = At> {
+    list.iter().flat_map(|p| {
+        let (x, y) = (p.cell.0 as i32, p.cell.1 as i32);
+        area(((x, y), (x + p.size.0 as i32 - 1, y + p.size.1 as i32 - 1)))
+    })
+}
+
 /// The patches a scout will hide in (package 7): bushes a man stands in, on the service path.
 #[test]
 fn the_scrub_patches_are_bushes_on_the_service_path() {
@@ -405,6 +412,14 @@ fn the_scrub_patches_are_bushes_on_the_service_path() {
         }
     }
     assert_eq!(patches, hedges);
+    // The picture is told of the same cells (WP12.9-8): scrub in the patches, a ditch in the channel.
+    let file = props();
+    let told = |list: &[sf_data::props::Patch]| -> BTreeSet<At> { cells_of(list).collect() };
+    assert_eq!(told(&file.scrub), patches);
+    assert_eq!(
+        told(&file.ditches),
+        area(f1_m02::zone("z_channel")).collect()
+    );
     // Acceptance test 2 of the design: in the eastern patch a scout is within sight 5 of the patrol at the gate.
     let (gx, gy) = point("p_west_gate");
     let mask = sf_sim::Mask::new(5000);
@@ -721,6 +736,15 @@ fn the_mission_loads_checks_and_is_what_the_design_asks_for() {
                 1,
                 vec![line("rifleman", 6), line("light_tank", 1)]
             ),
+            // The teams of the other levels (WP12.8-9).
+            ("patrol_easy", 1, vec![line("rifleman", 2)]),
+            ("response_easy", 1, vec![line("rifleman", 4)]),
+            ("patrol_hard", 1, vec![line("rifleman", 4)]),
+            (
+                "response_hard",
+                1,
+                vec![line("rifleman", 8), line("light_tank", 1)]
+            ),
         ]
     );
     assert_eq!(
@@ -728,16 +752,28 @@ fn the_mission_loads_checks_and_is_what_the_design_asks_for() {
         TeamOrder::Guard { ticks: 1800 },
         "90 s"
     );
-    let sighting = def.triggers.iter().find(|t| t.name == "sighting").unwrap();
-    assert_eq!(
-        sighting.events,
-        [Event::Detected {
-            player: 0,
-            by: 1,
-            seen_for: 40,
-            pause: 400
-        }]
-    );
+    // How long each level lets itself be seen, and how long its response musters (WP12.8-9).
+    for (name, seen_for) in [
+        ("sighting", 40),
+        ("sighting_easy", 80),
+        ("sighting_hard", 30),
+    ] {
+        let sighting = def.triggers.iter().find(|t| t.name == name).unwrap();
+        assert_eq!(
+            sighting.events,
+            [Event::Detected {
+                player: 0,
+                by: 1,
+                seen_for,
+                pause: 400
+            }],
+            "{name}"
+        );
+    }
+    for (name, ticks) in [("response_easy", 3600), ("response_hard", 1200)] {
+        let team = def.teams.iter().find(|t| t.name == name).unwrap();
+        assert_eq!(team.orders[0], TeamOrder::Guard { ticks }, "{name}");
+    }
 }
 
 /// The messages of the document, speaker in front.
@@ -1721,5 +1757,29 @@ fn print_the_commands_of_the_pinned_games() {
         let text = format!("{head}    commands: [\n{}\n    ],\n)\n", lines.join("\n"));
         std::fs::write(&path, &text).unwrap();
         run_scenario(name, &Scenario::load_text(&path, &text).unwrap());
+    }
+}
+
+/// WP12.8-9: the plan of the pinned win also wins on Easy and on Hard, through the record's path (`ai_level`), and
+/// the walk past the west gate still loses.
+#[test]
+fn every_level_is_won_by_sneaking_and_lost_by_walking_in() {
+    use sf_bridge::Difficulty::{Easy, Hard};
+    for level in [Easy, Hard] {
+        let at = |plan: fn(&mut Play)| {
+            let mut p = Play::new(shipped::game_at(&mission_path(), true, level));
+            plan(&mut p);
+            p
+        };
+        let win = at(sneak_in);
+        println!(
+            "{level:?}: {:?} at {}, alarm {}, losses {:?}",
+            win.verdict(),
+            win.tick(),
+            win.variable("alarm_level"),
+            win.losses()
+        );
+        assert_eq!(win.verdict(), Some(Verdict::Won(P0)), "{level:?}");
+        assert_eq!(at(walk_in).verdict(), Some(Verdict::Won(P1)), "{level:?}");
     }
 }
