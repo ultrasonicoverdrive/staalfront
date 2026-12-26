@@ -748,9 +748,15 @@ fn a_structure_shot_up_shows_its_damaged_models_smoke_and_fire() {
         assert!(smoke > 150, "{faction}: smoke and fire are drawn ({smoke})");
         assert!(glow > 100, "{faction}: fire at the fire anchor ({glow})");
         // Bigger than the vehicle fire the structure had before WP6.8b (same scene, same camera).
-        // A wide window: the new flame is taller and broader than the 90 px square of the check above.
+        // A tall window: the new flame is taller and broader than the 90 px square of the check above.
+        // Only 100 px to each side: the tanks stand beside the plant, and at 200 px the fire of a burning one
+        // was counted on both sides of the comparison (WP12.9-1: Veyran 39653 against 35473, without the strip
+        // right of the plant 26869 against 19409). The plant's own flame stays within 60 px of the anchor
+        // (Meridian, no neighbour there: the same count at every half-width from 60 to 200).
         // Summed over six frames: a single frame is one phase of the flicker (WP6.8b, 09-11-2026).
-        let wide = around(fire_at, 200.0);
+        let [_, top, _, bottom] = around(fire_at, 200.0);
+        let [left, _, right, _] = around(fire_at, 100.0);
+        let wide = [left, top, right, bottom];
         let glow = scene.glow_over(&mut r, &cam, 6, 7, &[wide])[0];
         let old_glow = scene.baseline_glow_over(&mut r, &cam, 80, 6, 7, &[wide])[0];
         println!(
