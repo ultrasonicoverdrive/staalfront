@@ -2637,8 +2637,8 @@ mod tests {
         assert_eq!(by_unit_wreck_kind(63), Kind(0xFF3F));
     }
 
-    /// WP11.14l-5, on the shipped roster: each Meridian structure with a ruin leaves it, another faction, an owner
-    /// without one and a structure without a ruin the rubble of the footprint.
+    /// WP11.14l-5, on the shipped roster: each Meridian structure with a ruin leaves it, another faction and a
+    /// structure without a ruin the rubble of the footprint.
     #[test]
     fn a_destroyed_structure_leaves_its_own_ruin_else_the_rubble_of_its_footprint() {
         let (defs, roster) = built(true);
@@ -2682,6 +2682,48 @@ mod tests {
         assert!(roster.wreck_looks().any(|(k, _)| k == ruin_wreck_kind(6)));
         assert_eq!(ruin_wreck_kind(0), Kind(0xFF40));
         assert_eq!(ruin_wreck_kind(63), Kind(0xFF7F));
+    }
+
+    /// WP11.14l-5: an unknown structure is refused by name; a ruin model that is not there is a warning and
+    /// that structure leaves the rubble of its footprint.
+    #[test]
+    fn an_unknown_structure_is_refused_and_a_missing_ruin_model_leaves_the_rubble() {
+        let build = |unit: &str, model: &str| {
+            let mut wrecks = WreckLooks::shipped().clone();
+            wrecks.ruins.truncate(1);
+            wrecks.ruins[0].unit = unit.to_owned();
+            wrecks.ruins[0].model = model.to_owned();
+            Roster::build_full_wrecks(
+                &UnitDefs::embedded(),
+                &base(),
+                &icons(),
+                &assets(),
+                &models_ron(),
+                true,
+                &BuildStages::embedded(),
+                &Damage::embedded(),
+                PropLooks::shipped(),
+                &wrecks,
+            )
+        };
+        let unknown = build("no_such_structure", "set_v6/no_such_ruin.glb")
+            .err()
+            .expect("an unknown structure is refused");
+        assert!(
+            unknown.contains("unknown structure \"no_such_structure\""),
+            "{unknown}"
+        );
+        let roster = build("power_plant", "set_v6/no_such_ruin.glb")
+            .expect("a missing model does not fail the build");
+        assert!(
+            roster
+                .warnings
+                .iter()
+                .any(|w| w.contains("ruins[0] (power_plant)")),
+            "{:?}",
+            roster.warnings
+        );
+        assert!(!roster.wreck_looks().any(|(k, _)| k == ruin_wreck_kind(0)));
     }
 
     /// WP11.12n-3: the entry of the owner's own faction goes before the one for all; an owner without a faction

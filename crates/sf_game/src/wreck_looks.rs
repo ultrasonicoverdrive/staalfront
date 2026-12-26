@@ -483,6 +483,44 @@ mod tests {
         assert!(WreckLooks::from_ron(ok).is_ok());
     }
 
+    /// A bad `ruins` table is refused for its own reason; 64 entries fit.
+    #[test]
+    fn a_ruins_table_is_refused_with_the_reason() {
+        let shipped = WreckLooks::shipped();
+        let one = shipped.ruins[0].clone();
+        let checked = |ruins: Vec<Ruin>| {
+            let mut w = shipped.clone();
+            w.ruins = ruins;
+            w.check()
+        };
+        let many = |n: usize| {
+            (0..n)
+                .map(|i| Ruin {
+                    unit: format!("structure_{i}"),
+                    ..one.clone()
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(checked(many(64)), Ok(()));
+        let empty = Ruin {
+            unit: String::new(),
+            ..one.clone()
+        };
+        let obj = Ruin {
+            model: "set_v6/ruin.obj".to_owned(),
+            ..one.clone()
+        };
+        for (ruins, want) in [
+            (many(65), "ruins: 65 entries, at most 64"),
+            (vec![empty], "ruins[0]: unit \"\" empty or twice"),
+            (vec![one.clone(), one.clone()], "ruins[1]: unit"),
+            (vec![obj], "set_v6/ruin.obj"),
+        ] {
+            let e = checked(ruins).expect_err(want);
+            assert!(e.contains(want), "want \"{want}\" in \"{e}\"");
+        }
+    }
+
     const BY_UNIT_OK: &str = r#"(unit: "heavy_tank", model: "set_v5/neutral_wreck_heavy_vehicle.glb", ways: [barrel_droop, side_torn])"#;
 
     /// The text of `wrecks.ron` with `entries` as the whole `by_unit` table.

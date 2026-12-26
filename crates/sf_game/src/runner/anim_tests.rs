@@ -295,6 +295,7 @@ const PAINTED_UNITS_AND_STRUCTURES: [&str; 86] = [
     "neutral_ferry",
     "neutral_rubble_1x1",
     "neutral_rubble_2x2",
+    // Twice: it is also the nearest for a second footprint, a look of its own.
     "neutral_rubble_2x3",
     "neutral_rubble_2x3",
     "neutral_rubble_3x4",
