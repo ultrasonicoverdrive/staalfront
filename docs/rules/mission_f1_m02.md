@@ -80,15 +80,15 @@ and along the service path after the alarm, is not part of this; the channel is 
 * **How the channel is drawn** (WP12.9-8, picture only): the props file names rows 46 and 47 as `ditches`. The ground is
   made from a copy of the map in which those road cells are grass (`sf_game::wear_feed::picture_map`); the wear map holds
   wet mud there from the start (`decal_look.ron` `wear.ditch`) and a wear of 1.0 along a wandering strip, which
-  `terrain.wgsl` draws as standing water (only a ditch wears that high). Small clumps of the oak grow along both banks
-  (`prop_looks.ron` `reeds`): no prop, no cover, none beside the bridge. The north bank slopes over 2 to 4 m with a
+  `terrain.wgsl` draws as standing water (only a ditch wears that high). Clusters of knee-high tufts (the oak drawn
+  small) with long gaps and a bush here and there grow along both banks (`prop_looks.ron` `reeds`): no prop, no cover, none beside the bridge. The north bank slopes over 2 to 4 m with a
   wandering brow. Without the splat tiles the channel looks as the road did. The minimap still shows road.
 * **The footbridge** is 2 x 2 cells of bridge terrain in the channel: a man on the bridge and one under it share
   the cell. Without water the picture shows the deck and its ramps, no sides or floats.
 * **Scrub** is the `hedge` prop on every cell of the three patches: infantry stands in it, a tank crushes it.
   A ruin cell (`stone_wall`) cannot be stood on; a scout hides in the scrub beside the ruins (WP12.9-7,
   below). **How it is drawn** (WP12.9-8, picture only): the props file names the patches as `scrub`; a standing hedge
-  there is drawn as seven small bushes scattered over its cell (`prop_looks.ron` `scrub`), on spotted dark litter
+  there is drawn as eight small bushes scattered over its cell (`prop_looks.ron` `scrub`), on spotted dark litter
   (`decal_look.ron` `wear.litter`). Crushed or shot down it looks like a broken hedge.
 * **The north road** from `p_north_entry` to the north gate is 18 cells; the design's timing takes 20. Muster
   and road together are about 116 s against its 2:00.

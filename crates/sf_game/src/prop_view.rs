@@ -605,6 +605,7 @@ fn bush_motions<'a>(
             Some(
                 Motion::from_fixed(shape, colours?.standing, at, at, facing, facing)
                     .with_size(bush.size as f32 / 1000.0)
+                    .with_dim(bush.tone as f32 / 1000.0)
                     .with_fall(prev, now)
                     .with_id(UnitId::from_parts(PROP_SLOT_BASE + index, PROP_GENERATION))
                     .with_structure(true)

@@ -1166,8 +1166,8 @@ fn a_hedge_in_a_scrub_patch_is_drawn_as_bushes() {
     let drawn: Vec<_> = scene_motions_with(&rig.looks, &rig.snap, &rig.ghosts, Some(&rig.book))
         .filter(|m| prop_index_of(m.id) == Some(hedge))
         .collect();
-    assert_eq!(drawn.len(), 7);
+    assert_eq!(drawn.len(), 8);
     let bush = |kind| rig.roster().prop_shape(kind, PropPiece::Standing);
     assert_eq!(Some(drawn[0].shape), bush(2), "a small oak");
-    assert_eq!(Some(drawn[6].shape), bush(0), "a sapling");
+    assert_eq!(Some(drawn[7].shape), bush(0), "a sapling");
 }

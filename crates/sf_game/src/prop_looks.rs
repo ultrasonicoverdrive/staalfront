@@ -116,17 +116,25 @@ pub struct PropLooks {
     pub reeds: Reeds,
 }
 
-/// Clumps of growth along both long banks of a ditch: the standing model of a kind, small.
+/// Growth along both long banks of a ditch: clusters of small clumps with long bare stretches between them, the standing
+/// model of a kind drawn small; here and there a cluster has a bush.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Reeds {
     pub of: String,
-    /// The smallest and the largest size, per mille of the model.
+    /// The smallest and the largest size of a tuft, and of a bush, per mille of the model.
     pub size: (u32, u32),
-    /// From one clump to the next along a bank, per mille of a cell, and the share of them left out, per mille.
+    pub bush: (u32, u32),
+    /// From one place a cluster may be to the next along a bank, per mille of a cell, and the share of them left bare,
+    /// per mille.
     pub step: u32,
     pub gaps: u32,
-    /// How far a clump stands from the edge of the ditch, inwards and outwards, per mille of a cell.
+    /// The fewest and the most tufts of a cluster.
+    pub tufts: (u32, u32),
+    /// The share of the clusters that have a bush, per mille.
+    pub bushy: u32,
+    /// How far a tuft stands from the middle of its cluster along the bank and across it, per mille of a cell.
+    pub long: u32,
     pub wander: u32,
 }
 
@@ -156,21 +164,30 @@ impl Reeds {
                 if roll(1, 1000) < self.gaps {
                     continue;
                 }
-                let along = i64::from(from * 1000 + k * self.step) + i64::from(roll(2, self.step));
-                let off = i64::from(roll(3, 2 * self.wander + 1)) - i64::from(self.wander);
+                let middle = i64::from(from * 1000 + k * self.step + roll(2, self.step));
                 // Drawn in from the edge, towards the bed.
                 let inward = if bank == 0 { 200 } else { -200 };
-                let across = i64::from(edge * 1000) + inward + off;
-                let (small, large) = self.size;
-                out.push(Clump {
-                    at: if along_x {
-                        (along, across)
-                    } else {
-                        (across, along)
-                    },
-                    size: small + roll(4, large - small + 1),
-                    facing: roll(5, 256) as u8,
-                });
+                let line = i64::from(edge * 1000) + inward;
+                let (few, many) = self.tufts;
+                let tufts = few + roll(3, many - few + 1);
+                let bushes = u32::from(roll(4, 1000) < self.bushy);
+                for i in 0..tufts + bushes {
+                    let near = |salt: u32, below: u32| roll(salt + 8 * (i + 1), below);
+                    let off =
+                        |salt, most: u32| i64::from(near(salt, 2 * most + 1)) - i64::from(most);
+                    let (small, large) = if i < tufts { self.size } else { self.bush };
+                    let along = middle + off(1, self.long);
+                    let across = line + off(2, self.wander);
+                    out.push(Clump {
+                        at: if along_x {
+                            (along, across)
+                        } else {
+                            (across, along)
+                        },
+                        size: small + near(3, large - small + 1),
+                        facing: near(4, 256) as u8,
+                    });
+                }
             }
         }
         out
@@ -187,6 +204,8 @@ pub struct Scrub {
     pub spread: u32,
     /// The bushes of a cell: the kind whose standing model is drawn, and its smallest and largest size per mille.
     pub bushes: Vec<(String, (u32, u32))>,
+    /// The darkest and the lightest a bush is drawn, per mille.
+    pub tone: (u32, u32),
 }
 
 /// One bush of a scrub cell: the kind it is the model of, where it stands off the middle of its cell (per mille of a
@@ -197,6 +216,8 @@ pub struct Bush<'a> {
     pub off: (i32, i32),
     pub size: u32,
     pub facing: u8,
+    /// How light it is drawn, per mille.
+    pub tone: u32,
 }
 
 impl Scrub {
@@ -209,10 +230,16 @@ impl Scrub {
                 let roll = |salt: u32, below: u32| {
                     mix_bits(mix_bits(x ^ ((k * 4 + salt) << 16)) ^ y) % below
                 };
-                let off = |salt| roll(salt, 2 * self.spread + 1) as i32 - self.spread as i32;
+                // One bush after the other takes a quarter of the cell, so that no cell is bare in its middle or on a side.
+                let off = |salt, side: u32| {
+                    let v = roll(salt, self.spread + 1) as i32;
+                    if side == 0 { -v } else { v }
+                };
+                let (dark, light) = self.tone;
                 Bush {
                     kind,
-                    off: (off(8), off(9)),
+                    off: (off(8, k & 1), off(9, (k >> 1) & 1)),
+                    tone: dark + roll(12, light - dark + 1),
                     size: small + roll(10, large - small + 1),
                     facing: roll(11, 256) as u8,
                 }
@@ -310,15 +337,20 @@ impl PropLooks {
             );
         }
         let r = &self.reeds;
-        let (small, large) = r.size;
-        if small < 50
-            || large < small
-            || large > 1500
+        let range = |(small, large): (u32, u32)| small >= 30 && large >= small && large <= 1500;
+        if !range(r.size)
+            || !range(r.bush)
             || r.step < 100
             || r.gaps > 1000
+            || r.bushy > 1000
+            || r.tufts.1 < r.tufts.0
+            || r.tufts.1 > 16
+            || r.long > 2000
             || r.wander > 500
+            || self.scrub.tone.1 < self.scrub.tone.0
+            || self.scrub.tone.1 > 1000
         {
-            return Err("reeds want a size of 50 to 1500, a step from 100, gaps to 1000 and a wander to 500".to_owned());
+            return Err("reeds or the tone of scrub are out of range".to_owned());
         }
         Ok(())
     }
@@ -421,23 +453,31 @@ mod tests {
             .iter()
             .map(|(k, size)| (k.as_str(), *size))
             .collect();
-        assert_eq!((s.of.as_str(), s.spread), ("hedge", 520));
+        assert_eq!(
+            (s.of.as_str(), s.spread, s.tone),
+            ("hedge", 640, (620, 1000))
+        );
         assert_eq!(
             bushes,
             [
-                ("broadleaf", (260, 390)),
-                ("broadleaf", (190, 300)),
-                ("broadleaf", (160, 260)),
-                ("broadleaf", (140, 230)),
-                ("broadleaf", (110, 180)),
-                ("sapling", (500, 800)),
-                ("sapling", (350, 600)),
+                ("broadleaf", (270, 430)),
+                ("broadleaf", (180, 300)),
+                ("broadleaf", (120, 240)),
+                ("broadleaf", (170, 340)),
+                ("broadleaf", (100, 190)),
+                ("sapling", (500, 900)),
+                ("pine", (110, 200)),
+                ("sapling", (300, 560)),
             ]
         );
         let r = &p.reeds;
         assert_eq!(
-            (r.of.as_str(), r.size, r.step, r.gaps, r.wander),
-            ("broadleaf", (80, 180), 230, 380, 220)
+            (r.of.as_str(), r.size, r.bush, r.step, r.gaps),
+            ("broadleaf", (55, 120), (150, 270), 1300, 360)
+        );
+        assert_eq!(
+            (r.tufts, r.bushy, r.long, r.wander),
+            ((4, 14), 300, 700, 200)
         );
         let fallen = |m: &'static str, h: i64, c: &'static str| Some((Some(m), h, c));
         assert_eq!(
