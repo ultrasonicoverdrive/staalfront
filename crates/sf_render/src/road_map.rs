@@ -219,7 +219,9 @@ fn texel(
     lanes: &Lanes,
 ) -> [u8; 4] {
     // Lanes side by side fill the width.
-    let count = (wide / lanes.lane_m).round().max(1.0);
+    // A second lane only from one and three quarters of a lane: a road that swells a little stays one lane, so its bands
+    // do not jump and close in square corners.
+    let count = (wide / lanes.lane_m + 0.25).floor().max(1.0);
     let pitch = wide / count;
     let from_mid = (off + wide / 2.0).rem_euclid(pitch) - pitch / 2.0;
     let way = if from_mid < 0.0 { -1.0 } else { 1.0 };
@@ -229,7 +231,13 @@ fn texel(
     let gone = gone.clamp(0.0, 1.0);
     let left = 1.0 - lanes.broken * gone * gone * (3.0 - 2.0 * gone);
     let lane = (from_mid.abs() + lanes.wobble_m * wander).max(0.0);
-    let lane = LANE_M + (lane.min(LANE_M) - LANE_M) * there;
+    // The distance is not faded with `there`: that bends the two bands together into a loop where they end. Their
+    // strength (the length of the way) fades instead.
+    let lane = if there > 0.0 {
+        lane.min(LANE_M)
+    } else {
+        LANE_M
+    };
     let length = way * there * (LANE_WORN + (1.0 - LANE_WORN) * left);
     let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
     [

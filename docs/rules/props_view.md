@@ -127,3 +127,20 @@ and `posed_matrix`. Tests: `props_view.rs` (the last five), `props_screenshot.rs
 
 Debris, crater and scorch decals (WP11.14j follow-up); force fire (WP11.14k); props on the minimap; the AI's view of props (WP11.14h); a game window run of `--match props_demo` (only the
 headless renderer was run, see the screenshots).
+
+## Ruins, closed walls and tracks (WP12.8-11)
+
+Picture only; no rule changes.
+
+* **Ruins.** A house inside a `ruins` patch of its map's props file is drawn in its broken stage with its fallen model as
+  rubble, darkened by soot, on churned ground (`prop_looks.ron` `ruins`; the ground is the scrub litter). The barns of
+  f1_m01 are the one patch. A ruin ignores its damage stage: hitting one changes nothing on the model, only the smoke
+  comes. When it falls in sight the broken house sinks, sooted, and the sooted rubble stays where and as it was.
+* **Walls.** Where the ends of two neighbouring `joined` props do not meet, a further piece is drawn between them, while
+  both stand (`prop_looks.ron` `joined`). On every map with stone walls. A piece takes the damage stage of one end only (the first in cell order), and it is
+  gone as soon as either wall starts to fall.
+* **Tracks.** At a crossing the wheel bands keep their distance from the middle and fade, and a road gets a second lane
+  only from one and three quarters of a lane (`road_map.rs`); the dark colour of the damp strip fades where they end
+  (`terrain.wgsl`, no test pins this). The water in the strip is not faded: faded with it too, the roads of
+  `standing_water_on_roads_stays_few` hold 0.099 % water, under its floor of 0.1 %; unfaded 0.106 %. On every map with roads. Known gap: where a road swells past
+  that, the bands still hook into each other (south-west arm of the crossroads of f1_m01).

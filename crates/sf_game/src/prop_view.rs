@@ -128,6 +128,12 @@ struct KindColours {
 pub struct PropBook {
     /// The scrub patches of the map, for the picture alone (WP12.9-8).
     scrub: Vec<Patch>,
+    /// The ruin patches of the map (WP12.8-11), for the picture alone.
+    ruins: Vec<Patch>,
+    /// By prop: it is a ruin from the start.
+    is_ruin: Vec<bool>,
+    /// The pieces that close the gaps between neighbouring wall props (WP12.8-11).
+    joints: Vec<Joint>,
     /// By prop: it is scrub, and drawn as bushes while it stands.
     is_scrub: Vec<bool>,
     /// The kind numbers of the bushes of `prop_looks.ron` `scrub`, in its order.
@@ -172,6 +178,11 @@ impl PropBook {
     /// The scrub patches of the map; say it before the table is installed.
     pub fn set_scrub(&mut self, patches: &[Patch]) {
         self.scrub = patches.to_vec();
+    }
+
+    /// The ruin patches of the map; say it before the table is installed.
+    pub fn set_ruins(&mut self, patches: &[Patch]) {
+        self.ruins = patches.to_vec();
     }
 
     /// Replaces everything with the whole table `table` (the first drain after the sim thread was made, or after a
@@ -243,6 +254,15 @@ impl PropBook {
             .iter()
             .map(|v| v.kind == scrub_of && self.scrub.iter().any(|p| p.holds(v.cell.x, v.cell.y)))
             .collect();
+        self.is_ruin = table
+            .iter()
+            .map(|v| {
+                looks.ruins.of.iter().any(|id| kind_of(id) == v.kind)
+                    && self.ruins.iter().any(|p| p.holds(v.cell.x, v.cell.y))
+            })
+            .collect();
+        let joined: Vec<u16> = looks.joined.of.iter().map(|id| kind_of(id)).collect();
+        self.joints = joints_of(table, &joined);
         self.seen = vec![Seen::Never; self.rows.len()];
         self.anims = vec![None; self.rows.len()];
         self.active = 0;
@@ -525,9 +545,39 @@ impl PropBook {
                     colours,
                     watched,
                 ));
+            } else if self.is_ruin[i] && *seen != Seen::Never {
+                let up = matches!(seen, Seen::Standing(_));
+                self.motions
+                    .extend(ruin_motions(roster, row, i as u32, colours, up, watched));
             } else if let Some(m) = prop_motion(roster, row, *seen, i as u32, colours, watched) {
                 self.motions.push(m);
             }
+        }
+        let size = PropLooks::shipped().joined.size;
+        for j in &self.joints {
+            let (a, b) = (j.ends.0 as usize, j.ends.1 as usize);
+            let (Seen::Standing(stage), Seen::Standing(_)) = (self.seen[a], self.seen[b]) else {
+                continue;
+            };
+            let kind = self.rows[a].kind;
+            let colours = self.colours.get(usize::from(kind)).copied().flatten();
+            let shape = roster
+                .prop_shape(kind, PropPiece::of_stage(stage))
+                .or_else(|| roster.prop_shape(kind, PropPiece::Standing));
+            let (Some(shape), Some(colours)) = (shape, colours) else {
+                continue;
+            };
+            let facing = Facing::new(j.facing);
+            self.motions.push(
+                Motion::from_fixed(shape, colours.standing, j.at, j.at, facing, facing)
+                    .with_size(size as f32 / 1000.0)
+                    .with_id(UnitId::from_parts(
+                        PROP_SLOT_BASE + j.ends.0,
+                        PROP_GENERATION,
+                    ))
+                    .with_structure(true)
+                    .with_no_icon(true),
+            );
         }
     }
 }
@@ -579,6 +629,126 @@ fn best_visibility(snap: &SimSnapshot, row: &Row) -> Visibility {
         }
     }
     best
+}
+
+/// A wall piece between two wall props, only in the picture.
+#[derive(Copy, Clone, Debug, PartialEq)]
+struct Joint {
+    ends: (u32, u32),
+    at: Vec2,
+    facing: u8,
+}
+
+/// The pieces that close the runs of the `joined` kinds (WP12.8-11). Neighbours are cells beside each other, or
+/// diagonal ones with no wall in either cell they share. A piece is a cell long (1000) and lies along x (facing 0) or
+/// y (64). Where the nearest ends of two neighbours do not meet, a piece goes between them; where they are less than a
+/// piece apart it ends at the far one instead of sticking out past it.
+fn joints_of(table: &[PropView], joined: &[u16]) -> Vec<Joint> {
+    let walls: std::collections::BTreeMap<(i64, i64), usize> = table
+        .iter()
+        .enumerate()
+        .filter(|(_, v)| joined.contains(&v.kind) && v.footprint == (1, 1))
+        .map(|(i, v)| ((i64::from(v.cell.x), i64::from(v.cell.y)), i))
+        .collect();
+    // In thousandths of a cell.
+    let ends = |i: usize| {
+        let v = &table[i];
+        let c = (
+            i64::from(v.cell.x) * 1000 + 500,
+            i64::from(v.cell.y) * 1000 + 500,
+        );
+        if v.facing.raw() % 128 == 64 {
+            [(c.0, c.1 - 500), (c.0, c.1 + 500)]
+        } else {
+            [(c.0 - 500, c.1), (c.0 + 500, c.1)]
+        }
+    };
+    let mut joints = Vec::new();
+    for (&(x, y), &i) in &walls {
+        for (dx, dy) in [(1, 0), (0, 1), (1, 1), (-1, 1)] {
+            let Some(&k) = walls.get(&(x + dx, y + dy)) else {
+                continue;
+            };
+            let diagonal = dx != 0 && dy != 0;
+            if diagonal && (walls.contains_key(&(x + dx, y)) || walls.contains_key(&(x, y + dy))) {
+                continue;
+            }
+            let apart = |(a, b): ((i64, i64), (i64, i64))| (a.0 - b.0).pow(2) + (a.1 - b.1).pow(2);
+            let (ei, ek) = (ends(i), ends(k));
+            let near = ei
+                .iter()
+                .flat_map(|&a| ek.iter().map(move |&b| (a, b)))
+                .min_by_key(|&p| apart(p));
+            let Some((a, b)) = near.filter(|&p| apart(p) > 0) else {
+                continue;
+            };
+            let d = (b.0 - a.0, b.1 - a.1);
+            // Facing by eighths of a turn: along x, a diagonal, along y, the other diagonal.
+            let (dir, facing) = match (d.0.signum(), d.1.signum()) {
+                (_, 0) => ((1, 0), 0),
+                (0, _) => ((0, 1), 64),
+                (s, t) if s == t => ((1, 1), 32),
+                _ => ((1, -1), 96),
+            };
+            let mut at = ((a.0 + b.0) / 2, (a.1 + b.1) / 2);
+            if dir.0 * dir.1 == 0 && d.0.abs() + d.1.abs() < 1000 {
+                at = (b.0 - d.0.signum() * 500, b.1 - d.1.signum() * 500);
+            }
+            joints.push(Joint {
+                ends: (i as u32, k as u32),
+                at: Vec2::new(Fx::from_ratio(at.0, 1000), Fx::from_ratio(at.1, 1000)),
+                facing,
+            });
+        }
+    }
+    joints
+}
+
+/// A house that is a ruin from the start (WP12.8-11): its broken stage (`up`, or going down as `watched` says),
+/// darkened by soot, with the rubble of the fallen model round it. The rubble stays as it is when the rest falls.
+/// Both have the prop's id.
+fn ruin_motions(
+    roster: &crate::roster::Roster,
+    row: &Row,
+    index: u32,
+    colours: Option<KindColours>,
+    up: bool,
+    watched: Option<Watched>,
+) -> impl Iterator<Item = Motion> {
+    let look = &PropLooks::shipped().ruins;
+    let facing = Facing::new(row.facing);
+    let none = (FallPose::default(), FallPose::default());
+    let heavy = (up || watched.is_some()).then(|| {
+        (
+            PropPiece::of_stage(Stage::Heavy),
+            colours.map(|c| c.standing),
+            1000,
+            watched.map_or(none, |w| (w.prev, w.now)),
+        )
+    });
+    let rubble = (
+        PropPiece::Fallen,
+        colours.map(|c| c.fallen),
+        look.rubble,
+        none,
+    );
+    heavy
+        .into_iter()
+        .chain([rubble])
+        .filter_map(|(piece, colour, size, pose)| {
+            Some((roster.prop_shape(row.kind, piece)?, colour?, size, pose))
+        })
+        .map(|(shape, colour, size, (prev, now))| {
+            Motion::from_fixed(shape, colour, row.at, row.at, facing, facing)
+                .with_size(row.size * size as f32 / 1000.0)
+                .with_fall(prev, now)
+                .with_dim(look.soot as f32 / 1000.0)
+                .with_id(UnitId::from_parts(PROP_SLOT_BASE + index, PROP_GENERATION))
+                .with_structure(true)
+                .with_no_icon(true)
+        })
+        .collect::<Vec<_>>()
+        .into_iter()
 }
 
 /// The bushes a standing or falling scrub prop is drawn as (WP12.9-8): all have the prop's id.
