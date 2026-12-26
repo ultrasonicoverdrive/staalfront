@@ -190,6 +190,16 @@ fn origin_of(world: &World, id: EntityId) -> Option<Origin> {
             player: v.owner.0,
         });
     }
+    // A unit used up by its own charge is no death, but its shot is still shown.
+    if let Some(s) = world.spent().iter().find(|s| s.id == id) {
+        return Some(Origin {
+            pos: vec2_cells_to_metres(s.pos),
+            hull: s.facing,
+            turret: None,
+            length_m: cells_to_metres(s.size),
+            player: s.owner.0,
+        });
+    }
     let d = world.deaths().iter().find(|d| d.victim == id)?;
     Some(Origin {
         pos: vec2_cells_to_metres(d.pos),

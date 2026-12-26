@@ -1869,6 +1869,13 @@ impl World {
         if self.units.body_digest() != 0 {
             h.write_u64(self.units.body_digest());
         }
+        // The kinds used up by their charge (WP4.5-consume), only when there are any.
+        if !self.units.consumed().is_empty() {
+            h.write_bytes(b"consumed");
+            for k in self.units.consumed() {
+                h.write_bytes(&k.0.to_le_bytes());
+            }
+        }
         h.write_u64(self.movement.digest());
         h.write_u64(self.arsenal.table.rules_digest());
         h.write_u64(self.buildings.digest());

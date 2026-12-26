@@ -98,8 +98,15 @@ pub fn unit_table(defs: &UnitDefs) -> Result<UnitTable, String> {
         .filter(|u| u.body != u.size)
         .map(|u| (Kind(u.kind), u.body))
         .collect();
+    let consumed: Vec<Kind> = defs
+        .sim_units()
+        .iter()
+        .filter(|u| u.flags.consumed_on_use)
+        .map(|u| Kind(u.kind))
+        .collect();
     UnitTable::new(unit_stats(defs))
         .and_then(|t| t.with_bodies(&bodies))
+        .map(|t| t.with_consumed(&consumed))
         .map_err(|e| e.to_string())
 }
 

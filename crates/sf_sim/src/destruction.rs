@@ -656,6 +656,34 @@ impl World {
         self.destruction.deaths = all;
     }
 
+    /// Takes out whoever was used up by the charge it fired this tick (WP4.5-consume), after the dead
+    /// have gone: a user that was killed on the same tick is a death and no more than that. No death, no
+    /// wreck, no kill or loss in the tallies.
+    pub(crate) fn consume_users(&mut self) {
+        let mut users: Vec<EntityId> = self.arsenal.shots.iter().map(|s| s.attacker).collect();
+        users.sort_unstable_by_key(|id| id.index());
+        users.dedup();
+        for id in users {
+            let Some(i) = self.live_index(id) else {
+                continue;
+            };
+            let e = &self.entities;
+            if e.def[i] == NO_DEF || !self.arsenal.is_consumed(e.def[i]) {
+                continue;
+            }
+            let spent = crate::weapons::Spent {
+                id,
+                owner: e.owner[i],
+                pos: e.pos[i],
+                facing: e.facing[i],
+                size: self.units.at(e.def[i] as usize).size,
+            };
+            self.arsenal.spent.push(spent);
+            let removed = self.despawn(id);
+            debug_assert!(removed, "the user was alive a moment ago");
+        }
+    }
+
     /// Steps (a) to (d) for the slots in `dead`: the deaths, the credit, the wrecks, the removal.
     /// Returns the deaths sorted for the report.
     fn bury(

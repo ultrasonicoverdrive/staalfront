@@ -1672,7 +1672,7 @@ and the v4 rubble still lack the `fx` nodes (the checker's finding), so the visu
 
 **Deferred, and why.**
 1. **Death blasts** (`fuel_depot` has `death_blast: radius 3, damage 200` in the definitions) and **`consumed_on_use`**
-   (the demolition team stays after planting its charge): abilities and chains of deaths in one tick are a rule of their
+   (the demolition team stayed after its charge; done later in WP4.5-consume, `docs/rules/weapons.md`): abilities and chains of deaths in one tick are a rule of their
    own; the data is there. Not in this brief.
 2. **Veterancy, score, a kill feed:** the data is there (`kills_of`, `tally_of`, `Death`); nothing reads it.
    **Accumulated credit** (damage of earlier ticks) would need a column; the killing-tick rule is the brief's.
