@@ -115,12 +115,10 @@ pub struct FrameTarget<'a> {
     pub size: (u32, u32),
 }
 
-/// The decal atlas on the GPU and the pipeline that draws from it (WP11.11e).
+/// The decal atlas on the GPU (WP11.11e); the pipeline is one of [`crate::terrain_pipelines`].
 struct DecalGpu {
     atlas_group: wgpu::BindGroup,
     indices: wgpu::Buffer,
-    /// `None` until the renderer has a terrain: the pipeline shares the terrain's bind group layout.
-    pipeline: Option<wgpu::RenderPipeline>,
 }
 
 /// The soft smoke on the GPU (WP11.11f): the flipbook with the parameter buffer (group 1), the scene's
@@ -996,6 +994,7 @@ impl Renderer {
             &bind_group_layout,
             (HDR_FORMAT, DEPTH_FORMAT),
             matches!(target, Target::Offscreen { .. }),
+            &decal_layout,
         );
         let meshes = MeshKind::ALL
             .iter()
@@ -1555,7 +1554,6 @@ impl Renderer {
             o.set_samples(device, HDR_FORMAT, DEPTH_FORMAT, samples);
         }
         self.make_ground_pipelines();
-        self.rebuild_decal_pipeline();
         self.rebuild_tuft_pipeline();
         self.rebuild_smoke_depth();
         self.rebuild_ao();
@@ -2404,40 +2402,8 @@ impl Renderer {
         self.decal = Some(DecalGpu {
             atlas_group,
             indices,
-            pipeline: None,
         });
-        self.rebuild_decal_pipeline();
         Ok(())
-    }
-
-    /// Make the decal pipeline again (a new terrain, a new sample count, a new atlas). Nothing without
-    /// both an atlas and a terrain.
-    fn rebuild_decal_pipeline(&mut self) {
-        let (Some(d), Some(t)) = (&mut self.decal, &self.terrain) else {
-            return;
-        };
-        let _lap = crate::gpu::Lap::new("rebuild_decal_pipeline");
-        let device = &self.gpu.device;
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("decal pipeline layout"),
-            bind_group_layouts: &[
-                Some(&self.globals_layout),
-                Some(&t.layout),
-                Some(&self.decal_layout),
-            ],
-            immediate_size: 0,
-        });
-        d.pipeline = Some(
-            crate::decal::build_pipeline(
-                device,
-                &layout,
-                crate::decal::DECAL_SHADER,
-                HDR_FORMAT,
-                DEPTH_FORMAT,
-                self.samples,
-            )
-            .unwrap_or_else(|e| panic!("embedded shader decal.wgsl is invalid: {e}")),
-        );
     }
 
     /// Replace the frame's ground decals (WP11.11e): drawn in one call after the terrain and before the
@@ -3183,7 +3149,6 @@ impl Renderer {
         self.make_ground_pipelines();
         self.ground_range = made.range;
         self.lowest_ground = made.lowest;
-        self.rebuild_decal_pipeline();
         self.tufts = made.tufts;
         self.rebuild_tuft_pipeline();
         // The haze's copy of the explored map has the terrain's size (WP11.11k); what binds it follows.
@@ -3652,7 +3617,7 @@ impl Renderer {
             // alpha over the terrain, lit, sun-shadowed and fogged like it. Before the contact shadows.
             if let (Some(d), Some(buffer), true) =
                 (&self.decal, &self.decals.buffer, self.decals.count > 0)
-                && let Some(pipeline) = &d.pipeline
+                && let Some(pipeline) = self.terrain_pipelines.decal()
             {
                 pass.set_pipeline(pipeline);
                 pass.set_bind_group(0, &self.bind_group);

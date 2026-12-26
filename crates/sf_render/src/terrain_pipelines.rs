@@ -6,6 +6,8 @@
 //! `plain` draws the chunks without a shore or a bridge, `full` has the code for those too (`override WATERSIDE`, WP11.18c4).
 //! `water` draws the moving water over its bed (`water.wgsl`, WP11.19a). They belong to the renderer and not to a map: the
 //! next map with the same sample count uses them again.
+//! `decal` is the pipeline of the ground decals: it takes the layout of the ground too, so it is made here, once, beside
+//! the others, and the ground is not drawn before it is there.
 //!
 //! A thread that panics (a wrong shader panics in wgpu), one that ends without an answer and one that is not done after
 //! [`PATIENCE`] all come out as an error text, never as a wait without end.
@@ -199,13 +201,15 @@ pub(crate) struct TerrainPipelines {
     pub water_layout: wgpu::BindGroupLayout,
     pipeline_layout: wgpu::PipelineLayout,
     water_pipeline_layout: wgpu::PipelineLayout,
+    decal_pipeline_layout: wgpu::PipelineLayout,
     formats: (wgpu::TextureFormat, wgpu::TextureFormat),
     join: bool,
     key: Option<Key>,
     plain: Slot<wgpu::RenderPipeline>,
     full: Slot<wgpu::RenderPipeline>,
     water: Slot<wgpu::RenderPipeline>,
-    /// How many threads were started so far (tests).
+    decal: Slot<wgpu::RenderPipeline>,
+    /// How many threads of the ground's three were started so far (tests).
     pub started: u32,
     /// Threads that still work for a key nobody wants any more, joined when the renderer goes (only with `join`).
     left: Vec<JoinHandle<()>>,
@@ -226,6 +230,7 @@ impl TerrainPipelines {
         globals_layout: &wgpu::BindGroupLayout,
         formats: (wgpu::TextureFormat, wgpu::TextureFormat),
         join: bool,
+        decal_layout: &wgpu::BindGroupLayout,
     ) -> Self {
         let layout = crate::terrain_gpu::ground_layout(device);
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -240,7 +245,15 @@ impl TerrainPipelines {
                 bind_group_layouts: &[Some(globals_layout), Some(&layout), Some(&water_layout)],
                 immediate_size: 0,
             });
+        let decal_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("decal pipeline layout"),
+                bind_group_layouts: &[Some(globals_layout), Some(&layout), Some(decal_layout)],
+                immediate_size: 0,
+            });
         Self {
+            decal_pipeline_layout,
+            decal: Slot::Empty,
             layout,
             water_layout,
             pipeline_layout,
@@ -262,10 +275,32 @@ impl TerrainPipelines {
         if self.key != Some(key) {
             self.key = Some(key);
             self.left.retain(|thread| !thread.is_finished());
-            for slot in [&mut self.plain, &mut self.full, &mut self.water] {
+            for slot in [
+                &mut self.plain,
+                &mut self.full,
+                &mut self.water,
+                &mut self.decal,
+            ] {
                 // Not waited for here: what is wanted now is another one.
                 self.left.extend(slot.empty());
             }
+        }
+        if matches!(self.decal, Slot::Empty) {
+            let device = device.clone();
+            let layout = self.decal_pipeline_layout.clone();
+            let (format, depth) = self.formats;
+            self.decal = Slot::start("decal pipeline", self.join, move || {
+                let _lap = crate::gpu::Lap::new("decal pipeline");
+                crate::decal::build_pipeline(
+                    &device,
+                    &layout,
+                    crate::decal::DECAL_SHADER,
+                    format,
+                    depth,
+                    key.samples,
+                )
+                .unwrap_or_else(|e| panic!("embedded shader decal.wgsl is invalid: {e}"))
+            });
         }
         let [plain_gate, full_gate, water_gate] = gates;
         let ground = |waterside| {
@@ -308,7 +343,7 @@ impl TerrainPipelines {
 
     /// Whether a thread is at work whose answer has not been taken.
     pub fn busy(&self) -> bool {
-        let slots = [&self.plain, &self.full, &self.water];
+        let slots = [&self.plain, &self.full, &self.water, &self.decal];
         slots.iter().any(|slot| matches!(slot, Slot::Making(_)))
     }
 
@@ -341,17 +376,24 @@ impl TerrainPipelines {
         self.plain.settle(wait, PATIENCE);
         self.full.settle(wait, PATIENCE);
         self.water.settle(wait, PATIENCE);
+        self.decal.settle(wait, PATIENCE);
     }
 
     /// Waits until the ground can be drawn, or until everything that was started has ended without that. What is not needed
     /// for it goes on being made.
     pub fn wait_for_pair(&mut self, needs: Needs) {
         self.settle(false);
-        for slot in 0..3 {
+        for slot in 0..4 {
             if self.pair(needs).is_some() {
                 return;
             }
-            [&mut self.plain, &mut self.full, &mut self.water][slot].settle(true, PATIENCE);
+            [
+                &mut self.decal,
+                &mut self.plain,
+                &mut self.full,
+                &mut self.water,
+            ][slot]
+                .settle(true, PATIENCE);
         }
     }
 
@@ -375,6 +417,7 @@ impl TerrainPipelines {
             of("plain", &self.plain),
             of("shores and bridges", &self.full),
             of("moving water", &self.water),
+            of("decals", &self.decal),
         ]
         .into_iter()
         .flatten()
@@ -384,8 +427,14 @@ impl TerrainPipelines {
 
     /// The pipelines the ground of a map with these needs is drawn with; `None` = draw no ground.
     pub fn pair(&self, needs: Needs) -> Option<Chosen<'_, wgpu::RenderPipeline>> {
+        self.decal.ready()?;
         let there = [self.plain.ready(), self.full.ready(), self.water.ready()];
         choose(there, needs)
+    }
+
+    /// The pipeline of the ground decals; `None` = draw none yet.
+    pub fn decal(&self) -> Option<&wgpu::RenderPipeline> {
+        self.decal.ready()
     }
 }
 
