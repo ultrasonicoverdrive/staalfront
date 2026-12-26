@@ -8,7 +8,8 @@
 
 use crate::buildings::{Built, F, antenna, dish, hall, pipe_x, roof_unit, tank, turret};
 use crate::kit::{
-    Lod, Mesh, Model, Node, RECESS, SEAM, bevel_box, closed_box, cuboid, lathe, lathe_x, loft, ngon,
+    Lod, Mat, Mesh, Model, Node, P, RECESS, SEAM, bevel_box, closed_box, cuboid, lathe, lathe_x,
+    loft, ngon,
 };
 use crate::models::{anchors, team_frame, team_strip};
 use crate::palette::{Palette, slot::*};
@@ -96,7 +97,210 @@ fn base(lod: Lod, hx: i32, hz: i32, h: i32) -> (Mesh, Vec<Mesh>) {
     (m, c)
 }
 
-/// Relay transmitter (2 x 2): a lattice mast with dishes and a hut at its foot.
+// ---- The relay transmitter (WP12.9-9) -----------------------------------------------------------
+
+/// The mast stands off the middle of the footprint; the hut takes the other corner.
+const MAST_X: i32 = 450;
+const MAST_Z: i32 = -450;
+/// The lattice runs from the platform to here; the whip on top ends under 12 m.
+const MAST_TOP: i32 = 10_400;
+
+/// Half the width of the mast at height `y`.
+fn mast_half(y: i32) -> i32 {
+    620 - 400 * (y - 200) / (MAST_TOP - 200)
+}
+
+/// A square bar of half size `r` from `a` to `b` (`a` the lower end), ends open: a lattice member
+/// or a guy wire, eight triangles.
+fn strut(a: P, b: P, r: i32, mat: Mat) -> Mesh {
+    let ring = |p: P| crate::kit::shifted(&crate::kit::chamfer_rect(r, r, 0), p[0], p[2]);
+    loft(&[(ring(a), a[1]), (ring(b), b[1])], &[mat], None, None)
+}
+
+/// The corner `k` (0..4, round the mast) at height `y`.
+fn corner(k: i32, y: i32) -> P {
+    let w = mast_half(y);
+    let (sx, sz) = [(-1, -1), (1, -1), (1, 1), (-1, 1)][(k % 4) as usize];
+    [MAST_X + sx * w, y, MAST_Z + sz * w]
+}
+
+/// The lattice: four legs, ring braces and crossed diagonals, the upper third in warning paint.
+fn lattice(lod: Lod) -> Mesh {
+    let mut m = Mesh::new();
+    let sections = if lod.has(0) {
+        7
+    } else if lod.has(1) {
+        4
+    } else {
+        2
+    };
+    for s in 0..sections {
+        let y0 = 200 + (MAST_TOP - 200) * s / sections;
+        let y1 = 200 + (MAST_TOP - 200) * (s + 1) / sections;
+        let paint = if 3 * s + 2 < 2 * sections {
+            PAINT2
+        } else if (sections - s) % 2 == 1 {
+            ACCENT
+        } else {
+            TRIM
+        };
+        for k in 0..4 {
+            m.add(strut(corner(k, y0), corner(k, y1), 55, paint));
+            if lod.has(1) {
+                m.add(strut(corner(k, y0), corner(k + 1, y1), 25, paint));
+                let (a, b) = (corner(k, y1), corner(k + 1, y1));
+                m.add(cuboid(
+                    [a[0].min(b[0]) - 25, y1 - 50, a[2].min(b[2]) - 25],
+                    [a[0].max(b[0]) + 25, y1, a[2].max(b[2]) + 25],
+                    paint,
+                ));
+            }
+            if lod.has(0) {
+                m.add(strut(corner(k + 1, y0), corner(k, y1), 25, paint));
+            }
+        }
+    }
+    m
+}
+
+/// A round dish of radius `r` looking along +X, its back at the origin, with a feed.
+fn side_dish(lod: Lod, r: i32) -> Mesh {
+    let d = r * 2 / 5;
+    let mut m = lathe_x(
+        &[(r / 5, 0), (r * 7 / 10, d / 2), (r, d)],
+        lod.segs(16),
+        &[PAINT3, PAINT3],
+        None,
+        Some(METAL),
+    );
+    m.add(lathe_x(
+        &[(r - 40, d + 10), (r / 6, d / 4)],
+        lod.segs(16),
+        &[PAINT],
+        None,
+        None,
+    ));
+    if lod.has(0) {
+        m.add(lathe_x(
+            &[(35, d / 4), (35, d + r / 2), (90, d + r / 2 + 60)],
+            8,
+            &[METAL, METAL],
+            Some(METAL),
+            None,
+        ));
+    }
+    m
+}
+
+/// The equipment hut: walls, an overhanging roof with a cooling unit and vents, a door.
+fn equipment_hut(lod: Lod) -> Mesh {
+    // Middle and half sizes.
+    let (x, z, hx, hz) = (-700, 800, 850, 650);
+    let mut m = bevel_box(
+        [x - hx, 200, z - hz],
+        [x + hx, 1800, z + hz],
+        lod.bevel(60),
+        PAINT3,
+        PAINT3,
+    );
+    m.add(bevel_box(
+        [x - hx - 120, 1800, z - hz - 120],
+        [x + hx + 120, 1980, z + hz + 120],
+        lod.bevel(60),
+        PAINT,
+        PAINT,
+    ));
+    if lod.has(1) {
+        m.add(roof_unit(F::M, lod, x - 300, 1980, z, 700));
+        m.add(cuboid(
+            [x + 200, 1980, z - 450],
+            [x + 700, 2160, z + 50],
+            PAINT3,
+        ));
+        // The door and a window on the near wall.
+        m.add(cuboid(
+            [x - 600, 200, z + hz],
+            [x - 100, 1500, z + hz + 40],
+            METAL,
+        ));
+        m.add(cuboid(
+            [x + 150, 900, z + hz],
+            [x + 650, 1350, z + hz + 40],
+            RUBBER,
+        ));
+    }
+    if lod.has(0) {
+        for k in 0..4 {
+            let vx = x + 240 + k * 110;
+            m.add(cuboid([vx, 2160, z - 420], [vx + 50, 2190, z + 20], METAL));
+        }
+        // Lamp over the door and a junction box on the end wall.
+        m.add(cuboid(
+            [x - 430, 1560, z + hz],
+            [x - 270, 1660, z + hz + 90],
+            ACCENT,
+        ));
+        m.add(cuboid(
+            [x + hx, 700, z - 300],
+            [x + hx + 130, 1300, z + 200],
+            PAINT2,
+        ));
+    }
+    m
+}
+
+/// The yard at the foot: a generator, crates, a cable drum and the cable runs to the mast.
+fn yard(lod: Lod) -> Mesh {
+    let mut m = Mesh::new();
+    // The generator set.
+    m.add(bevel_box(
+        [-1600, 200, -1500],
+        [-600, 850, -850],
+        lod.bevel(80),
+        PAINT2,
+        PAINT2,
+    ));
+    if lod.has(1) {
+        m.add(cuboid([-1500, 850, -1400], [-1100, 900, -950], METAL));
+        m.add(
+            lathe(&[(60, 0), (60, 450)], 8, &[METAL], Some(RUBBER), None).moved([-800, 850, -1250]),
+        );
+        // Crates.
+        m.add(cuboid([900, 200, 900], [1500, 700, 1450], PAINT2));
+        m.add(cuboid([950, 700, 950], [1400, 1050, 1350], ACCENT));
+        // Cables: hut to mast, generator to hut.
+        m.add(cuboid([-200, 200, -450], [-130, 270, 200], RUBBER));
+        m.add(cuboid([-200, 200, -520], [0, 270, -450], RUBBER));
+        m.add(cuboid([-1300, 200, -850], [-1230, 270, 150], RUBBER));
+    }
+    if lod.has(0) {
+        for k in 0..5 {
+            let x = -1520 + k * 130;
+            m.add(cuboid([x, 350, -850], [x + 60, 750, -820], METAL));
+        }
+        m.add(
+            lathe_x(
+                &[
+                    (320, 0),
+                    (320, 60),
+                    (170, 60),
+                    (170, 380),
+                    (320, 380),
+                    (320, 440),
+                ],
+                16,
+                &[METAL, METAL, RUBBER, METAL, METAL],
+                Some(METAL),
+                Some(METAL),
+            )
+            .moved([1000, 520, 150]),
+        );
+    }
+    m
+}
+
+/// Relay transmitter (2 x 2): a slim guyed lattice mast with dishes and panel antennas, an
+/// equipment hut and a generator at its foot.
 pub fn relay_transmitter() -> Model {
     object(
         "neutral_relay_transmitter",
@@ -104,86 +308,58 @@ pub fn relay_transmitter() -> Model {
         OBJECT_FLOOR,
         OBJECT_CEIL,
         |lod| {
-            let (mut m, _) = base(lod, 1850, 1850, 200);
-            let c = Vec::new();
-            let sections = if lod.has(1) { 6 } else { 2 };
-            let height = 18000;
-            for s in 0..sections {
-                let y0 = 200 + height * s / sections;
-                let y1 = 200 + height * (s + 1) / sections;
-                let w0 = 1300 - 900 * s / sections;
-                let w1 = 1300 - 900 * (s + 1) / sections;
-                let w = (w0 + w1) / 2;
-                for (sx, sz) in [(-1, -1), (-1, 1), (1, -1), (1, 1)] {
+            let mut m = bevel_box(
+                [-1850, 0, -1850],
+                [1850, 200, 1850],
+                lod.bevel(80),
+                PAINT2,
+                PAINT2,
+            );
+            m.add(equipment_hut(lod));
+            m.add(yard(lod));
+            m.add(lattice(lod));
+            // The whip on top, with a red lamp.
+            m.add(antenna(lod, MAST_X, MAST_TOP, MAST_Z, 1500));
+            if lod.has(1) {
+                m.add(cuboid(
+                    [MAST_X - 90, MAST_TOP + 1500, MAST_Z - 90],
+                    [MAST_X + 90, MAST_TOP + 1600, MAST_Z + 90],
+                    ACCENT,
+                ));
+                // Three panel antennas round the head.
+                let w = mast_half(9800);
+                for (dx, dz) in [(1, 0), (-1, 0), (0, 1)] {
+                    let (x, z) = (MAST_X + dx * (w + 220), MAST_Z + dz * (w + 220));
+                    let (hx, hz) = if dx == 0 { (150, 50) } else { (50, 150) };
                     m.add(closed_box(
-                        [sx * w - 60, y0, sz * w - 60],
-                        [sx * w + 60, y1, sz * w + 60],
-                        METAL,
+                        [x - hx, 9300, z - hz],
+                        [x + hx, 10_300, z + hz],
+                        PAINT3,
                     ));
                 }
-                let band = if s % 2 == 0 { TRIM } else { PAINT };
-                m.add(cuboid(
-                    [-w1 - 80, y1 - 120, -w1 - 80],
-                    [w1 + 80, y1, w1 + 80],
-                    band,
-                ));
-                if lod.has(0) {
-                    for k in 0..2 {
-                        let y = y0 + (y1 - y0) * (k + 1) / 3;
-                        for (a, b) in [((-w, -w), (w, -w)), ((-w, w), (w, w))] {
-                            m.add(closed_box(
-                                [a.0, y, a.1 - 30],
-                                [b.0, y + 60, b.1 + 30],
-                                METAL,
-                            ));
-                        }
-                        for (a, b) in [((-w, -w), (-w, w)), ((w, -w), (w, w))] {
-                            m.add(closed_box(
-                                [a.0 - 30, y, a.1],
-                                [b.0 + 30, y + 60, b.1],
-                                METAL,
-                            ));
-                        }
-                    }
-                }
-            }
-            let top = 200 + height;
-            m.add(antenna(lod, 0, top, 0, 4000));
-            for (k, h) in [(0u8, top - 3000), (2u8, top - 6000)] {
-                if lod.has(1) {
+                // Two dishes, looking two ways.
+                for (quarters, y, r) in [(0u8, 8000, 550), (3u8, 6300, 420)] {
                     m.add(
-                        lathe_x(
-                            &[(900, 0), (500, 300), (100, 450)],
-                            lod.segs(16),
-                            &[PAINT, PAINT],
-                            Some(METAL),
-                            None,
-                        )
-                        .moved([500, h, 0])
-                        .turned_y(k),
+                        side_dish(lod, r)
+                            .moved([mast_half(y) + 60, y, 0])
+                            .turned_y(quarters)
+                            .moved([MAST_X, 0, MAST_Z]),
                     );
                 }
-            }
-            let (hut, _) = hall(F::M, lod, -900, 900, 800, 800, 200, 2200);
-            m.add(hut.recoloured(TEAM, PAINT2));
-            if lod.has(0) {
-                for k in 0..24 {
-                    m.add(
-                        cuboid(
-                            [1100 - 40, 200 + k * 700, -200],
-                            [1100, 240 + k * 700, 200],
-                            METAL,
-                        )
-                        .moved([0, 0, 0]),
-                    );
+                // Guy wires to the corners of the platform.
+                for k in 0..4 {
+                    let a = corner(k, 7400);
+                    let (sx, sz) = [(-1, -1), (1, -1), (1, 1), (-1, 1)][k as usize];
+                    let foot = [sx * 1750, 200, sz * 1750];
+                    m.add(strut(foot, a, 16, METAL));
                 }
             }
             built(
                 m,
-                c,
+                Vec::new(),
                 None,
-                [0, top - 2000, 0],
-                [-900, 2400, 900],
+                [MAST_X, 8000, MAST_Z],
+                [-700, 2100, 800],
                 (1850, 1850, 200),
             )
         },
