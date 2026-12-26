@@ -71,7 +71,7 @@ pub fn structure_recipes() -> Vec<fn() -> Model> {
     // Mission objects and their states (the names of set v4).
     v.push(o::relay_transmitter);
     v.push(|| derive(&o::relay_transmitter(), Stage::Damaged, 200));
-    v.push(|| derive_as(&o::relay_transmitter(), Stage::Heavy, 200, "_rubble", 60));
+    v.push(o::relay_transmitter_rubble);
     v.push(o::fuel_depot);
     v.push(|| derive(&o::fuel_depot(), Stage::Damaged, 200));
     v.push(|| derive_as(&o::fuel_depot(), Stage::Heavy, 200, "_burnt_out", 250));

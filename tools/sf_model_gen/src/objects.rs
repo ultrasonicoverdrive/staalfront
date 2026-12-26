@@ -13,7 +13,7 @@ use crate::kit::{
 };
 use crate::models::{anchors, team_frame, team_strip};
 use crate::palette::{Palette, slot::*};
-use crate::stages::{chunk, fallen_plate, fit_team, hash, pad_model};
+use crate::stages::{Stage, chunk, derive_as, fallen_plate, fit_team, hash, pad_model};
 
 /// The light marking paint of a neutral model (`paint3`, the slot of `team`).
 pub const TRIM: crate::kit::Mat = PAINT3;
@@ -364,6 +364,52 @@ pub fn relay_transmitter() -> Model {
             )
         },
     )
+}
+
+/// A broken length of the mast lying along X: `len` long, its axis `y` high, round the origin.
+fn fallen_girder(lod: Lod, len: i32, y: i32, paint: Mat) -> Mesh {
+    let w = 260;
+    let sections = if lod.has(0) { 4 } else { 2 };
+    let corners = [(-w, -w), (w, -w), (w, w), (-w, w)];
+    let mut m = Mesh::new();
+    for s in 0..sections {
+        let (y0, y1) = (len * s / sections, len * (s + 1) / sections);
+        for k in 0..4 {
+            let (a, b) = (corners[k], corners[(k + 1) % 4]);
+            m.add(strut([a.0, y0, a.1], [a.0, y1, a.1], 55, paint));
+            if lod.has(0) {
+                m.add(strut([a.0, y0, a.1], [b.0, y1, b.1], 30, paint));
+            }
+        }
+    }
+    m.map(|[x, up, z]| [up - len / 2, y - x, z])
+}
+
+/// The rubble of the relay transmitter: the heap of the heavy stage with the mast across it in
+/// two broken lengths and a dish thrown down.
+pub fn relay_transmitter_rubble() -> Model {
+    let mut m = derive_as(&relay_transmitter(), Stage::Heavy, 200, "_rubble", 60);
+    for (lod, root) in Lod::ALL.into_iter().zip(&mut m.lods) {
+        if !lod.has(1) {
+            continue;
+        }
+        let Some(body) = root.children.iter_mut().find(|n| n.name == "body") else {
+            continue;
+        };
+        body.mesh
+            .add(fallen_girder(lod, 3300, 1100, ACCENT).moved([-100, 0, 500]));
+        body.mesh.add(
+            fallen_girder(lod, 2200, 800, METAL)
+                .turned_y(1)
+                .moved([1100, 0, -500]),
+        );
+        body.mesh.add(
+            side_dish(lod, 550)
+                .map(|[x, y, z]| [-y, x, z])
+                .moved([-1100, 900, -900]),
+        );
+    }
+    m
 }
 
 /// Fuel depot (2 x 2): three lying tanks on cradles, a pump house and pipes.
