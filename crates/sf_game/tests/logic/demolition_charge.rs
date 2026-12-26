@@ -86,7 +86,10 @@ fn the_demolition_engineer_walks_to_a_transmitter_and_destroys_it_from_every_sid
 fn the_charge_is_used_again_on_a_second_transmitter() {
     let (mut w, defs) = world(
         &[("demolition_engineer", 27, 30)],
-        &[("guarded_transmitter", 30, 30), ("guarded_transmitter", 30, 34)],
+        &[
+            ("guarded_transmitter", 30, 30),
+            ("guarded_transmitter", 30, 34),
+        ],
     );
     let man = all(&w, &defs, "demolition_engineer")[0];
     for mast in all(&w, &defs, "guarded_transmitter") {
@@ -149,7 +152,8 @@ fn the_charge_does_nothing_to_a_man_a_tank_or_a_power_plant() {
 }
 
 #[test]
-fn the_sidebar_lacks_the_demolition_engineer_and_only_the_armed_engineer_counts_as_something_left() {
+fn the_sidebar_lacks_the_demolition_engineer_and_only_the_armed_engineer_counts_as_something_left()
+{
     let defs = UnitDefs::embedded();
     // The sidebar of either side has the engineer and not the new role.
     let look = SidebarLook::embedded();
