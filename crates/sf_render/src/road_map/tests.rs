@@ -347,3 +347,15 @@ fn the_bands_do_not_close_at_a_crossing() {
         );
     }
 }
+
+/// WP12.8-11: a road gets its second lane from one and three quarters of a lane (10.5 m): 10 m is still one.
+#[test]
+fn a_road_that_swells_a_little_stays_one_lane() {
+    // 3 m beside the middle: one lane has its middle in the road's, two have theirs a quarter from the sides.
+    let lane = |wide| {
+        let t = texel([0.0, 0.0], [0.0, 1.0], 3.0, wide, 1.0, 0.0, &plain());
+        f32::from(t[1]) / 255.0 * LANE_M
+    };
+    assert!((lane(10.0) - 3.0).abs() < 0.02, "{}", lane(10.0));
+    assert!((lane(10.6) - 0.35).abs() < 0.02, "{}", lane(10.6));
+}

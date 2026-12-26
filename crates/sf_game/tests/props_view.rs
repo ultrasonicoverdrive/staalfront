@@ -528,9 +528,7 @@ fn a_tree_that_falls_out_of_sight_stands_until_its_cell_is_seen_again() {
     assert!(m.fall_at(0.5).is_upright());
 }
 
-/// A world without vision rules shows every prop as it is, and a fall at once.
-#[test]
-fn without_vision_every_prop_is_shown_as_it_is() {
+fn world_without_vision() -> World {
     let defs = UnitDefs::embedded();
     let map = Map::load(&assets().join("maps/m1")).unwrap();
     let cells = map.size_in_cells();
@@ -540,9 +538,13 @@ fn without_vision_every_prop_is_shown_as_it_is() {
             .with_units(sf_bridge::unit_table(&defs).unwrap())
             .unwrap();
     let world = sf_game::playfield::with_movement(world, &defs);
-    let def = demo_def();
-    let world = matchplay::with_props(world, &def, &defs, &assets()).unwrap();
-    let mut rig = Rig::new(world, shipped_looks());
+    matchplay::with_props(world, &demo_def(), &defs, &assets()).unwrap()
+}
+
+/// A world without vision rules shows every prop as it is, and a fall at once.
+#[test]
+fn without_vision_every_prop_is_shown_as_it_is() {
+    let mut rig = Rig::new(world_without_vision(), shipped_looks());
     assert!(rig.snap.fog_version().is_none());
     assert_eq!(
         rig.book.motions().len(),
@@ -1323,4 +1325,131 @@ fn mission_one_draws_ruins_and_closed_walls() {
         shape(PropPiece::of_stage(sf_data::damage::Stage::Heavy))
     );
     assert_eq!(Some(now[1].shape), shape(PropPiece::Fallen));
+}
+
+/// WP12.8-11: a ruin that goes down in sight sinks as the broken house it was, sooted, and its rubble stays as it
+/// was; after the fall the sooted rubble is what is left.
+#[test]
+fn a_ruin_seen_falling_stays_broken_and_sooted() {
+    let mut rig = Rig::new(demo_world(), shipped_looks());
+    let house = prop_index_at(&rig.world, 20, 76);
+    let table = prop_events::table_of(&rig.world);
+    let view = table[house as usize];
+    rig.book.set_ruins(&[sf_data::props::Patch {
+        cell: (view.cell.x, view.cell.y),
+        size: (1, 1),
+    }]);
+    rig.book.install(&table);
+    rig.book.update(&rig.snap, &rig.looks);
+    let drawn = |rig: &Rig| -> Vec<sf_render::Motion> {
+        scene_motions_with(&rig.looks, &rig.snap, &rig.ghosts, Some(&rig.book))
+            .filter(|m| prop_index_of(m.id) == Some(house))
+            .collect()
+    };
+    let shape = |piece| rig.roster().prop_shape(view.kind, piece).unwrap();
+    let heavy = shape(PropPiece::of_stage(sf_data::damage::Stage::Heavy));
+    let rubble = shape(PropPiece::Fallen);
+    let before = drawn(&rig);
+    let event = fall_event(&rig, house, 4);
+    rig.book.apply(&[event]);
+    for _ in 0..15 {
+        rig.step();
+    }
+    assert_eq!(rig.book.falling(), 1);
+    let now = drawn(&rig);
+    assert_eq!(
+        now.iter().map(|m| m.shape).collect::<Vec<_>>(),
+        [heavy, rubble]
+    );
+    assert!(now.iter().all(|m| m.dim() == 0.5));
+    assert!(now[0].fall_at(1.0).sink > 0.0);
+    assert!(now[1].fall_at(1.0).is_upright());
+    for _ in 0..30 {
+        rig.step();
+    }
+    assert_eq!(rig.book.falling(), 0);
+    let after = drawn(&rig);
+    assert_eq!(after.len(), 1);
+    assert_eq!(after[0].shape, rubble);
+    assert_eq!(after[0].dim(), 0.5);
+    assert_eq!(after[0].at(1.0), before[1].at(1.0));
+    assert_eq!(after[0].size(), before[1].size());
+}
+
+/// The wall pieces of a book: where (in cells) and which way, sorted.
+fn pieces(rig: &Rig) -> Vec<(f32, f32, f32)> {
+    let mut all: Vec<_> = scene_motions_with(&rig.looks, &rig.snap, &rig.ghosts, Some(&rig.book))
+        .filter(|m| prop_index_of(m.id).is_some() && m.size() == 0.98)
+        .map(|m| {
+            let (at, facing) = m.at(1.0);
+            (at[0] / 4.0, at[1] / 4.0, facing)
+        })
+        .collect();
+    all.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    all
+}
+
+/// Installs stone walls at the cells and facings given, in place of the props of the rig.
+fn install_walls(rig: &mut Rig, walls: &[(u32, u32, u8)]) {
+    let kind = sf_data::props::PropDefs::embedded()
+        .get("stone_wall")
+        .unwrap()
+        .kind;
+    let one = *prop_events::table_of(&rig.world)
+        .iter()
+        .find(|v| v.kind == kind)
+        .expect("a stone wall");
+    let table: Vec<_> = (0u32..)
+        .zip(walls)
+        .map(|(index, &(x, y, facing))| {
+            let mut v = one;
+            v.index = index;
+            v.cell = Cell::new(x, y);
+            v.facing = sf_math::Facing::new(facing);
+            v
+        })
+        .collect();
+    rig.book.install(&table);
+    rig.book.update(&rig.snap, &rig.looks);
+}
+
+/// WP12.8-11: the pieces that close the walls: at a corner and a diagonal step, none in a straight run or across a
+/// wall in a shared cell, gone when an end falls.
+#[test]
+fn wall_pieces_close_corners_and_steps_and_go_with_their_ends() {
+    let mut rig = Rig::new(demo_world(), shipped_looks());
+    // All in sight: no fog.
+    let mut open = Rig::new(world_without_vision(), shipped_looks());
+    // A straight run.
+    install_walls(&mut open, &[(10, 10, 0), (11, 10, 0), (12, 10, 0)]);
+    assert_eq!(pieces(&open), []);
+    // A corner.
+    install_walls(&mut open, &[(20, 10, 0), (20, 11, 64)]);
+    assert_eq!(pieces(&open), [(20.25, 10.75, 32.0)]);
+    // A diagonal step.
+    install_walls(&mut open, &[(30, 10, 0), (31, 11, 0)]);
+    assert_eq!(pieces(&open), [(31.0, 11.0, 64.0)]);
+    // A wall in a cell the two share: only the piece between the two below each other.
+    install_walls(&mut open, &[(40, 10, 0), (41, 10, 0), (41, 11, 0)]);
+    assert_eq!(pieces(&open), [(41.0, 11.0, 64.0)]);
+    // Either end falls.
+    for end in 0..2 {
+        install_walls(&mut open, &[(30, 10, 0), (31, 11, 0)]);
+        open.book.apply(&[PropEvent {
+            tick: 1,
+            index: end,
+            hp: 0,
+            fell: 4,
+        }]);
+        open.book.update(&open.snap, &open.looks);
+        assert_eq!(pieces(&open), [], "end {end}");
+    }
+    // One end never seen.
+    let sees = |x, y| rig.snap.visibility(Cell::new(x, y)) != Visibility::Shroud;
+    let (x, y) = (1..100)
+        .flat_map(|y| (1..100).map(move |x| (x, y)))
+        .find(|&(x, y)| sees(x, y) && !sees(x + 1, y + 1))
+        .expect("an edge of the shroud");
+    install_walls(&mut rig, &[(x, y, 0), (x + 1, y + 1, 0)]);
+    assert_eq!(pieces(&rig), []);
 }

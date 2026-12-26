@@ -545,9 +545,10 @@ impl PropBook {
                     colours,
                     watched,
                 ));
-            } else if self.is_ruin[i] && matches!(seen, Seen::Standing(_)) && watched.is_none() {
+            } else if self.is_ruin[i] && *seen != Seen::Never {
+                let up = matches!(seen, Seen::Standing(_));
                 self.motions
-                    .extend(ruin_motions(roster, row, i as u32, colours));
+                    .extend(ruin_motions(roster, row, i as u32, colours, up, watched));
             } else if let Some(m) = prop_motion(roster, row, *seen, i as u32, colours, watched) {
                 self.motions.push(m);
             }
@@ -703,36 +704,51 @@ fn joints_of(table: &[PropView], joined: &[u16]) -> Vec<Joint> {
     joints
 }
 
-/// A house that is a ruin from the start (WP12.8-11): its broken stage, darkened by soot, with the rubble of the
-/// fallen model round it. Both have the prop's id.
+/// A house that is a ruin from the start (WP12.8-11): its broken stage (`up`, or going down as `watched` says),
+/// darkened by soot, with the rubble of the fallen model round it. The rubble stays as it is when the rest falls.
+/// Both have the prop's id.
 fn ruin_motions(
     roster: &crate::roster::Roster,
     row: &Row,
     index: u32,
     colours: Option<KindColours>,
+    up: bool,
+    watched: Option<Watched>,
 ) -> impl Iterator<Item = Motion> {
     let look = &PropLooks::shipped().ruins;
     let facing = Facing::new(row.facing);
-    [
+    let none = (FallPose::default(), FallPose::default());
+    let heavy = (up || watched.is_some()).then(|| {
         (
             PropPiece::of_stage(Stage::Heavy),
             colours.map(|c| c.standing),
             1000,
-        ),
-        (PropPiece::Fallen, colours.map(|c| c.fallen), look.rubble),
-    ]
-    .into_iter()
-    .filter_map(|(piece, colour, size)| Some((roster.prop_shape(row.kind, piece)?, colour?, size)))
-    .map(|(shape, colour, size)| {
-        Motion::from_fixed(shape, colour, row.at, row.at, facing, facing)
-            .with_size(row.size * size as f32 / 1000.0)
-            .with_dim(look.soot as f32 / 1000.0)
-            .with_id(UnitId::from_parts(PROP_SLOT_BASE + index, PROP_GENERATION))
-            .with_structure(true)
-            .with_no_icon(true)
-    })
-    .collect::<Vec<_>>()
-    .into_iter()
+            watched.map_or(none, |w| (w.prev, w.now)),
+        )
+    });
+    let rubble = (
+        PropPiece::Fallen,
+        colours.map(|c| c.fallen),
+        look.rubble,
+        none,
+    );
+    heavy
+        .into_iter()
+        .chain([rubble])
+        .filter_map(|(piece, colour, size, pose)| {
+            Some((roster.prop_shape(row.kind, piece)?, colour?, size, pose))
+        })
+        .map(|(shape, colour, size, (prev, now))| {
+            Motion::from_fixed(shape, colour, row.at, row.at, facing, facing)
+                .with_size(row.size * size as f32 / 1000.0)
+                .with_fall(prev, now)
+                .with_dim(look.soot as f32 / 1000.0)
+                .with_id(UnitId::from_parts(PROP_SLOT_BASE + index, PROP_GENERATION))
+                .with_structure(true)
+                .with_no_icon(true)
+        })
+        .collect::<Vec<_>>()
+        .into_iter()
 }
 
 /// The bushes a standing or falling scrub prop is drawn as (WP12.9-8): all have the prop's id.
