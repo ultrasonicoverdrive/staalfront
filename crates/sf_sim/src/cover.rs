@@ -123,3 +123,6 @@ impl World {
             .is_some_and(|j| self.entities.owner[j] != self.entities.owner[i] && self.unseen(j))
     }
 }
+
+#[cfg(test)]
+mod tests;
