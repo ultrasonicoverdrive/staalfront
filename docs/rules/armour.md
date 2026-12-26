@@ -24,10 +24,10 @@ against `unit_classes.ron` when the files load). The set is six names with perma
 | 1 | `infantry` | every person: riflemen, rocket throwers, engineers, the sniper, civilians |
 | 2 | `light` | light vehicles, vessels and small objects: the light tank, the artillery, the trucks, the gunboat, the evidence crate |
 | 3 | `heavy` | heavy vehicles: the heavy tank and the harvester |
-| 4 | `structure` | every building (but the transmitter), the bridge segment, the defences |
-| 5 | `transmitter` | the `relay_transmitter` (WP12.9-1): only explosives made for it hurt it |
+| 4 | `structure` | every building (but the `guarded_transmitter`; the `relay_transmitter` is one), the bridge segment, the defences |
+| 5 | `transmitter` | the `guarded_transmitter` (WP12.9-1): only explosives made for it hurt it |
 
-Five are enough to tell the weapons of the first set apart (a rifle, a rocket, a shell and a satchel have
+A few are enough to tell the weapons of the first set apart (a rifle, a rocket, a shell and a satchel have
 four different opinions about them) and a unit that is neither fits the nearest one. Another (the
 suggested `medium`, for a main battle tank between the light tank and the heavy one) is a data change, not
 a Rust one: a record in `armor_types`, a cell for it in every row of the table, and the new `armor:` in the

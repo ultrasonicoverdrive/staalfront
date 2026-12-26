@@ -69,10 +69,10 @@ fn the_demolition_engineer_walks_to_a_transmitter_and_destroys_it_from_every_sid
     for (x, y) in [(26, 30), (35, 31), (30, 26), (31, 35), (27, 27)] {
         let (mut w, defs) = world(
             &[("demolition_engineer", x, y)],
-            &[("relay_transmitter", 30, 30)],
+            &[("guarded_transmitter", 30, 30)],
         );
         let man = all(&w, &defs, "demolition_engineer")[0];
-        let mast = all(&w, &defs, "relay_transmitter")[0];
+        let mast = all(&w, &defs, "guarded_transmitter")[0];
         let from = w.get(man).unwrap().pos;
         attack(&mut w, vec![man], mast);
         let shots = run(&mut w, 300);
@@ -86,10 +86,10 @@ fn the_demolition_engineer_walks_to_a_transmitter_and_destroys_it_from_every_sid
 fn the_charge_is_used_again_on_a_second_transmitter() {
     let (mut w, defs) = world(
         &[("demolition_engineer", 27, 30)],
-        &[("relay_transmitter", 30, 30), ("relay_transmitter", 30, 34)],
+        &[("guarded_transmitter", 30, 30), ("guarded_transmitter", 30, 34)],
     );
     let man = all(&w, &defs, "demolition_engineer")[0];
-    for mast in all(&w, &defs, "relay_transmitter") {
+    for mast in all(&w, &defs, "guarded_transmitter") {
         attack(&mut w, vec![man], mast);
         run(&mut w, 300);
         assert!(w.get(mast).is_none());
@@ -107,9 +107,9 @@ fn rifles_and_a_tank_cannot_hurt_a_transmitter_and_do_not_pick_it() {
             ("rifleman", 27, 32),
             ("light_tank", 26, 30),
         ],
-        &[("relay_transmitter", 30, 30)],
+        &[("guarded_transmitter", 30, 30)],
     );
-    let mast = all(&w, &defs, "relay_transmitter")[0];
+    let mast = all(&w, &defs, "guarded_transmitter")[0];
     let mut guns = all(&w, &defs, "rifleman");
     guns.extend(all(&w, &defs, "light_tank"));
     assert_eq!(guns.len(), 5);
@@ -149,7 +149,7 @@ fn the_charge_does_nothing_to_a_man_a_tank_or_a_power_plant() {
 }
 
 #[test]
-fn skirmish_is_unchanged_an_engineer_alone_is_nothing_left_and_nobody_can_build_the_new_role() {
+fn the_sidebar_lacks_the_demolition_engineer_and_only_the_armed_engineer_counts_as_something_left() {
     let defs = UnitDefs::embedded();
     // The sidebar of either side has the engineer and not the new role.
     let look = SidebarLook::embedded();
