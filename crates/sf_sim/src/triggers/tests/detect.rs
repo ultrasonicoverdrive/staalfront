@@ -308,7 +308,7 @@ fn a_damaged_structure_and_other_players_do_not_count() {
 #[test]
 fn a_splash_counts_and_a_hit_without_damage_does_not() {
     let weapons = |damage| {
-        let mut rifle = ot::weapons().weapons()[0].clone();
+        let mut rifle = ot::weapons().weapons()[0];
         rifle.damage = damage;
         rifle.splash_radius = Fx::from_int(3);
         WeaponTable::new(
