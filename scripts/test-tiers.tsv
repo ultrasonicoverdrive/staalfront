@@ -192,6 +192,7 @@ sf_game	gpu::destruction_screenshot	gpu	-	-
 sf_game	effects_screenshot	gpu	timing	-
 sf_game	gpu::faction_models_screenshot	gpu	-	-
 sf_game	fog_screenshot	gpu	timing	-
+sf_game	logic::demolition_charge	fast	-	-
 sf_game	logic::force_fire	fast	-	-
 sf_game	gpu::force_fire_screenshot	gpu	-	-
 sf_game	gpu::gizmo_pictures	gpu	-	-

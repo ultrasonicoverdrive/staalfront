@@ -70,6 +70,8 @@
         (kind: 13, id: "automated_gun", range: 8, reload: 1, damage: 5, damage_type: "bullet", projectile: Instant, burst: 4, burst_delay: 0.1, mount: Turret), // placeholder: reload, damage, burst
         // unmanned_artillery (F2-M09): units.md gives no numbers.
         (kind: 14, id: "battery_shell", range: 12, min_range: 3, reload: 6, damage: 80, damage_type: "shell", projectile: Arc, projectile_speed: 14, flight_height: 3, splash_radius: 1.5, splash_inner: 0.5, mount: Turret), // placeholder: all numbers
+        // demolition_engineer (F1-M02): the "charge" damage type hurts a transmitter and nothing else.
+        (kind: 15, id: "transmitter_charge", range: 0.5, reload: 1, damage: 5000, damage_type: "charge", projectile: Instant), // placeholder: range, reload, damage
     ],
     // Tombstones of removed weapons, as (kind: <number>, name: "<old id>").
     retired_weapons: [],

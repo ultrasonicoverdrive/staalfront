@@ -77,7 +77,7 @@ fn every_shipped_structure_has_an_explicit_building_block() {
         assert!(u.building.is_some(), "{} has no building block", u.id);
         n += 1;
     }
-    assert_eq!(n, 20);
+    assert_eq!(n, 21);
     assert_eq!(defs.sim_buildings().len(), n);
     for u in defs
         .units()
@@ -152,6 +152,7 @@ const TREE: &[(&str, BuildingFunction, Option<Side>, &[&str])] = &[
     ("automated_gun", BuildingFunction::Defence, None, &[]),
     ("generator", BuildingFunction::PowerPlant, None, &[]),
     ("unmanned_artillery", BuildingFunction::Defence, None, &[]),
+    ("guarded_transmitter", BuildingFunction::None, None, &[]),
 ];
 
 #[test]

@@ -14,6 +14,7 @@ mod ai_in_game;
 mod anim_trial_look;
 mod bench_scene;
 mod construction_snapshot;
+mod demolition_charge;
 mod force_fire;
 mod formation_base;
 mod map_props_view;

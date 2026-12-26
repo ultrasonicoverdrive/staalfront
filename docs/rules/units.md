@@ -69,9 +69,9 @@ permanent" below) and a unique snake_case `name`.
   (`turning: (mode: Arc, drive_tolerance: 16, min_radius: 1.5, pivot_permille: 250)`; mode `Pivot`,
   `Arc` or `Instant`; every field defaults to the old walk, `Pivot` and 16 steps); the modes, the
   numbers and what is checked are in [`turning.md`](turning.md).
-* `armor_types`: none, infantry, light, heavy, structure (WP5.3 kept the set; the reasons and how to add
-  a sixth are in [`armour.md`](armour.md)).
-* `damage_types`: bullet, precision, rocket, cannon, shell, demolition. "Infantry only" for the sniper is the
+* `armor_types`: none, infantry, light, heavy, structure (WP5.3) and transmitter (WP12.9-1); the reasons and how
+  to add another are in [`armour.md`](armour.md).
+* `damage_types`: bullet, precision, rocket, cannon, shell, demolition, charge (WP12.9-1). "Infantry only" for the sniper is the
   armor table's job (precision does nothing to non-infantry armor), not a weapon field.
 * `armor_table` (WP5.3): one row for every damage type with a percentage for every armor type, `(damage:
   "bullet", percent: [("none", 0), ("infantry", 100), ...])`. Optional in the file (the frozen copies of
@@ -166,6 +166,22 @@ unlock order is in `content/units.md`; `assets/campaigns/f1.ron` is the machine 
 `building` block, see [`buildings.md`](buildings.md)),
 and mission logic such as "fires while the uplink is alive". Which faction a role
 belongs to is checked against the tech tree by a test.
+
+### The demolition_engineer (WP12.9-1)
+
+A mission-only role of F1-M02 (kind 44, Meridian): the engineer with a charge for a transmitter. Body, speed, hit
+points, sight, model, icon and flags are the Meridian engineer's; it is armed with `transmitter_charge`
+([`weapons.md`](weapons.md)), has no `cost` and no build picture, so no sidebar and no computer opponent can build
+it, and it is not consumed. It is a role of its own so that the `engineer` stays unarmed: an armed unit counts for
+`NothingLeft` and for the targeting, the saves and the computer's army. So a player left with only a
+demolition_engineer is not "nothing left"; one left with only an engineer is. The player reads it as "demolition
+engineer".
+
+### The guarded_transmitter (WP12.9-1)
+
+The transmitter of F1-M02 and F1-M07 (kind 45, Neutral): the `relay_transmitter` (hit points, footprint, sight, model,
+icon) with armor `transmitter`, so only a satchel or a transmitter charge hurts it. No cost. The `relay_transmitter`
+keeps armor `structure`: the other missions destroy it with ordinary fire.
 
 ## Numbers are permanent
 
@@ -334,7 +350,7 @@ What is wired (the structures from art set v4, `assets/set_v4`, which replaced s
 * **One file in `model`** (roles of one faction, and neutral ones): decoy_emplacement
   (Meridian), fortified_bunker (Veyran), sniper (Meridian), medic and combat_engineer (Veyran),
   transport_truck (Veyran), light_transport and amphibious_transport (Meridian), gunboat
-  (Veyran), civilian, technician, relay_transmitter, fuel_depot, archive_building,
+  (Veyran), civilian, technician, relay_transmitter, guarded_transmitter, fuel_depot, archive_building,
   evidence_crate, ferry, bridge_segment, rail_spur, automated_gun and unmanned_artillery (the
   files of these two are `network_*.glb`), generator and ore_field.
 * **Set v5 (WP11.6a/b, our own generator `tools/sf_model_gen`, `docs/art-style.md`):** the

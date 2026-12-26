@@ -373,8 +373,8 @@ fn f1_m05_the_player_builds_the_decoy_and_the_enemys_preplaced_decoys_stand() {
 fn the_shipped_building_digest_is_pinned_and_placement_has_its_own() {
     let defs = defs();
     let table = building_table(&defs).unwrap();
-    // The pin of tests/buildings.rs (moved by the proposed ore silo, WP7.3b): the build radius is not in it.
-    assert_eq!(table.digest(), 0x5dd5_4a0d_a8cb_4303);
+    // The pin of tests/buildings.rs (moved by the guarded_transmitter, WP12.9-1): the build radius is not in it.
+    assert_eq!(table.digest(), 0xe55a_b162_2149_6e0b);
     assert_ne!(table.placement_digest(), 0);
     assert_ne!(table.placement_digest(), table.digest());
 }

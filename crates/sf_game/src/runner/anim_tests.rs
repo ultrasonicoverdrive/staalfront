@@ -49,6 +49,8 @@ fn the_default_game_tracks_the_skinned_roles_and_no_other() {
         "heavy_gun_team",
         "civilian",
         "technician",
+        // WP12.9-1: drawn with the Meridian engineer's file, whoever owns it.
+        "demolition_engineer",
     ];
     let roster = r.looks.roster().unwrap();
     for def in sf_data::units::UnitDefs::embedded().units() {

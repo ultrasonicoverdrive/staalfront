@@ -308,10 +308,11 @@ flowchart TD
 The two factions share one tree and differ only in the last two rows: the Meridian decoy and the Veyran bunker
 hang on the shared barracks. The decoy needs only the barracks (decision orchestrator, review of PR #69) so
 that mission F1-M05, which starts with power_plant, barracks and vehicle_factory but no tower, can build it
-from the start (`f1_m05_can_build_the_decoy_from_its_starting_structures`). Footprints are the art brief's. The mission structures (`relay_transmitter`,
+from the start (`f1_m05_can_build_the_decoy_from_its_starting_structures`). Footprints are the art brief's. The mission structures (`relay_transmitter`, `guarded_transmitter`,
 `fuel_depot`, `archive_building`, `bridge_segment`, `rail_spur`, `automated_gun`, `generator`,
 `unmanned_artillery`) are Neutral, cannot be built and have no prerequisites; `automated_gun` and
-`unmanned_artillery` are `Defence`, `generator` is a `PowerPlant`, the rest `None`.
+`unmanned_artillery` are `Defence`, `generator` is a `PowerPlant`, the rest `None`. WP12.9-1: the added `guarded_transmitter` record moved the shipped building-table digest from
+`0x5dd54a0da8cb4303` to `0xe55ab16221496e0b` (nothing else about the table changed).
 
 ### The ore silo (WP7.3b), approved 08-11-2026
 

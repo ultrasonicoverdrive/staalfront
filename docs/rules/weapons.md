@@ -341,6 +341,11 @@ four. Time is the reload in seconds and ticks.
 | `emplacement_gun` | 12 | 7 (28) | | 2.5 (50) | 80 | cannon | Straight | 36 | Hull | 128 |
 | `automated_gun` | 13 | 8 (32) | | 1 (20) | 4 x 5, 2 ticks apart | bullet | Instant | | Hull | 128 |
 | `battery_shell` | 14 | 12 (48) | 3 | 6 (120) | 80, splash 1.5 (full to 0.5) | shell | Arc (height 3) | 14 | Hull | 128 |
+| `transmitter_charge` | 15 | 0.5 (2) | | 1 (20) | 5000 | charge | Instant | | Hull | 8 |
+
+`transmitter_charge` (WP12.9-1) is the weapon of the demolition_engineer. Its damage type does 100 percent
+against the armor type `transmitter` and nothing against anything else, so it takes down a transmitter (400 hit
+points) in one shot and its bearer takes no other target ([`armour.md`](armour.md)).
 
 The rocket's `guide_turn` went from 4 to 8 in WP5.2, so that its turning circle (about 3.1 cells at 12 cells a
 second) is inside its range of 5 where it was larger (about 6.1); the numbers behind it are in
