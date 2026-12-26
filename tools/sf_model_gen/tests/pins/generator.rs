@@ -304,8 +304,8 @@ const PINNED: [(&str, usize, u64); 143] = [
     ),
     (
         "neutral_relay_transmitter_rubble.glb",
-        85628,
-        0x228ce156fa592a76,
+        196188,
+        0xb53047755983b7ed,
     ),
     ("neutral_rubble_1x1.glb", 32124, 0xfee9f04e3a6eb272),
     ("neutral_rubble_2x2.glb", 101620, 0x230603f423b6c4a3),

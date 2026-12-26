@@ -92,7 +92,7 @@ const FAR: [(&str, usize, usize); 157] = [
     // WP12.9-9: the new low guyed mast.
     ("neutral_relay_transmitter", 938, 114),
     ("neutral_relay_transmitter_damaged", 134, 112),
-    ("neutral_relay_transmitter_rubble", 150, 62),
+    ("neutral_relay_transmitter_rubble", 344, 126),
     ("neutral_rubble_1x1", 56, 20),
     ("neutral_rubble_2x2", 158, 20),
     ("neutral_rubble_2x3", 226, 30),

@@ -369,7 +369,13 @@ pub fn relay_transmitter() -> Model {
 /// A broken length of the mast lying along X: `len` long, its axis `y` high, round the origin.
 fn fallen_girder(lod: Lod, len: i32, y: i32, paint: Mat) -> Mesh {
     let w = 260;
-    let sections = if lod.has(0) { 4 } else { 2 };
+    let sections = if lod.has(0) {
+        4
+    } else if lod.has(1) {
+        2
+    } else {
+        1
+    };
     let corners = [(-w, -w), (w, -w), (w, w), (-w, w)];
     let mut m = Mesh::new();
     for s in 0..sections {
@@ -390,9 +396,6 @@ fn fallen_girder(lod: Lod, len: i32, y: i32, paint: Mat) -> Mesh {
 pub fn relay_transmitter_rubble() -> Model {
     let mut m = derive_as(&relay_transmitter(), Stage::Heavy, 200, "_rubble", 60);
     for (lod, root) in Lod::ALL.into_iter().zip(&mut m.lods) {
-        if !lod.has(1) {
-            continue;
-        }
         let Some(body) = root.children.iter_mut().find(|n| n.name == "body") else {
             continue;
         };
@@ -403,11 +406,13 @@ pub fn relay_transmitter_rubble() -> Model {
                 .turned_y(1)
                 .moved([1100, 0, -500]),
         );
-        body.mesh.add(
-            side_dish(lod, 550)
-                .map(|[x, y, z]| [-y, x, z])
-                .moved([-1100, 900, -900]),
-        );
+        if lod.has(1) {
+            body.mesh.add(
+                side_dish(lod, 550)
+                    .map(|[x, y, z]| [-y, x, z])
+                    .moved([-1100, 900, -900]),
+            );
+        }
     }
     m
 }
