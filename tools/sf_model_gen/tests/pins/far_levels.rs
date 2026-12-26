@@ -1,6 +1,6 @@
 //! WP11.6r review: the shape round's rules (bevels, segments, smooth normals) are LOD0 only, so
 //! the far levels of every file keep the triangle counts they had on main before the round
-//! (bb7f284, WP11.6c), except the two marked rows. A recipe change that moves a far level on purpose updates this table.
+//! (bb7f284, WP11.6c), except the marked rows. A recipe change that moves a far level on purpose updates this table.
 
 /// (stem, LOD1, LOD2) triangles on main bb7f284.
 const FAR: [(&str, usize, usize); 157] = [
@@ -89,9 +89,10 @@ const FAR: [(&str, usize, usize); 157] = [
     ("neutral_generator_rubble", 130, 42),
     ("neutral_rail_spur", 106, 70),
     ("neutral_rail_spur_destroyed", 109, 31),
-    ("neutral_relay_transmitter", 590, 178),
-    ("neutral_relay_transmitter_damaged", 198, 176),
-    ("neutral_relay_transmitter_rubble", 177, 89),
+    // WP12.9-9: the new low guyed mast.
+    ("neutral_relay_transmitter", 938, 114),
+    ("neutral_relay_transmitter_damaged", 134, 112),
+    ("neutral_relay_transmitter_rubble", 344, 126),
     ("neutral_rubble_1x1", 56, 20),
     ("neutral_rubble_2x2", 158, 20),
     ("neutral_rubble_2x3", 226, 30),

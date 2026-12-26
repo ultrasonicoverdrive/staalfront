@@ -1323,3 +1323,31 @@ fn every_solid_of_the_kit_faces_outward_and_has_no_zero_area_triangle() {
         }
     }
 }
+
+/// WP12.9-9: the relay transmitter is a low, slim mast: nothing above 12 m in any state (it was
+/// about 22 m), and the whole one reaches it (the whip and its lamp).
+#[test]
+fn the_relay_transmitter_stays_under_twelve_metres() {
+    let top = |m: &Model| {
+        m.lods[0]
+            .children
+            .iter()
+            .flat_map(|n| n.world_tris())
+            .flat_map(|t| t.v.map(|p| p[1]))
+            .max()
+            .expect("triangles")
+    };
+    let mut seen = 0;
+    for m in models()
+        .iter()
+        .filter(|m| m.stem.starts_with("neutral_relay_transmitter"))
+    {
+        let t = top(m);
+        assert!(t <= 12_000, "{}: {t} mm", m.stem);
+        if m.stem == "neutral_relay_transmitter" {
+            assert_eq!(t, 12_000);
+        }
+        seen += 1;
+    }
+    assert_eq!(seen, 3, "whole, damaged, rubble");
+}

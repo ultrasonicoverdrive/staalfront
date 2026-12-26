@@ -291,7 +291,7 @@ impl Mesh {
         self.tris.is_empty()
     }
 
-    fn map(mut self, f: impl Fn(P) -> P) -> Self {
+    pub(crate) fn map(mut self, f: impl Fn(P) -> P) -> Self {
         for t in &mut self.tris {
             for v in &mut t.v {
                 *v = f(*v);
