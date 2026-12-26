@@ -770,7 +770,6 @@ fn every_role_is_wired_to_its_art_set() {
         ("meridian", "light_tank"),
         ("veyran", "defence_tower"),
         ("veyran", "light_tank"),
-        ("veyran", "power_plant"),
         ("veyran", "harvester"),
         ("meridian", "heavy_tank"),
         ("veyran", "heavy_tank"),
@@ -780,7 +779,8 @@ fn every_role_is_wired_to_its_art_set() {
         ("veyran", "repair_truck"),
     ];
     let infantry = ["rifleman", "rocket_trooper", "engineer", "scout"];
-    // WP11.12l-2: the first player structure of set v6, a role of one faction (the Veyran one stays set v5).
+    // WP11.12l-2: the first player structure of set v6, a role of one faction.
+    // WP11.14v1: the Veyran power plant is the first Veyran structure of set v6.
     let v6_pairs = [
         ("veyran", "power_plant"),
         ("meridian", "construction_center"),
@@ -945,11 +945,12 @@ fn every_role_is_wired_to_its_art_set() {
     // WP11.13a: and the rifleman of both factions (2 more, out of the v3 count).
     // WP11.13b-1: and the rocket trooper, engineer and scout of both factions (6 more, likewise).
     // WP11.13b-2: and the seven roles of one side (six out of the v3 count, the heavy gun team out of the v5 count).
+    // WP11.14v1: and the Veyran power plant (1 more; it leaves the v5 pairs).
     // WP12.9-1: and the demolition_engineer, which is drawn with the Meridian engineer's file (1 more).
     // WP12.9-1: the guarded_transmitter names the relay_transmitter's set v5 file (1 more in the v5 count).
     assert_eq!(
         counted[3],
-        10 + 6 + 1 + 2 + 1 + 3 + 2 + 6 + 7 + 1,
+        10 + 6 + 1 + 2 + 1 + 3 + 2 + 6 + 7 + 1 + 1,
         "the set v6 files"
     );
     assert_eq!(

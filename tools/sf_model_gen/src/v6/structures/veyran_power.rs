@@ -573,7 +573,8 @@ pub fn build(cx: &Ctx) -> Built {
     cands.push(stencil(lod.0, -3300, 3300, 1100, 1100, APRON + 20, team));
     if !cx.bare {
         for &z in &[-600, 1950, 4650] {
-            cands.push(stencil(lod.0, -3300, z - 110, 1500, 220, 2115, team));
+            // The band's slant reaches 1.6 x its depth: 130 stays on the 220 cap.
+            cands.push(stencil(lod.0, -3300, z - 110, 1500, 130, 2115, team));
         }
         cands.push(stencil(
             lod.0,

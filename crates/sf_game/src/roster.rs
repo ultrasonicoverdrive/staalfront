@@ -2637,8 +2637,8 @@ mod tests {
         assert_eq!(by_unit_wreck_kind(63), Kind(0xFF3F));
     }
 
-    /// WP11.14l-5, on the shipped roster: each Meridian structure with a ruin leaves it, another faction and a
-    /// structure without a ruin the rubble of the footprint.
+    /// WP11.14l-5, on the shipped roster: each Meridian structure with a ruin leaves it, and the Veyran power plant
+    /// (WP11.14v1) its own; every other Veyran structure and a structure without a ruin the rubble of the footprint.
     #[test]
     fn a_destroyed_structure_leaves_its_own_ruin_else_the_rubble_of_its_footprint() {
         let (defs, roster) = built(true);
@@ -2673,13 +2673,23 @@ mod tests {
         .into_iter()
         .enumerate()
         {
-            assert_eq!(of(unit, meridian).0, ruin_wreck_kind(i), "{unit}");
+            // The kinds are numbered in the order of `ruins`: the Veyran power plant sits third.
+            let meridian_index = if i < 2 { i } else { i + 1 };
+            assert_eq!(
+                of(unit, meridian).0,
+                ruin_wreck_kind(meridian_index),
+                "{unit}"
+            );
             let (kind, rubble) = of(unit, veyran);
-            assert_eq!(kind, rubble, "{unit}");
+            if unit == "power_plant" {
+                assert_eq!(kind, ruin_wreck_kind(2), "{unit}");
+            } else {
+                assert_eq!(kind, rubble, "{unit}");
+            }
         }
         let (kind, rubble) = of("defence_tower", meridian);
         assert_eq!(kind, rubble);
-        assert!(roster.wreck_looks().any(|(k, _)| k == ruin_wreck_kind(6)));
+        assert!(roster.wreck_looks().any(|(k, _)| k == ruin_wreck_kind(7)));
         assert_eq!(ruin_wreck_kind(0), Kind(0xFF40));
         assert_eq!(ruin_wreck_kind(63), Kind(0xFF7F));
     }
