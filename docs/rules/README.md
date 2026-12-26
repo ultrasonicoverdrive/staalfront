@@ -66,7 +66,7 @@ Phases 0 and 1 contain no gameplay; game rules start in phase 2 (PLAN.md §3).
 | [`mission.md`](mission.md) | The mission file: the match file plus goals per player, zones, variables, teams and triggers. | WP10.1a |
 | [`triggers.md`](triggers.md) | Triggers in the simulation: the runtime of a mission's triggers in `sf_sim::triggers`. | WP10.2a, WP10.2b, WP10.2e, WP10.3a, WP12.8-2 |
 | [`mission_f1_m01.md`](mission_f1_m01.md) | Campaign mission F1-M01, version 1: its map and the generator with natural outlines, the ways into the camp, the patrol and the later groups, the triggers, the win and the loss, and where it differs from the mission document. | WP12.8-1, WP12.8-5 |
-| [`mission_f1_m02.md`](mission_f1_m02.md) | Campaign mission F1-M02: its map and the generator, the cells of its zones and points, why the drainage channel is out of every sight, and where the map differs from the mission document. | WP12.9-4 |
+| [`mission_f1_m02.md`](mission_f1_m02.md) | Campaign mission F1-M02: its map and the generator, and the mission file (sides, teams, triggers by the design's codes, what a player meets, what is left out). | WP12.9-4, WP12.9-5 |
 | [`light_look.md`](light_look.md) | The light of the world (`light_look.ron`), presentation only. | WP11.11b |
 | [`msaa.md`](msaa.md) | MSAA 4x on the scene pass, presentation only. | WP11.11d |
 | [`ground_dress.md`](ground_dress.md) | The rock outcrops on the maps: seven models, where each stands, the open middle of a big rock, what a rock may hide, fog, budgets, colour and light, cost. | WP11.20d-1, WP11.20d-2 |

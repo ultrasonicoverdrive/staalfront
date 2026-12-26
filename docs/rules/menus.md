@@ -260,8 +260,8 @@ description's reserve (one more for the heading, two for the text) on every page
 | Not built yet | the campaign file names no mission file for it (`mission: None`), whatever was won |
 | Cannot be played | its turn has come, but its file or its map fails the checks the game makes at the start (`campaign_list::check_mission`); the reason is on stderr, never on the screen |
 
-(`campaign_list::rows`; only missions that are not locked are read, once when the screen opens.) Today only F1-M01 has a mission file ([`mission_f1_m01.md`](mission_f1_m01.md)); the
-other nine say "Not built yet".
+(`campaign_list::rows`; only missions that are not locked are read, once when the screen opens.) Today F1-M01 and F1-M02 have a mission file ([`mission_f1_m01.md`](mission_f1_m01.md),
+[`mission_f1_m02.md`](mission_f1_m02.md)); the other eight say "Not built yet".
 
 **Start** plays the mission file as `--match <file>` would, with no computer level (`Runner::start_mission`, then `Runner::play_mission`, then `begin_with`). A mission that
 does not start after all brings the list back, which says "This mission cannot be played". **The place of the briefing is `Runner::start_mission`**: a later
