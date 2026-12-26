@@ -179,8 +179,9 @@ direct damage of a point shot), `projectiles.rs` (`launch_at_point`, a point tar
 
 ## Props on the maps (WP11.14g)
 
-The matches a player starts (`m1`, `m1_ai`, `m2_ai`) name `props.ron` in the directory of their map. Nobody writes those files by hand: the
-example `gen_map_props` scatters them from one rules file. The duels (`m1_duel`, `m2_duel`) and every `ai_*` scenario stay without props,
+The matches a player starts (`m1`, `m1_ai`, `m2_ai` and, since WP15.1h, `m3_ai`, `m4_ai`, `m5_ai` and `m7_ai`; `m6` is bare, see
+[`maps.md`](maps.md) "With props") name `props.ron` in the directory of their map. Nobody writes those files by hand: the
+example `gen_map_props` scatters them from one rules file. The duels (`m1_duel` to `m7_duel`) and every `ai_*` scenario stay without props,
 because their results are pinned.
 
 Code: `tools/sf_headless/examples/gen_map_props.rs`. Data: `assets/design/map_props.ron` (the rules, the seeds, the list of maps; every number has
@@ -212,7 +213,8 @@ on; loose rock at the foot of rock ground, in lumps; copses. The seed tries 60 p
 **Routes.** The tool finds them on the bare map: two between every two start positions, the second at least 9 cells from the middle third of the first
 (so both ways round the lake of m1 and both bridges of m2), and one from a start position to every ore field that is not more than one and a half
 times as far as from the nearest start position. The test drives a vehicle that needs three cells of ground and two cells free of props on every side
-and reaches every start position and every ore cell, also with either way shut.
+and reaches every start position and, with props, every ore cell that it reaches on the bare map (without any prop 2 ore cells of `m3`, 4 of `m4`, 2 of `m5` and
+20 of `m7` are out of its reach), also with either way shut.
 
 **Before a base.** The computer player halts its attack 14 cells short of its target on the straight line from its own army (`ai.md` G2). A wood stood
 there on the first m1 (pine wood at (34, 51)): of 100 games between two computer players the site behind it won 64, the other 18, and 18 had no winner.
@@ -246,16 +248,19 @@ the word for a map whose terrain does not have that symmetry. m1 has none: both 
   across it without being the same plot is left out too (a half turn keeps its old behaviour, so that m2 does not change). A ploughed
   plot that is its own image is listed once.
 
-No map with props is mirrored yet: `tests/map_props.rs` runs both mirrors on small made-up maps and `MirrorNorthSouth` on the terrain of `m4`
-in memory (nothing is written).
+`m4` is mirrored north to south and has props (WP15.1h). `tests/map_props.rs` also runs both mirrors on small made-up maps.
 
 | Map | Props | Trees | Hedge, fence, wall | Houses | Rock | Cells taken |
 |---|---|---|---|---|---|---|
 | m1 (96 x 96) | 705 | 480 | 148 | 6 | 71 | 741 of 9,216 |
 | m2 (112 x 112) | 1,012 | 640 | 172 | 4 | 196 | 1,076 of 12,544 |
+| m3 (96 x 96) | 668 | 394 | 238 | 4 | 32 | 684 of 9,216 |
+| m4 (96 x 96) | 804 | 518 | 174 | 4 | 108 | 838 of 9,216 |
+| m5 (112 x 112) | 800 | 582 | 184 | 4 | 30 | 816 of 12,544 |
+| m7 (224 x 224) | 3,346 | 2,328 | 762 | 24 | 232 | 3,496 of 50,176 |
 
 **The other loader.** `sf_headless` builds the world of a recorded game or a tournament itself (`scenario/game.rs`); it reads the props file of the match in
-the same place of the order as the game (last). The rules of the world of these three
+the same place of the order as the game (last). The rules of the world of these seven
 matches changed with their props, so what was made before does not fit any more, and the game says so. A save, and the replay of a save, is refused by its
 rules digest ("the save is of another game: other rules or assets"). A record (`--record`) has no digest of the rules; it has a number for its props since this
 package (`game.props`, `hitch_log.md` "The command record") and is refused when that is missing or another one. A change of any other rule is still not noticed in a record.

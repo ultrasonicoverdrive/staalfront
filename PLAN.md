@@ -682,6 +682,7 @@ See §9 for the design.
   - WP15.1e (12-2026): `m6` searched again with the computer player of WP9.7a: 48.8 % for site 0 over 800 fresh games, 4.6 % undecided (12.1 % before). Only the outlines changed. Measure again once the props stand on it.
   - WP15.1f (12-2026): `m2` even between its start sites: one ore field of each base moved two cells, 53.5 % for the north-west over 800 fresh games with the props (70.6 % before), 6.6 % undecided (`docs/rules/match.md` "The map m2").
   - WP15.1g (12-2026): `m4` measured again: 53.9 % for the south start over 800 fresh games, 1.9 % undecided, inside the target, map unchanged (`docs/rules/maps.md`). The lean of `m2` without its props (61.8 %) looked into, not repaired: the computer does not build the same base on the two sites (`docs/rules/match.md` "Why the bare map leans").
+  - WP15.1h (12-2026): trees, farms, hedges and rocks on `m3`, `m4`, `m5` and `m7`; `m6` stays bare (60.0 % for one site with props). `m3` is outside the fairness target with props (42.6 %), accepted for now (`docs/rules/maps.md` "With props"). Open: the first view of `m3` is nearly bare.
 - Balance rounds with headless AI tournaments + own play sessions.
   - WP15.2a Refinery storage 2000 to 4000 and the defence cutoff from any shortage to 700 permille power (decisions Tijmen 18-12-2026; data edits plus re-pins). Planned, no branch yet.
   - WP15.2b Economy probe (headless) and a budget doc, run before and after WP15.2a; the ore amount is decided from its two tables. Planned, no branch yet.

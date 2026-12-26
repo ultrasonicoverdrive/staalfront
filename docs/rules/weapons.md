@@ -108,16 +108,14 @@ the two `body` diameters (`units.md`; a structure or an object counts 0). The mi
 it. One helper, `weapons::reach_to`, gives the distance for the arrival of `Order::Attack` and a chase, the fire
 check (`in_reach`) and target choice (`Arsenal::best_against`), so a unit that has arrived can fire. Why: the
 crowd pass holds two bodies at the sum of their radii, and a body wider than the size kept a short weapon out
-of its own range: a demolition team (body 0.5) rests 1.32 cells from a harvester (size 1.5, body 2.2), its
-satchel charge (range 0.5) reached 1.25. With the rule it reaches 1.35. Of the shipped weapons only the satchel
-charge is short enough for the rule to matter, and only against the harvester (worked out over every shipped
-`size`/`body` pair: every other pair gives `range + radius >= contact`). Force fire on the ground or on a prop (`Order::AttackGround`, `Order::AttackProp`) does not use the
+of its own range: with the satchel charge at range 0.5 (until WP4.5-fix) a demolition team rested 1.32 cells from a
+harvester and reached 1.25. No shipped weapon is short enough for the rule to matter now. Force fire on the ground or on a prop (`Order::AttackGround`, `Order::AttackProp`) does not use the
 rule: it walks to `range + edge` (the prop's edge, 0 for the ground), without the contact term.
 Known gap: the area a unit scans for a target of its own (`best_target`, `crates/sf_sim/src/targeting.rs`) is
 the farthest range of its weapons plus the widest radius of any kind that can be hurt
 (half the `size`, for a structure half the shorter side of its footprint); the contact distance is not in it.
-That is safe with the shipped data only (the satchel charge: 0.5 + 2.0 of a 4 x 5 structure is more than the
-contact 1.35 with the harvester), not by construction: a short weapon against a much wider body
+That is safe with the shipped data only,
+not by construction: a short weapon against a much wider body
 could be in reach by contact and still lie outside the scan. Since WP0.109 a test holds it for the shipped data:
 `sf_sim::scan_shortfalls` lists every shooter/target pair whose contact distance lies beyond the scan
 (`Arsenal::scan_reach`, the same number `best_target` uses), and
@@ -331,7 +329,7 @@ four. Time is the reload in seconds and ticks.
 | `long_rifle` | 2 | 8 (32) | | 3 (60) | 40 | precision | Instant | | Hull | 8 |
 | `pistol` | 3 | 3 (12) | | 1 (20) | 4 | bullet | Instant | | Hull | 8 |
 | `carbine` | 4 | 3 (12) | | 0.8 (16) | 5 | bullet | Instant | | Hull | 8 |
-| `satchel_charge` | 5 | 0.5 (2) | | 1 (20) | 5000 | demolition | Instant | | Hull | 8 |
+| `satchel_charge` | 5 | 1.5 (6) | | 1 (20) | 5000 | demolition | Instant | | Hull | 8 |
 | `cannon` | 6 | 5 (20) | | 2 (40) | 35 | cannon | Straight | 30 | Turret | 8 |
 | `twin_cannon` | 7 | 5 (20) | | 2 (40) | 2 x 30, 5 ticks apart | cannon | Straight | 30 | Turret | 8 |
 | `howitzer` | 8 | 10 (40) | 3 | 5 (100) | 90, splash 1.5 (full to 0.5) | shell | Arc (height 3) | 14 | Turret | 8 |
@@ -343,10 +341,14 @@ four. Time is the reload in seconds and ticks.
 | `battery_shell` | 14 | 12 (48) | 3 | 6 (120) | 80, splash 1.5 (full to 0.5) | shell | Arc (height 3) | 14 | Hull | 128 |
 | `transmitter_charge` | 15 | 0.75 (3) | | 1 (20) | 5000 | charge | Instant | | Hull | 8 |
 
-`transmitter_charge` has range 0.75, not the satchel's 0.5 (WP12.9-5). A route to a structure ends in the middle of a
-cell beside it, and for a 2 x 2 structure that is 1.58 cells from its middle, past a reach of 1 + 0.5: on the map of
-F1-M02 an engineer ordered onto the mast stood there for ever. The sim's walk is as it was; a satchel
-(`demolition_team`) has the same limit.
+A route to a structure ends in the middle of a cell beside it, and there the unit stays: the range of a weapon that
+must reach from that cell covers it. For a 2 x 2 structure the cell is 1.58 cells from its middle, so
+`transmitter_charge` has range 0.75 (WP12.9-5). `satchel_charge` has 1.5 (WP4.5-fix): a demolition team attacks any
+structure, and the farthest side cell of a shipped one (4 x 5) is 1.35 cells from its edge. At 0.5 the team stood
+there for ever from 198 of 292 starts around a 1 x 1, 2 x 2 and 3 x 4 structure (a measurement on those three
+sizes; `demolition_charge.rs` runs 520 starts over five). The 1.5 also applies against units (reach 1.7 against
+infantry, was 0.7; 2.25 against a heavy tank or harvester, was 1.25), and the team is not used up by its charge
+(`consumed_on_use` is not yet read by the sim).
 
 `transmitter_charge` (WP12.9-1) is the weapon of the demolition_engineer. Its damage type does 100 percent
 against the armor type `transmitter` and nothing against anything else, so it takes down a transmitter (400 hit
