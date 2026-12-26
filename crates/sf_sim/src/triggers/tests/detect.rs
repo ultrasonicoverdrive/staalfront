@@ -6,6 +6,7 @@ use super::*;
 use crate::orders::Order;
 use crate::save::outcome_tests::{self as ot, BARN, RIFLEMAN};
 use crate::save::tests::settled;
+use crate::terrain::NO_CELL;
 use crate::vision::VisionRules;
 use crate::weapons::{Loadout, WeaponTable};
 
@@ -405,10 +406,14 @@ fn a_save_in_an_episode_and_in_a_pause_goes_on_the_same() {
     f.show(true);
     let start = f.w.tick().0;
     f.run(20);
+    let covered = f.w.save_coverage();
+    assert!(covered.contains(&"detect.seen"), "{covered:?}");
     reload(&mut f);
     // The episode goes on: the count comes in its fortieth tick.
     assert_eq!(f.next_count(100), start + 39);
     f.run(10);
+    let covered = f.w.save_coverage();
+    assert!(covered.contains(&"detect.last"), "{covered:?}");
     reload(&mut f);
     f.show(false);
     f.run(1);
@@ -438,4 +443,138 @@ fn a_detection_state_that_cannot_be_is_refused() {
     assert_eq!(broken(|d, _| d.seen = 42), refused);
     assert_eq!(broken(|d, now| d.last = Some(Tick(now.0 - 1))), Ok(()));
     assert_eq!(broken(|d, now| d.last = Some(now)), refused);
+}
+
+/// Every `Detected` event has its own state, in file order over all triggers, and a trigger that is done
+/// keeps its place. Mutations: `detect_at += 1` or `detect_next += ..` dropped, or the latter moved below
+/// the skip of a done trigger.
+#[test]
+fn each_detected_event_keeps_its_own_state() {
+    let trigger_rules = || {
+        rules(
+            &[0, 0],
+            vec![
+                trig(Lifetime::Once, &[detected(10, 0)], &[], &[add(0, 1)]),
+                trig(
+                    Lifetime::Persistent,
+                    &[detected(40, 0), detected(80, 0)],
+                    &[],
+                    &[add(1, 1)],
+                ),
+            ],
+        )
+    };
+    let world = || {
+        seeing(bare_world(ot::weapons()))
+            .with_triggers(trigger_rules())
+            .unwrap()
+    };
+    let mut f = field(detected(10, 0));
+    // The same field under these rules.
+    let mut w = world();
+    for (p, x) in [(P0, 1), (P1, 20), (P2, 38)] {
+        ot::place(&mut w, 0, HQ, p, x, 39);
+    }
+    spawn(&mut w, BY, 20, 10);
+    spawn(&mut w, IN, 20, 30);
+    w.step();
+    w.step();
+    let e = &w.entities;
+    let scout = (0..e.len())
+        .find(|&i| e.alive[i] && e.owner[i] == IN && e.kind[i] == RIFLEMAN)
+        .unwrap();
+    f.scout = EntityId::new(scout as u32, e.generation[scout]);
+    f.w = w;
+    f.show(true);
+    let start = f.w.tick().0;
+    let mut counts = Vec::new();
+    for _ in 0..120 {
+        let tick = f.w.tick().0;
+        if tick == start + 20 {
+            let w = std::mem::replace(&mut f.w, world());
+            let bytes = settled(w).save().unwrap();
+            f.w = World::restore(world(), &bytes).unwrap();
+        }
+        let before = f.w.trigger_variables().to_vec();
+        f.w.step();
+        if f.w.trigger_variables() != before {
+            counts.push((tick - start, f.w.trigger_variables().to_vec()));
+        }
+    }
+    assert_eq!(
+        counts,
+        [(9, vec![1, 0]), (39, vec![1, 1]), (79, vec![1, 2])]
+    );
+}
+
+/// With no pause the event happens in every tick it is true, not only on an edge. Mutation:
+/// `happened |= level` left out of the `Detected` arm.
+#[test]
+fn without_a_pause_hits_in_two_ticks_count_twice() {
+    let mut f = field(detected(40, 0));
+    let (first, guard) = (f.scout, f.guard);
+    let pos = Vec2::new(Fx::from_int(19) + Fx::HALF, Fx::from_int(30) + Fx::HALF);
+    let tick = f.w.tick();
+    let command = Command::SpawnUnit {
+        kind: RIFLEMAN,
+        pos,
+        owner: IN,
+    };
+    f.w.schedule(tick, P0, command).unwrap();
+    f.w.step();
+    f.w.step();
+    let e = &f.w.entities;
+    let i = (0..e.len())
+        .rfind(|&i| e.alive[i] && e.owner[i] == IN && e.kind[i] == RIFLEMAN)
+        .unwrap();
+    let second = EntityId::new(i as u32, e.generation[i]);
+    assert_ne!(first, second);
+    f.put(first, 20, 5);
+    f.put(second, 19, 6);
+    f.order(IN, first, Order::Attack(guard));
+    f.w.step();
+    assert_eq!(f.count(), 1, "the first hit");
+    f.order(IN, second, Order::Attack(guard));
+    f.w.step();
+    assert_eq!(
+        f.count(),
+        2,
+        "the hit of the next tick, though the level did not fall"
+    );
+}
+
+/// The restore bound of `seen` against the ticks that ran. Mutation: `d.seen <= now` left out.
+#[test]
+fn a_sighting_longer_than_the_game_is_refused() {
+    let event = detected(1_000, 400);
+    let broken = |extra: u64| {
+        let mut f = field(event);
+        f.run(5);
+        let now = f.w.tick().0;
+        f.w.triggers.as_mut().unwrap().detect[0].seen = u32::try_from(now + extra).unwrap();
+        let bytes = f.w.save().unwrap();
+        World::restore(fresh(event, ot::weapons()), &bytes).map(|_| ())
+    };
+    assert_eq!(broken(0), Ok(()));
+    assert_eq!(
+        broken(1),
+        Err(SaveError::Corrupt(
+            "a detection state that does not fit its event"
+        ))
+    );
+}
+
+/// Only units are sighted. Mutation: `e.cell[i] == NO_CELL` left out of `sights_unit`.
+#[test]
+fn a_structure_of_the_intruder_in_sight_does_not_count() {
+    let mut f = field(detected(40, 400));
+    let tick = f.w.tick().0;
+    ot::place(&mut f.w, tick, BARN, IN, 21, 10);
+    f.run(100);
+    let e = &f.w.entities;
+    let standing = (0..e.len()).any(|i| {
+        e.alive[i] && e.owner[i] == IN && e.cell[i] != NO_CELL && e.pos[i].x.floor_int() == 21
+    });
+    assert!(standing, "the barn stands next to the guard");
+    assert_eq!(f.count(), 0);
 }
