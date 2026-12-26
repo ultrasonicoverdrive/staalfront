@@ -742,14 +742,6 @@ impl SpriteTable {
             add(&mut u, format!("death {c:?}"), &b.pieces);
         }
         u.push(("flames.trail".into(), self.flames.trail.entry.as_str()));
-        for (at, i) in [
-            ("working.chimney", &self.working.chimney),
-            ("working.steam", &self.working.steam),
-        ] {
-            u.push((at.into(), i.emitter.entry.as_str()));
-        }
-        u.push(("working.vent".into(), self.working.vent.entry.as_str()));
-        u.push(("working.glow".into(), self.working.glow.as_str()));
         u.push(("projectile".into(), self.projectile.entry.as_str()));
         for (at, f) in [
             ("flames.damage_vehicle", &self.flames.damage_vehicle),
@@ -761,6 +753,14 @@ impl SpriteTable {
                 u.push((format!("{at} emitter"), e.entry.as_str()));
             }
         }
+        for (at, i) in [
+            ("working.chimney", &self.working.chimney),
+            ("working.steam", &self.working.steam),
+        ] {
+            u.push((at.into(), i.emitter.entry.as_str()));
+        }
+        u.push(("working.vent".into(), self.working.vent.entry.as_str()));
+        u.push(("working.glow".into(), self.working.glow.as_str()));
         u
     }
 
