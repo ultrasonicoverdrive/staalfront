@@ -261,6 +261,15 @@
     ),
     // The shared yard pieces of the vehicle factory and the barracks (11.12l-3, src/v6/structures/yard.rs). Millimetres;
     // a triple is per level. Own frames, standing on y = 0.
+    // The shared Veyran shells (WP11.14v0): concrete wall, board-form lift, corner chamfer, parapet; buttress
+    // (width, depth at foot and top, pitch), plinth, crimson trim, plate seam (pitch, width) and rivet (size, pitch),
+    // saw-tooth rise, lattice gantry (leg width foot and top, chord radius, bay height, girder depth).
+    veyran: (
+        wall_mm: 450, lift_mm: 750, chamfer_mm: 1100, parapet_mm: 550,
+        buttress_mm: (600, 750, 250, 2800), plinth_mm: (700, 180), trim_mm: (130, 60),
+        plate_mm: (1100, 60, 70, 360), tooth_rise_mm: 1300,
+        lattice_mm: (900, 650, 70, 850, 800),
+    ),
     yard: (
         // A corrugated barrel vault: arc segments, sheet course length along the vault, rib pitch and radius, sheet
         // thickness, the tone of every other course (the laps read as bands).

@@ -18,6 +18,57 @@ pub struct ExtraMaterial {
     pub surface: String,
 }
 
+/// The measures of the shared Veyran shells (WP11.14v0, `veyran.rs`): concrete hall, plate shed, lattice gantry.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct VeyranShell {
+    /// Concrete wall thickness, board-form lift height, chamfer of the corners, parapet height.
+    pub wall_mm: i32,
+    pub lift_mm: i32,
+    pub chamfer_mm: i32,
+    pub parapet_mm: i32,
+    /// Buttress width, depth at the foot and at the top, pitch along a wall.
+    pub buttress_mm: (i32, i32, i32, i32),
+    /// Plinth height and how far it stands out.
+    pub plinth_mm: (i32, i32),
+    /// Crimson trim: height and how far it stands out.
+    pub trim_mm: (i32, i32),
+    /// Plate seam pitch and width, rivet size and pitch.
+    pub plate_mm: (i32, i32, i32, i32),
+    /// Rise of one saw tooth.
+    pub tooth_rise_mm: i32,
+    /// Lattice gantry: leg width at the foot and top, chord radius, bay height, girder depth.
+    pub lattice_mm: (i32, i32, i32, i32, i32),
+}
+
+impl VeyranShell {
+    /// The faults of the measures, each naming its field.
+    pub fn check(&self) -> Vec<String> {
+        let b = self.buttress_mm;
+        let l = self.lattice_mm;
+        let p = self.plate_mm;
+        [
+            ("wall_mm", self.wall_mm > 0),
+            ("lift_mm", self.lift_mm >= 200),
+            ("chamfer_mm", self.chamfer_mm > self.wall_mm),
+            ("parapet_mm", self.parapet_mm > 0),
+            ("buttress_mm", b.0 > 0 && b.2 > 0 && b.1 >= b.2 && b.3 > b.0),
+            ("plinth_mm", self.plinth_mm.0 > 0 && self.plinth_mm.1 > 0),
+            ("trim_mm", self.trim_mm.0 > 0 && self.trim_mm.1 > 0),
+            ("plate_mm", p.0 > p.1 && p.1 > 0 && p.2 > 0 && p.3 > p.2),
+            ("tooth_rise_mm", self.tooth_rise_mm > 0),
+            (
+                "lattice_mm",
+                l.0 >= l.1 && l.1 > 0 && l.2 > 0 && l.3 > 0 && l.4 > 0,
+            ),
+        ]
+        .into_iter()
+        .filter(|&(_, ok)| !ok)
+        .map(|(f, _)| format!("veyran.{f}: out of range"))
+        .collect()
+    }
+}
+
 /// The team colour rules.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -1301,6 +1352,7 @@ pub struct Config {
     pub pieces: Pieces,
     pub construction_center: Center,
     pub yard: Yard,
+    pub veyran: VeyranShell,
     pub vehicle_factory: Factory,
     pub barracks: Barracks,
     pub refinery: Refinery,
@@ -1813,6 +1865,7 @@ impl Config {
         e.extend(check_l3(&c));
         e.extend(check_l4(&c));
         e.extend(check_l5(&c));
+        e.extend(c.veyran.check());
         e.extend(super::ruin::check(&c.ruin, c.cell_mm));
         e.extend(super::remains::check(&c.remains, |id| {
             let r = c.records.iter().find(|r| r.id == id)?;

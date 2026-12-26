@@ -1454,7 +1454,7 @@ fn set_down(mut m: Mesh, at: [i32; 2], ground: i32, foot: (i32, i32)) -> Mesh {
 /// ([`ruin::rubble_bed`]) that spills `spill_mm` past the walls, inside the footprint.
 fn rubble(set: &Setup, whole: &Built, vols: &[(P, P)], lod: Lod) -> Mesh {
     let w = &set.c.states.wreckage;
-    let kind = match set.c.record(set.s.record).wreck {
+    let kind = match wreck_of(set) {
         Wreck::Masonry => &w.heavy,
         Wreck::Timber => &w.timber,
     };
@@ -1472,7 +1472,7 @@ pub(super) fn rubble_of(
 ) -> Mesh {
     let w = &set.c.states.wreckage;
     let foot = set.half();
-    let wreck = set.c.record(set.s.record).wreck;
+    let wreck = wreck_of(set);
     let mut m = Mesh::new();
     for (vi, (lo, hi)) in vols.iter().enumerate() {
         let frame = whole.frames.iter().find(|f| f.vol == vi);
@@ -1715,7 +1715,7 @@ fn broken(set: &Setup, lod: Lod) -> Parts {
     }
     m.add(frame(set, &b, &vols, &cut_cells, lod, whole.ground));
     m.add(ribs(set, &b, &vols, &cut_cells, lod, whole.ground));
-    if set.c.record(set.s.record).wreck == Wreck::Timber {
+    if wreck_of(set) == Wreck::Timber {
         m.add(sheets(set, &whole, &vols, &cut_cells, lod));
     }
     m.add(rubble(set, &whole, &vols, lod));
@@ -1747,4 +1747,13 @@ fn broken(set: &Setup, lod: Lod) -> Parts {
         })
         .collect();
     (m, cands, anchors)
+}
+
+/// What a broken structure leaves inside: the record's, but a Veyran house is concrete and plate on any record
+/// (WP11.14v0): no timber in it.
+fn wreck_of(set: &Setup) -> Wreck {
+    match set.s.faction {
+        super::Faction::Veyran => Wreck::Masonry,
+        super::Faction::Meridian => set.c.record(set.s.record).wreck,
+    }
 }

@@ -509,3 +509,19 @@ recipe without `volumes` takes the hull of its body; the rim of the rubble and t
   on both faces and as thick as `wall.thick`; the wood that lies about is weathered (`arch_planks_old`), not charred, and
   the floor under it is not scorched. A charred timber ruin read as two black frames.
 
+
+## The Veyran shells (WP11.14v0)
+
+Shared pieces for the seven Veyran structures; none of them is in the set or the game yet. Numbers: `veyran` of
+`structures_v6.ron`. Code: `v6/structures/veyran.rs`; the two probes that show them: `veyran_probe.rs`.
+
+- **Concrete hall** (`concrete_hall`): chamfered corners, board-form lift lines and tie holes, water stains, plinth,
+  buttresses with sloped heads, hooded slit windows, a riveted gate, parapet with coping, crimson trim under it.
+- **Plate shed** (`plate_shed`): riveted grey-blue plate walls with seams, streaks and louvres, saw-tooth plate roof
+  with glazed faces away from the game camera, sloped gable parapets, rafters.
+- **Flat plate roof** (`flat_roof`) on steel purlins, plates gone by wear.
+- **Lattice gantry** (`lattice_gantry`), whole or with one tower down; `vent`, `ladder`.
+- **Rule:** a broken Veyran structure is masonry rubble whatever `wreck` its record says (no timber in a concrete or
+  plate house). Meridian keeps the record's.
+- Pictures: `SF_OUT=<dir> cargo test -p sf_model_gen --test fast -- write_the_veyran_probes --ignored`, then
+  `concept_views` with `SF_GLB` on the written files.

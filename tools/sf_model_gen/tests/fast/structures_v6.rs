@@ -1289,3 +1289,99 @@ fn write_some_structures() {
         }
     }
 }
+
+/// WP11.14v0: the two Veyran probes through the same `derive` and `paint_set` as the set; writes their files into
+/// `SF_OUT`. `SF_OUT=<dir> cargo test -p sf_model_gen --test fast -- write_the_veyran_probes --ignored`
+#[test]
+#[ignore = "writes files only; run with SF_OUT=<dir> and --ignored"]
+fn write_the_veyran_probes() {
+    use sf_model_gen::v6::structures::veyran_probe::{HALL, SHED};
+    let dir = std::path::PathBuf::from(std::env::var_os("SF_OUT").expect("set SF_OUT"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let f = fixture();
+    for s in [HALL, SHED] {
+        let (models, set) = sf_model_gen::v6::structures::paint_structure(&f.k, &f.c, &f.pal, &s);
+        for m in &models {
+            println!("{}: {:?}", m.stem, m.triangles());
+        }
+        std::fs::write(dir.join(&set.png_name), &set.png).unwrap();
+        for (name, bytes) in &set.glbs {
+            std::fs::write(dir.join(name), bytes).unwrap();
+        }
+    }
+}
+
+/// WP11.14v0: every measure of the Veyran shells as a literal, and a bad one refused with its field named.
+#[test]
+fn the_veyran_shell_measures_are_pinned_and_checked() {
+    let v = Config::shipped().veyran;
+    assert_eq!(
+        (
+            v.wall_mm,
+            v.lift_mm,
+            v.chamfer_mm,
+            v.parapet_mm,
+            v.tooth_rise_mm
+        ),
+        (450, 750, 1100, 550, 1300)
+    );
+    assert_eq!(v.buttress_mm, (600, 750, 250, 2800));
+    assert_eq!((v.plinth_mm, v.trim_mm), ((700, 180), (130, 60)));
+    assert_eq!(v.plate_mm, (1100, 60, 70, 360));
+    assert_eq!(v.lattice_mm, (900, 650, 70, 850, 800));
+    assert_eq!(v.check(), Vec::<String>::new());
+    let bad = RON.replacen(
+        "lift_mm: 750, chamfer_mm: 1100",
+        "lift_mm: 100, chamfer_mm: 1100",
+        1,
+    );
+    assert_ne!(bad, RON);
+    let e = Config::parse(&bad).expect_err("a lift of 100 mm");
+    assert!(format!("{e:?}").contains("veyran.lift_mm"), "{e:?}");
+}
+
+/// WP11.14v0: the two Veyran probes keep the harness's rules in every state and level, on the same `level` the set
+/// uses: team share in the band (finished) or between the floor and the top, no panel over the cap, inside the
+/// footprint, and a finished model within the kit's building budget.
+#[test]
+fn the_veyran_probes_keep_the_state_rules() {
+    use sf_model_gen::v6::structures::veyran_probe::{HALL, SHED};
+    let f = fixture();
+    let team = f.pal.team();
+    let (lo, hi) = f.c.team.band_permille;
+    for s in [HALL, SHED] {
+        let set = Setup {
+            k: &f.k,
+            c: &f.c,
+            pal: &f.pal,
+            s: &s,
+        };
+        let cells = f.c.record(s.record).cells;
+        for state in State::SHARED {
+            for (l, budget) in [8000, 2400, 1200].into_iter().enumerate() {
+                let (body, _) = level(&set, state, Lod(l as u8));
+                let share = team_share(&body.tris, team, 200);
+                let what = format!("{} {state:?} level {l}", s.stem());
+                let floor = if state == State::Finished {
+                    lo
+                } else {
+                    f.c.team.floor_permille
+                };
+                assert!((floor..=hi).contains(&share), "{what}: team {share}");
+                for p in team_panels(&body.tris, team) {
+                    assert!(panel_width(p) <= f.c.team.panel_cap_mm, "{what}: {p:?}");
+                }
+                let (a, b) = bounds(&body.tris);
+                let (hx, hz) = (cells.0 * f.c.cell_mm / 2, cells.1 * f.c.cell_mm / 2);
+                assert!(
+                    a[0] >= -hx && b[0] <= hx && a[2] >= -hz && b[2] <= hz,
+                    "{what}: {a:?} {b:?}"
+                );
+                let n = body.tris.len();
+                if state == State::Finished {
+                    assert!(n <= budget, "{what}: {n} triangles");
+                }
+            }
+        }
+    }
+}

@@ -26,6 +26,8 @@ pub mod rubble_paint;
 pub mod ruin;
 pub mod states;
 pub mod vehicle_factory;
+pub mod veyran;
+pub mod veyran_probe;
 pub mod yard;
 
 use crate::kit::{Lod, Mat, Material, Mesh, P};
