@@ -347,6 +347,9 @@ pub struct Renderer {
     dynamic: Vec<DynamicInstances>,
     /// `ModelSet::revision` of the extra meshes uploaded (0 = none yet).
     model_revision: u64,
+    /// A model set on its way up over several frames ([`Renderer::upload_models_step`]): its revision and how many of its
+    /// meshes are there.
+    model_upload: Option<(u64, usize)>,
     /// Which leaf mesh casts the sun shadow of which (WP11.20w-1, [`Renderer::set_cutout_casters`]), and the
     /// `shadow_level` of the foliage look it was made for.
     cutout_casters: Vec<MeshId>,
@@ -1061,6 +1064,7 @@ impl Renderer {
                 .map(|_| DynamicInstances::default())
                 .collect(),
             model_revision: 0,
+            model_upload: None,
             cutout_casters: Vec::new(),
             cutout_casters_level: 0,
             icon_pipeline,
@@ -2171,28 +2175,80 @@ impl Renderer {
     /// needed.
     pub fn set_model_meshes<M: std::borrow::Borrow<MeshData>>(&mut self, meshes: &[M]) {
         let _lap = crate::gpu::Lap::new("set_model_meshes");
+        self.begin_model_meshes();
+        for m in meshes {
+            self.push_model_mesh(m.borrow());
+        }
+        self.end_model_meshes();
+    }
+
+    /// Uploads meshes of `units`' model set until `budget` is spent (at least one), so that the set comes up over several
+    /// frames; `true` once all of it is there. Until then none of its meshes has an instance list, so none is drawn.
+    pub fn upload_models_step(&mut self, units: &Instancer, budget: std::time::Duration) -> bool {
+        let models = units.models();
+        let revision = models.revision();
+        if self.model_revision == revision {
+            return true;
+        }
+        let next = match self.model_upload {
+            Some((of, next)) if of == revision => next,
+            _ => {
+                self.begin_model_meshes();
+                // Half a set: whoever uploads the set at once must do it again.
+                self.model_revision = 0;
+                0
+            }
+        };
+        let meshes = models.extra_meshes();
+        let started = std::time::Instant::now();
+        let next = upload_batch(
+            next,
+            meshes.len(),
+            budget,
+            || started.elapsed(),
+            |i| self.push_model_mesh(std::borrow::Borrow::borrow(&meshes[i])),
+        );
+        if next < meshes.len() {
+            self.model_upload = Some((revision, next));
+            return false;
+        }
+        self.end_model_meshes();
+        self.model_revision = revision;
+        let shadow_level = self.foliage_look.cost.shadow_level;
+        self.set_cutout_casters(models.shadow_casters(shadow_level));
+        self.cutout_casters_level = shadow_level;
+        true
+    }
+
+    /// The meshes of the set in force go; the next ones are pushed one by one.
+    fn begin_model_meshes(&mut self) {
+        self.model_upload = None;
         self.meshes.truncate(BUILTIN_MESHES);
         self.cutout_casters.clear();
         // The built-in meshes use only the white texel; the old set's textures go.
         self.materials.reset();
         self.animations.reset();
-        for m in meshes {
-            let m: &MeshData = m.borrow();
-            let mut gpu = upload_mesh(&self.gpu.device, &self.gpu.queue, &mut self.materials, m);
-            if let (true, Some(anim)) = (m.is_skinned(), &m.animation) {
-                let group = self
-                    .animations
-                    .group_for(&self.gpu.device, &self.gpu.queue, anim);
-                gpu.skin = Some((
-                    crate::skin_gpu::skin_buffer(&self.gpu.device, &m.skin),
-                    group,
-                ));
-            }
-            self.meshes.push(gpu);
+        self.dynamic.truncate(BUILTIN_MESHES);
+        self.dynamic_anim.truncate(BUILTIN_MESHES);
+    }
+
+    fn push_model_mesh(&mut self, m: &MeshData) {
+        let mut gpu = upload_mesh(&self.gpu.device, &self.gpu.queue, &mut self.materials, m);
+        if let (true, Some(anim)) = (m.is_skinned(), &m.animation) {
+            let group = self
+                .animations
+                .group_for(&self.gpu.device, &self.gpu.queue, anim);
+            gpu.skin = Some((
+                crate::skin_gpu::skin_buffer(&self.gpu.device, &m.skin),
+                group,
+            ));
         }
+        self.meshes.push(gpu);
+    }
+
+    fn end_model_meshes(&mut self) {
         // Those of another model set would only take room.
         self.materials.ahead = crate::ModelMips::default();
-        self.dynamic.truncate(BUILTIN_MESHES);
         self.dynamic
             .resize_with(self.meshes.len(), DynamicInstances::default);
         self.dynamic_anim.truncate(BUILTIN_MESHES);
@@ -2202,6 +2258,8 @@ impl Renderer {
 
     /// The mip chains of the models that the next [`Renderer::set_model_meshes`] uploads, made ahead (WP11.11v).
     pub fn set_model_mips(&mut self, mips: crate::ModelMips) {
+        // A set half up is of the scene before these.
+        self.model_upload = None;
         self.materials.ahead = mips;
     }
 
@@ -4509,6 +4567,25 @@ fn msaa_color_texture(
 
 /// Upload a mesh: its vertices and indices, its UVs (or room in the shared
 /// zero buffer when it has none) and its texture through the cache.
+/// Uploads items `next..len` in order until `spent` reaches `budget`, at least one while there is one; gives the next to do.
+fn upload_batch(
+    next: usize,
+    len: usize,
+    budget: std::time::Duration,
+    spent: impl Fn() -> std::time::Duration,
+    mut upload: impl FnMut(usize),
+) -> usize {
+    let mut next = next;
+    while next < len {
+        upload(next);
+        next += 1;
+        if spent() >= budget {
+            break;
+        }
+    }
+    next
+}
+
 fn upload_mesh(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -5391,5 +5468,39 @@ mod acquire_outcome_tests {
         }
         assert!(!AcquireOutcome::Success.is_trouble());
         assert_eq!(AcquireOutcome::Timeout.name(), "timeout");
+    }
+}
+
+#[cfg(test)]
+mod upload_budget_tests {
+    use std::cell::Cell;
+    use std::time::Duration;
+
+    use super::upload_batch;
+
+    #[test]
+    fn a_frame_uploads_until_its_budget_is_spent_and_never_nothing() {
+        let ms = Duration::from_millis;
+        // Every item takes 5 ms.
+        let run = |next, budget| {
+            let spent = Cell::new(Duration::ZERO);
+            let mut done = Vec::new();
+            let to = upload_batch(
+                next,
+                7,
+                ms(budget),
+                || spent.get(),
+                |i| {
+                    spent.set(spent.get() + ms(5));
+                    done.push(i);
+                },
+            );
+            (to, done)
+        };
+        assert_eq!(run(0, 12), (3, vec![0, 1, 2]));
+        assert_eq!(run(3, 10), (5, vec![3, 4]));
+        assert_eq!(run(5, 100), (7, vec![5, 6]));
+        assert_eq!(run(0, 0), (1, vec![0]), "one at least");
+        assert_eq!(run(7, 12), (7, Vec::new()));
     }
 }

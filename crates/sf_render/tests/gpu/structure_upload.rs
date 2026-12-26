@@ -88,3 +88,33 @@ fn the_five_states_of_every_structure_upload_one_image() {
         assert!(s.cache_hits >= 1, "{stem}: {s:?}");
     }
 }
+
+/// WP11.12t: the start of a match brings the model set up over several frames. With no budget each frame takes one mesh;
+/// the set is complete only after the last, and it is then the one an upload at once makes.
+#[test]
+fn a_model_set_comes_up_over_frames_and_ends_as_one_upload_would() {
+    let loaded: Vec<LoadedModel> = STATES
+        .iter()
+        .map(|s| load(&format!("{}{s}.glb", STEMS[0])))
+        .collect();
+    let set = sf_render::glb::model_set(&loaded, &sf_render::glb::DEFAULT_SWITCH_PX).unwrap();
+    let meshes = set.extra_meshes().len();
+    assert!(meshes > 1);
+    let mut at_once = renderer();
+    at_once.set_model_meshes(set.extra_meshes());
+    let mut instancer =
+        sf_render::Instancer::new(sf_render::style::Style::embedded(), (64.0, 64.0));
+    instancer.set_models(set);
+    let mut r = renderer();
+    for frame in 1..meshes {
+        assert!(
+            !r.upload_models_step(&instancer, std::time::Duration::ZERO),
+            "{frame}"
+        );
+    }
+    assert!(r.upload_models_step(&instancer, std::time::Duration::ZERO));
+    assert_eq!(r.texture_stats(), at_once.texture_stats());
+    // And it is not made again.
+    assert!(r.upload_models_step(&instancer, std::time::Duration::ZERO));
+    assert_eq!(r.texture_stats(), at_once.texture_stats());
+}

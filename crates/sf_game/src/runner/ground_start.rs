@@ -25,6 +25,8 @@ pub(super) enum Step {
     Occlusion,
     Haze,
     Bloom,
+    /// The models, a part each frame ([`MODEL_UPLOAD_PER_FRAME`]).
+    Models,
     /// The scene, its light and the minimap.
     Scene,
     /// Everything is made but the pipelines of the ground.
@@ -50,12 +52,17 @@ impl Step {
             S::Marks => S::Occlusion,
             S::Occlusion => S::Haze,
             S::Haze => S::Bloom,
-            S::Bloom => S::Scene,
+            S::Bloom => S::Models,
+            S::Models => S::Scene,
             S::Scene => S::Pipelines,
             S::Pipelines | S::Done => self,
         }
     }
 }
+
+/// How long a frame of the start spends on uploading models before the next one is drawn (a set that is one mesh longer
+/// finishes that mesh). Not of the look: it only shapes how the loading is spread, so it is a constant.
+pub(super) const MODEL_UPLOAD_PER_FRAME: std::time::Duration = std::time::Duration::from_millis(12);
 
 /// How far the start is. A runner without a window has nothing to wait for.
 pub(super) struct Start {

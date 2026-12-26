@@ -5391,6 +5391,17 @@ impl Runner {
                     eprintln!("sf_game: bloom: {e}; drawing without it");
                 }
             }
+            Step::Models => {
+                let budget = if wait {
+                    Duration::MAX
+                } else {
+                    ground_start::MODEL_UPLOAD_PER_FRAME
+                };
+                if !renderer.upload_models_step(&self.instancer, budget) {
+                    self.renderer = Some(renderer);
+                    return;
+                }
+            }
             Step::Scene => {
                 // No game before its sound is there.
                 self.take_sound(true);
