@@ -119,7 +119,8 @@ nothing ([`targeting.md`](targeting.md)).
 * `triggers: [(name, lifetime: Once | Persistent, events, conditions, actions)]` (no owner since WP10.2e: every
   event names its player): it fires when **any** event happens and **all** conditions hold. 1 to 16 events,
   0 to 16 conditions, 1 to 16 actions. Events: `Always`, `Time(ticks)` (from the start, or from the last firing),
-  `EnterZone(zone, player)`, `Destroyed(object)`, `TeamDestroyed(team)` (WP12.8-4), `AllDestroyed(player)`, `MoneyAtLeast(player, credits)` (`>=`),
+  `EnterZone(zone, player)`, `Destroyed(object)`, `TeamDestroyed(team)` (WP12.8-4), `Detected(player, by, seen_for, pause)` (WP12.9-3: two different players, neither
+  neutral, `seen_for` 1 to 1,000,000, `pause` 0 to 1,000,000, `triggers.md`), `AllDestroyed(player)`, `MoneyAtLeast(player, credits)` (`>=`),
   `Built(player, role)`, `PowerShortage(player)`. Conditions: `VariableIs`, `VariableAtLeast`, `VariableAtMost`,
   `ObjectStanding(object)`, `TeamAlive(team)`, `MoneyAtLeast(player, credits)`. Actions: `Win`, `Lose`,
   `Message(text)`, `SpawnTeam(team, zone)`, `DisbandTeam`, `SetVariable`, `AddVariable(variable, amount)`

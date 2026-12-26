@@ -836,6 +836,17 @@ pub fn mission_triggers(
                 },
                 m::Event::Destroyed { object: o } => t::Event::Destroyed(object(o, &at)?),
                 m::Event::TeamDestroyed { team: g } => t::Event::TeamDestroyed(team(g, &at)?),
+                m::Event::Detected {
+                    player: p,
+                    by,
+                    seen_for,
+                    pause,
+                } => t::Event::Detected {
+                    player: player(*p, &at)?,
+                    by: player(*by, &at)?,
+                    seen_for: *seen_for,
+                    pause: *pause,
+                },
                 m::Event::AllDestroyed { player: p } => t::Event::AllDestroyed(player(*p, &at)?),
                 m::Event::Built { player: p, role } => t::Event::Built {
                     player: player(*p, &at)?,
@@ -1866,6 +1877,30 @@ mod tests {
                 assert!(e.contains(w), "{w}: {e}");
             }
         }
+    }
+
+    /// WP12.9-3: `Detected` keeps its four numbers, intruder and watcher not swapped.
+    #[test]
+    fn detected_compiles_with_its_four_numbers() {
+        use sf_data::mission::Event as E;
+        let defs = UnitDefs::embedded();
+        let mut m = sf_data::mission::MissionDef::from_ron(EXAMPLE).unwrap();
+        m.triggers[2].events[0] = E::Detected {
+            player: 0,
+            by: 1,
+            seen_for: 40,
+            pause: 400,
+        };
+        let r = mission_triggers(&m, &defs).unwrap().unwrap();
+        assert_eq!(
+            r.triggers()[2].events[0],
+            sf_sim::triggers::Event::Detected {
+                player: sf_sim::PlayerId(0),
+                by: sf_sim::PlayerId(1),
+                seen_for: 40,
+                pause: 400,
+            }
+        );
     }
 
     /// The limits of the file are those of the simulation, so what the file check lets through the rules

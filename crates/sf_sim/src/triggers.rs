@@ -55,7 +55,10 @@ use crate::outcome::Ruling;
 use crate::terrain::{Cell, NO_CELL};
 use crate::world::{ConfigError, MAX_MAP_SIDE, World};
 
+mod detect;
 pub mod teams;
+
+pub(crate) use detect::DetectState;
 
 pub use teams::{Team, TeamOrder, TeamView};
 use teams::{TeamAction, TeamState};
@@ -136,7 +139,25 @@ pub enum Event {
     /// team that has not come yet, waits for room or was disbanded; false again when it is spawned anew.
     /// It happens once at the end of every life, also of one that lasted less than a tick.
     TeamDestroyed(u16),
+    /// Momentary (WP12.9-3): `by` notices `player`. Either `by` has had at least one unit of `player`
+    /// in sight for `seen_for` ticks without a break (once per such episode), or a unit of `player`
+    /// hit or killed a unit of `by` in this tick (a structure of `by` does not count). After it
+    /// happened nothing counts for `pause` ticks: it can happen again from `tick + pause` on. Needs
+    /// vision rules and two different players that are not neutral.
+    Detected {
+        /// The intruder.
+        player: PlayerId,
+        /// The watcher.
+        by: PlayerId,
+        /// 1 to [`MAX_DETECT_TICKS`].
+        seen_for: u32,
+        /// 0 to [`MAX_DETECT_TICKS`].
+        pause: u32,
+    },
 }
+
+/// The bound of `seen_for` and `pause` of [`Event::Detected`].
+pub const MAX_DETECT_TICKS: u32 = 1_000_000;
 
 /// Something that must hold for a pending trigger to fire.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
@@ -384,6 +405,11 @@ pub enum TriggerError {
         /// The trigger.
         trigger: usize,
     },
+    /// A `Detected` event of a player that watches itself, or with `seen_for` or `pause` out of range.
+    Detected {
+        /// The trigger.
+        trigger: usize,
+    },
     /// More than [`teams::MAX_TEAMS`] teams.
     TooManyTeams,
     /// A team without members, with more than [`teams::MAX_TEAM_LINES`] lines, with a count of zero or with
@@ -496,6 +522,18 @@ impl TriggerRules {
                     Event::TeamDestroyed(team) if !known_team(team) => {
                         return Err(TriggerError::UnknownTeam { trigger });
                     }
+                    Event::Detected {
+                        player,
+                        by,
+                        seen_for,
+                        pause,
+                    } if player == by
+                        || seen_for == 0
+                        || seen_for > MAX_DETECT_TICKS
+                        || pause > MAX_DETECT_TICKS =>
+                    {
+                        return Err(TriggerError::Detected { trigger });
+                    }
                     _ => {}
                 }
             }
@@ -581,6 +619,18 @@ impl TriggerRules {
             triggers,
             teams,
         })
+    }
+
+    /// The players of the `Detected` events, intruders and watchers.
+    pub(crate) fn detected_players(&self) -> impl Iterator<Item = PlayerId> {
+        self.triggers
+            .iter()
+            .flat_map(|t| &t.events)
+            .filter_map(|e| match *e {
+                Event::Detected { player, by, .. } => Some([player, by]),
+                _ => None,
+            })
+            .flatten()
     }
 
     /// The zones, in file order.
@@ -695,6 +745,18 @@ impl TriggerRules {
                     Event::TeamDestroyed(team) => {
                         h.write_u8(8);
                         h.write_u32(u32::from(team));
+                    }
+                    Event::Detected {
+                        player,
+                        by,
+                        seen_for,
+                        pause,
+                    } => {
+                        h.write_u8(9);
+                        h.write_u8(player.0);
+                        h.write_u8(by.0);
+                        h.write_u32(seen_for);
+                        h.write_u32(pause);
                     }
                 }
             }
@@ -844,6 +906,8 @@ pub(crate) struct Triggers {
     pub(crate) destroys: Vec<bool>,
     /// One per team, in file order (WP12.8-2).
     pub(crate) teams: Vec<TeamState>,
+    /// One per `Detected` event, in file order over all triggers (WP12.9-3); empty without one.
+    pub(crate) detect: Vec<DetectState>,
     /// Test only: the tick and the number of live entities at each run of the stage, to show
     /// where the stage sits in the step. Not state, not hashed.
     #[cfg(test)]
@@ -876,6 +940,7 @@ impl PartialEq for Triggers {
             // Derived from the rules: which triggers have a `Destroy`.
             destroys: _,
             teams,
+            detect,
             #[cfg(test)]
                 probe: _,
             #[cfg(test)]
@@ -890,6 +955,7 @@ impl PartialEq for Triggers {
             && *bound == other.bound
             && *evaluated == other.evaluated
             && *teams == other.teams
+            && *detect == other.detect
     }
 }
 
@@ -914,6 +980,10 @@ impl Triggers {
                 .map(|t| t.actions.iter().any(|a| matches!(a, Action::Destroy(_))))
                 .collect(),
             teams: vec![TeamState::default(); rules.teams.len()],
+            detect: vec![
+                DetectState::default();
+                rules.triggers.iter().map(detect::events_in).sum()
+            ],
             rules,
             #[cfg(test)]
             probe: Vec::new(),
@@ -944,6 +1014,7 @@ impl Triggers {
             // Derived from the rules: which triggers have a `Destroy`.
             destroys: _,
             teams,
+            detect,
             // Test only, not state.
             #[cfg(test)]
                 probe: _,
@@ -986,6 +1057,8 @@ impl Triggers {
         h.write_u8(u8::from(*evaluated));
         // Nothing at all without teams (WP12.8-2).
         teams::write_state_hash(teams, h);
+        // Nor without a `Detected` event (WP12.9-3).
+        detect::write_state_hash(detect, h);
     }
 }
 
@@ -1121,6 +1194,23 @@ impl World {
                 .position(|t| !o.rules.players().contains(&t.owner))
         {
             return Err(ConfigError::TriggerTeamOwner(team));
+        }
+        // WP12.9-3: `Detected` reads the fog of war and leaves the neutrals out.
+        for t in &rules.triggers {
+            for e in &t.events {
+                let Event::Detected { player, by, .. } = *e else {
+                    continue;
+                };
+                if self.vision.is_none() {
+                    return Err(ConfigError::TriggerDetectedNoVision);
+                }
+                if let Some(&p) = [player, by]
+                    .iter()
+                    .find(|p| self.neutral_players().contains(p))
+                {
+                    return Err(ConfigError::TriggerDetectedNeutral(p));
+                }
+            }
         }
         self.triggers = Some(Box::new(Triggers::new(
             rules,
@@ -1290,6 +1380,7 @@ impl World {
             notes,
             destroys,
             teams,
+            detect,
             #[cfg(test)]
                 probe: _,
             #[cfg(test)]
@@ -1348,9 +1439,13 @@ impl World {
             queue: Vec::new(),
         };
         let mut fired_now = TriggerSet::default();
+        // Where the states of this trigger's `Detected` events start, done triggers counted.
+        let mut detect_next = 0;
         for i in 0..rules.triggers.len() {
             let trigger = &rules.triggers[i];
             let st = &mut state[i];
+            let mut detect_at = detect_next;
+            detect_next += detect::events_in(trigger);
             // A trigger fires at most once per pass: one that a `ForceTrigger` already fired still
             // has its events looked at, so its levels stay current (else a stale level makes a
             // false edge in the next pass), but it is not made pending and does not fire again.
@@ -1412,6 +1507,19 @@ impl World {
                         happened |= (ended >> team) & 1 != 0;
                         let s = &teams[usize::from(team)];
                         s.spawned && s.members.is_empty()
+                    }
+                    Event::Detected {
+                        player,
+                        by,
+                        seen_for,
+                        pause,
+                    } => {
+                        let hit = self.arsenal.unit_hits.contains(&(by, player));
+                        let sighted = self.sights_unit(by, player);
+                        let level = detect[detect_at].step(tick, sighted, hit, seen_for, pause);
+                        detect_at += 1;
+                        happened |= level;
+                        level
                     }
                 };
                 if level {

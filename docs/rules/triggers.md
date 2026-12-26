@@ -83,7 +83,36 @@ sets `n` accordingly (`time_counts_from_world_tick_zero_in_a_match`).
 | `AllDestroyed(player)` (10.2b) | the player owns nothing that counts for `Goal::NothingLeft`: no structure that stands and no armed unit (`World::owns_anything`, which asks `answers(Question::Anything)` of `outcome.rs`, the code `NothingLeft` itself uses). Looked at only in a tick where what the players own changed (the `changed` flag: an entity left or was created, a structure was completed or began its sale) and at the first evaluation. The level is always the answer of the last look, and every change that can flip the answer makes a look, so a player who has nothing, gains something and loses it again makes the edge twice |
 | `Built { player, kind }` (10.2b) | **momentary**: a structure of `kind` was completed for `player` (`World::completions`) or a unit of `kind` was produced for it (`World::produced`) in this tick. It happens in every tick it is true, not only on an edge, so two completions in consecutive ticks fire a persistent trigger twice. A start object placed by `PlaceStructure` is not a completion and does not fire it |
 
-The event `TeamDestroyed(team)` (WP12.8-2) is described under *Teams*.
+The event `TeamDestroyed(team)` (WP12.8-2) is described under *Teams*, the event `Detected` (WP12.9-3) below.
+
+## Detected (WP12.9-3)
+
+`Detected { player, by, seen_for, pause }`: the watcher `by` notices the intruder `player`. In the mission file
+`Detected(player: 0, by: 1, seen_for: 40, pause: 400)`. Code `crates/sf_sim/src/triggers/detect.rs`, tests
+`crates/sf_sim/src/triggers/tests/detect.rs`. It is **momentary**, as `Built`: it happens in a tick or it does not.
+
+* **Sighting.** `by` has had at least one live **unit** of `player` in sight in `seen_for` evaluations in a row
+  (ticks). It happens in the `seen_for`th, once; a new one needs a tick without sight first. In sight is the measure
+  of the targeting gate (`vision.md`, *Measured to the edge*): the cell of the unit, or a neighbour cell its body
+  reaches, is visible to `by` (its units and structures give sight, shared vision included). So a unit `by` may open
+  fire on is seen. Which unit of `player` is in sight may change during the episode. Structures of `player` do not
+  count.
+* **Attack.** A **unit** of `by` took damage above zero from `player` in this tick, direct or splash, also the
+  damage that killed it. No sight is needed. Damage to a structure of `by` does not count, nor does a trigger's
+  `Destroy` (it has no attacker).
+* **Pause.** After it happened nothing counts in the next `pause - 1` ticks: it can happen again from
+  `tick + pause` on. A sighting that reaches `seen_for` inside the pause, or a hit there, is dropped and not
+  remembered; a sighting that goes on past the pause stays used up. An episode that starts inside the pause and
+  reaches `seen_for` after it counts. This is inside the event, because a condition would only latch it.
+* **Who.** Two different players, neither neutral (`TriggerError::Detected`, `ConfigError::TriggerDetectedNeutral`,
+  in either order of `with_neutrals` and `with_triggers`), `seen_for` 1 to 1,000,000, `pause` 0 to 1,000,000. The
+  world needs vision rules, given before the triggers (`ConfigError::TriggerDetectedNoVision`): without them
+  everything is visible, and the event would mean nothing.
+* **State**, per event in file order: the length of the sighting that goes on (stopped at `seen_for + 1`) and the
+  tick it last happened. Like all levels it is only looked at while the stage runs and the trigger is not done.
+* **Cost.** Each event walks the entities once per tick, until the first unit in sight. Not measured.
+* **Headless.** The scenario `trigger_detected` pins one detection by sight and, after the pause, one by a hit
+  (`tools/sf_headless/tests/trigger_missions.rs`).
 
 ## Conditions
 
@@ -406,6 +435,9 @@ generation) and the `evaluated` flag, then, only when the rules have teams, the 
 (`a_world_with_triggers_has_a_pinned_checksum`, 0x22a1_1b93_b86d_0dff to 0x9dad_d67b_faf2_c27a): measured, with
 the stored digest, the zone and object counts and the `bound`/`evaluated` bytes switched off the old value
 comes back. Worlds without trigger rules were not touched.
+`Detected` (WP12.9-3) is rules tag 9 (players, `seen_for`, `pause`), and its states end section `t` behind
+`detect-state/v1`; a world without the event writes neither (`the_bytes_of_detected_are_pinned`; checksum and save
+bytes of the three `teams/saving.rs` worlds measured equal before and after the change).
 A world without trigger rules hashes exactly as before (`worlds_without_triggers_hash_as_before` pins two
 literals that are the same on the code before WP10.2a).
 

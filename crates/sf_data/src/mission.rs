@@ -363,6 +363,19 @@ pub enum Event {
         /// A team.
         team: String,
     },
+    /// The player `by` notices `player` (WP12.9-3): it has had one of its units in sight for
+    /// `seen_for` ticks without a break, or one of its own units was hit or killed by them. Then nothing
+    /// counts for `pause` ticks. Both players are different and not neutral.
+    Detected {
+        /// The intruder.
+        player: u8,
+        /// The watcher.
+        by: u8,
+        /// 1 to [`MAX_TICKS`].
+        seen_for: u32,
+        /// 0 to [`MAX_TICKS`].
+        pause: u32,
+    },
     /// The player has nothing left: no standing structure and no armed unit (the rule of
     /// `Goal::NothingLeft`).
     AllDestroyed {
@@ -870,6 +883,13 @@ impl MissionDef {
         for (i, t) in self.triggers.iter().enumerate() {
             let at = format!("triggers[{i}] \"{}\"", t.name);
             check_trigger(&at, t, &names)?;
+            for e in &t.events {
+                if let Event::Detected { player, by, .. } = e
+                    && let Some(p) = [*player, *by].into_iter().find(|&p| neutral(p))
+                {
+                    return err(format!("{at}: player {p} is neutral, it is not detected"));
+                }
+            }
             for a in &t.actions {
                 if let Action::Win { player } | Action::Lose { player } = a
                     && neutral(*player)
@@ -1228,6 +1248,20 @@ fn check_trigger(at: &str, t: &Trigger, names: &Names) -> Result<(), MissionErro
             }
             Event::Destroyed { object } => names.object(&at, object)?,
             Event::TeamDestroyed { team } => names.team(&at, team)?,
+            Event::Detected {
+                player,
+                by,
+                seen_for,
+                pause,
+            } => {
+                names.player(&at, "player", *player)?;
+                names.player(&at, "by", *by)?;
+                if player == by {
+                    return err(format!("{at}: by: player {by} watches itself"));
+                }
+                in_range(&at, "seen_for", (*seen_for).into(), 1, MAX_TICKS.into())?;
+                in_range(&at, "pause", (*pause).into(), 0, MAX_TICKS.into())?;
+            }
             Event::AllDestroyed { player } | Event::PowerShortage { player } => {
                 names.player(&at, "player", *player)?;
             }

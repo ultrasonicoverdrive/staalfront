@@ -70,6 +70,7 @@ use sf_math::hash::Fnv1a64;
 use sf_math::{Fx, Vec2};
 
 use crate::save::SaveResult;
+use crate::terrain::NO_CELL;
 
 use crate::armor::{ArmorTable, scaled_damage};
 use crate::crowd::Index;
@@ -679,6 +680,10 @@ pub(crate) struct Arsenal {
     /// Every piece of damage of the last tick with its shooter, for the kill credit of
     /// [`crate::destruction`] (WP5.5). Filled only in a world with destruction; derived, not hashed.
     pub hurt: Vec<crate::destruction::Hurt>,
+    /// Which player's unit (not structure) took damage from which other player in the last tick, as
+    /// (victim, attacker), for the `Detected` trigger event (WP12.9-3). Filled only in a world with
+    /// such an event; derived, not hashed.
+    pub unit_hits: Vec<(PlayerId, PlayerId)>,
     /// Every detonation of the last tick with a splash radius, in the order of the hits, for the props
     /// (WP11.14b). Derived, not hashed.
     pub splashes: Vec<crate::props::SplashPoint>,
@@ -721,6 +726,7 @@ impl Arsenal {
             impacts: _,
             attacks: _,
             hurt: _,
+            unit_hits: _,
             splashes: _,
         } = self;
         projectiles.save(w)
@@ -795,6 +801,7 @@ impl Arsenal {
             impacts: Vec::new(),
             attacks: Vec::new(),
             hurt: Vec::new(),
+            unit_hits: Vec::new(),
             splashes: Vec::new(),
         })
     }
@@ -1026,13 +1033,24 @@ fn damage_of(blast: &Blast<'_>, hit: &Hit, w: &WeaponStats, out: &mut Vec<(u32, 
     dealt
 }
 
+/// What [`update_all`] lists of the hits of a tick, for the stages after it.
+#[derive(Copy, Clone)]
+pub(crate) struct Record {
+    /// [`Arsenal::attacks`]: a world with targeting.
+    pub attacks: bool,
+    /// [`Arsenal::hurt`]: a world with destruction.
+    pub hurt: bool,
+    /// [`Arsenal::unit_hits`]: a world with a `Detected` event.
+    pub unit_hits: bool,
+}
+
 /// Runs one tick of every weapon after the units have moved and the turrets turned, in two passes
 /// (`docs/rules/projectiles.md`). The first decides everything from the state at the start of the
 /// tick: the projectiles in flight move and decide whether they go off, then the weapons count down and
 /// decide whether they fire (an instant hit, or a launch). The second applies all the damage at once.
 /// `map` is the size of the world's map in cells (the splash's index covers it).
 ///
-/// `record_attacks` (a world with targeting, WP5.4) lists who hurt whom this tick in
+/// `record.attacks` (a world with targeting, WP5.4) lists who hurt whom this tick in
 /// [`Arsenal::attacks`], for the return fire that follows.
 pub(crate) fn update_all(
     e: &mut Entities,
@@ -1040,13 +1058,13 @@ pub(crate) fn update_all(
     arsenal: &mut Arsenal,
     tick: Tick,
     map: (u32, u32),
-    record_attacks: bool,
-    record_hurt: bool,
+    record: Record,
 ) {
     arsenal.shots.clear();
     arsenal.impacts.clear();
     arsenal.attacks.clear();
     arsenal.hurt.clear();
+    arsenal.unit_hits.clear();
     arsenal.splashes.clear();
     if arsenal.is_empty() {
         return;
@@ -1062,6 +1080,7 @@ pub(crate) fn update_all(
         impacts,
         attacks,
         hurt: hurt_list,
+        unit_hits,
         splashes,
     } = arsenal;
     let mut hits: Vec<Hit> = Vec::new();
@@ -1324,7 +1343,7 @@ pub(crate) fn update_all(
                 &table.weapons[hit.weapon],
                 &mut damage,
             ));
-            if record_hurt {
+            if record.hurt {
                 for &(victim, damage) in &damage[from..] {
                     hurt_list.push(crate::destruction::Hurt {
                         victim,
@@ -1334,7 +1353,16 @@ pub(crate) fn update_all(
                     });
                 }
             }
-            if record_attacks {
+            if record.unit_hits {
+                // Read now: the trigger stage comes after the dead have left their slots.
+                for &(victim, hurt) in &damage[from..] {
+                    let j = victim as usize;
+                    if hurt > 0 && blast.e.cell[j] == NO_CELL && blast.e.owner[j] != hit.player {
+                        unit_hits.push((blast.e.owner[j], hit.player));
+                    }
+                }
+            }
+            if record.attacks {
                 // Whoever the hit hurt, apart from the shooter and its own side (a splash can reach
                 // both), was attacked by the shooter.
                 for &(victim, hurt) in &damage[from..] {

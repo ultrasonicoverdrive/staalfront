@@ -47,6 +47,7 @@ fn the_final_checksums_are_the_pinned_values() {
         "trigger_actions",
         "trigger_teams",
         "trigger_neutral",
+        "trigger_detected",
     ] {
         let s = scenario(name);
         let outcome = run(&s, &RunOptions::for_scenario(&s)).unwrap();
@@ -572,4 +573,28 @@ fn both_headless_loaders_tell_the_world_who_is_neutral() {
         assert_eq!(w.neutral_players(), &[PlayerId(2)], "{}", scenario.name);
         assert_eq!(w.match_players(), &[P0, P1], "{}", scenario.name);
     }
+}
+
+// ---- trigger_detected -----------------------------------------------------------------------------
+
+#[test]
+fn detected_counts_once_by_sight_and_once_by_a_hit_after_the_pause() {
+    let s = scenario("trigger_detected");
+    let mut w = s.build_world().unwrap();
+    let mut counts = Vec::new();
+    let mut hurt = None;
+    for _ in 0..s.ticks {
+        let before = w.trigger_variables().first().copied().unwrap_or(0);
+        let t = w.step().tick.0;
+        let now = w.trigger_variables()[0];
+        if now != before {
+            counts.push((t, now));
+        }
+        if hurt.is_none() && w.hp_of(EntityId::new(3, 0)).is_some_and(|hp| hp < 50) {
+            hurt = Some(t);
+        }
+    }
+    // The first by sight alone (nobody is hurt yet), the second by the first hit, past the pause.
+    assert_eq!(counts, [(229, 1), (666, 2)]);
+    assert_eq!(hurt, Some(666));
 }
