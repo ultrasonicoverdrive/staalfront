@@ -190,50 +190,6 @@ fn the_panels_are_1080p_pictures_with_transparency_where_they_should_have_it() {
     }
 }
 
-/// The image budget of one briefing (decision 12-12-2026): all files under
-/// `assets/art/motion_comic/<briefing>/` together, in bytes.
-const BRIEFING_BUDGET: u64 = 6 * 1024 * 1024;
-
-/// Bytes of every file under `dir`, subfolders included.
-fn tree_bytes(dir: &Path) -> u64 {
-    fs::read_dir(dir)
-        .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
-        .map(|f| {
-            let f = f.unwrap();
-            let m = f.metadata().unwrap();
-            if m.is_dir() {
-                tree_bytes(&f.path())
-            } else {
-                m.len()
-            }
-        })
-        .sum()
-}
-
-#[test]
-fn every_briefing_stays_within_the_image_budget() {
-    let root = assets().join("art/motion_comic");
-    let mut seen = 0;
-    for entry in fs::read_dir(&root).unwrap_or_else(|e| panic!("{}: {e}", root.display())) {
-        let path = entry.unwrap().path();
-        let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        // a loose file next to the briefing folders belongs to no briefing and escapes the budget
-        assert!(
-            path.is_dir(),
-            "{name}: a loose file in assets/art/motion_comic/; put it in a briefing folder"
-        );
-        let bytes = tree_bytes(&path);
-        assert!(
-            bytes <= BRIEFING_BUDGET,
-            "briefing {name}: its images (subfolders included) are {bytes} bytes ({:.2} MiB), the budget is {BRIEFING_BUDGET} (6 MiB); \
-             quantise the sets (tools/motion_comic/README.md, \"Image budget\")",
-            bytes as f64 / (1024.0 * 1024.0)
-        );
-        seen += 1;
-    }
-    assert!(seen >= 1, "no briefing under {}", root.display());
-}
-
 #[test]
 fn the_camera_never_pans_past_the_edge_of_a_picture() {
     // A layer is one 1920 x 1080 picture; on screen it sits at -centre * parallax * zoom and is

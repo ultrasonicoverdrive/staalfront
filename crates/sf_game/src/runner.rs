@@ -21,6 +21,7 @@ use std::path::PathBuf;
 #[cfg(test)]
 mod anim_tests;
 pub(crate) mod boot;
+mod briefing;
 mod campaign;
 #[cfg(test)]
 mod campaign_tests;
@@ -532,6 +533,8 @@ pub struct Runner {
     mission_end: campaign::EndStage,
     /// The campaign and the player's progress in it (WP12.8-6). Of the program.
     campaign: campaign::CampaignHost,
+    /// The briefing that plays before a mission (WP12.8-7). Of the program.
+    briefing: briefing::BriefingHost,
     /// The line about the last save or load and when it was said (WP13.3a, [`Runner::notice_line`]).
     notice: Option<(String, Instant)>,
     /// Set when the renderer could not start or a frame failed; `main` then
@@ -1093,6 +1096,7 @@ impl Runner {
                 campaign::EndStage::Playing
             },
             campaign: campaign::CampaignHost::shipped(),
+            briefing: Default::default(),
             notice: None,
             failed,
         };
@@ -1405,6 +1409,7 @@ impl Runner {
             last_match_asked,
             mission_end,
             campaign: _,
+            briefing: _,
             saves: _,
             autosave: _,
             notice: _,
@@ -4522,6 +4527,17 @@ impl App for Runner {
         self.frames += 1;
         let now = Instant::now();
         let first_frame = *self.first_frame.get_or_insert(now);
+        self.open_asked_briefing();
+        if self.briefing.playing.is_some() {
+            self.last_frame = Some(now);
+            let over_time = self
+                .exit_after
+                .is_some_and(|limit| self.started.is_some_and(|s| now.duration_since(s) >= limit));
+            if !self.briefing_frame(ctx, now) || over_time {
+                ctx.request_exit();
+            }
+            return;
+        }
         // The hitch log: one comparison for a frame that was not slow (`docs/rules/hitch_log.md`).
         let sim = &self.sim;
         self.hitch.begin_frame(now, |from| {

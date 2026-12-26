@@ -56,6 +56,11 @@ pub(crate) trait Player: Send {
     fn inject(&mut self, key: PathBuf, data: StaticSoundData);
     /// New numbers for the master limiter on the main track (WP11.3c).
     fn set_limiter(&mut self, ceiling: f32, release_ms: f32);
+    /// The one spoken line of a briefing (WP12.8-7), from `offset` on; it takes the place of the one before.
+    fn play_line(&mut self, path: &Path, gain: f32, offset: Duration) -> Outcome;
+    fn pause_line(&mut self);
+    fn resume_line(&mut self);
+    fn stop_line(&mut self);
 }
 
 pub(crate) fn amplitude_to_db(a: f32) -> Decibels {
@@ -87,6 +92,7 @@ pub(crate) struct Live<B: Backend> {
     warned: BTreeSet<PathBuf>,
     voices: VoiceLimiter<StaticSoundHandle>,
     music: Option<Music>,
+    line: Option<StaticSoundHandle>,
     /// Previous tracks still fading out.
     fading: Vec<StaticSoundHandle>,
     /// The master limiter on the main track (WP11.3c).
@@ -112,6 +118,7 @@ impl<B: Backend> Live<B> {
             warned: BTreeSet::new(),
             voices: VoiceLimiter::new(DEFAULT_MAX_TOTAL),
             music: None,
+            line: None,
             fading: Vec::new(),
         })
     }
@@ -260,6 +267,44 @@ impl<B: Backend + Send> Player for Live<B> {
 
     fn set_limiter(&mut self, ceiling: f32, release_ms: f32) {
         self.limiter.set(ceiling, release_ms);
+    }
+
+    fn play_line(&mut self, path: &Path, gain: f32, offset: Duration) -> Outcome {
+        self.stop_line();
+        let Some(data) = self.data(path) else {
+            return Outcome::Failed;
+        };
+        let data = data
+            .volume(amplitude_to_db(gain))
+            .start_position(offset.as_secs_f64());
+        match self.manager.play(data) {
+            Ok(handle) => {
+                self.line = Some(handle);
+                Outcome::Played
+            }
+            Err(e) => {
+                eprintln!("sf_audio: cannot play '{}': {e}", path.display());
+                Outcome::Failed
+            }
+        }
+    }
+
+    fn pause_line(&mut self) {
+        if let Some(h) = &mut self.line {
+            h.pause(Tween::default());
+        }
+    }
+
+    fn resume_line(&mut self) {
+        if let Some(h) = &mut self.line {
+            h.resume(Tween::default());
+        }
+    }
+
+    fn stop_line(&mut self) {
+        if let Some(mut h) = self.line.take() {
+            h.stop(Tween::default());
+        }
     }
 }
 
