@@ -683,3 +683,55 @@ fn the_chosen_difficulty_starts_the_mission_and_stays_with_its_save() {
     assert_eq!(tag(&other).as_deref(), Some("difficulty_easy"));
     assert_eq!(credits(&other), Some(3500));
 }
+
+/// WP12.8-9: the panel shows the right texts at Easy and at Hard, in a new game and after a load. A level numbers
+/// its messages differently from the file.
+#[test]
+fn the_messages_at_easy_and_hard_are_those_of_the_level() {
+    use sf_bridge::Difficulty::{Easy, Hard};
+    let shown = |r: &mut Runner| r.mission.frame(&r.sim, commands::LOCAL_PLAYER, 0, 0).1;
+    let start = |name: &str, level: sf_bridge::Difficulty| {
+        let mission = sf_engine::AssetRoot::resolve().root().join(name);
+        let mut r = runner(&format!("--match {}", mission.display()));
+        assert!(r.begin_with(Some(Scene::Match), level.tag(), Some(mission)));
+        r
+    };
+    let dir = scratch("campaign_level_texts");
+    // The level, and the tick its second patrol comes at.
+    for (level, patrol) in [(Easy, 7_800), (Hard, 4_800)] {
+        let mut r = start("missions/f1_m02.ron", level);
+        step_to(&mut r, 2);
+        assert_eq!(
+            shown(&mut r),
+            [
+                "CAPTAIN ELIAN: A forged message can move an army as surely as a tank. The relay compound is lightly staffed, but the alarm will bring reinforcements.",
+                "MIRA: Take the service path. Disable the transmitter and leave the civilian technicians alive.",
+                "Objective: Place a demolition charge on the relay mast in the compound.",
+                "Objective: Keep the civilian technicians alive.",
+            ],
+            "{level:?}"
+        );
+        let late = [
+            "MIRA: Captain, a second patrol is coming down the eastern road. Not from the camp. They were already on their way before we arrived.",
+            "CAPTAIN ELIAN: Let them come to us. Keep the infantry together at the base, and the harvester out of their line.",
+        ];
+        let mut r = start("missions/f1_m01.ron", level);
+        step_to(&mut r, patrol - 10);
+        shown(&mut r);
+        let file = dir.join(format!("{level:?}.sfsave"));
+        save_now(&mut r, &file).unwrap();
+        step_to(&mut r, patrol + 2);
+        let lines = shown(&mut r);
+        assert!(
+            lines.ends_with(&late.map(String::from)),
+            "{level:?}: {lines:?}"
+        );
+        r.load(&file).unwrap();
+        step_to(&mut r, patrol + 2);
+        let lines = shown(&mut r);
+        assert!(
+            lines.ends_with(&late.map(String::from)),
+            "{level:?}, loaded: {lines:?}"
+        );
+    }
+}

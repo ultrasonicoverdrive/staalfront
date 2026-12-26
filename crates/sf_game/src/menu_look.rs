@@ -69,6 +69,8 @@ pub struct RowLook {
 pub struct FooterLook {
     pub height_px: u16,
     pub button_width_px: u16,
+    /// A footer button with more words (the difficulty of the campaign).
+    pub wide_button_width_px: u16,
 }
 
 /// The key list.
@@ -726,7 +728,10 @@ impl MenuLook {
         if self.tab.height_px == 0 || self.row.height_px == 0 || self.footer.height_px == 0 {
             return Err("tab, row and footer heights must be above 0".into());
         }
-        if self.row.label_px == 0 || self.footer.button_width_px == 0 {
+        if self.row.label_px == 0
+            || self.footer.button_width_px == 0
+            || self.footer.wide_button_width_px == 0
+        {
             return Err("row.label_px and footer.button_width_px must be above 0".into());
         }
         if self.keys.columns == 0
@@ -1198,6 +1203,7 @@ mod tests {
         );
         assert_eq!(l.row.pad_px, 12);
         assert_eq!((l.footer.height_px, l.footer.button_width_px), (32, 120));
+        assert_eq!(l.footer.wide_button_width_px, 180);
         let k = &l.keys;
         assert_eq!(
             (k.columns, k.column_min_px, k.key_weight, k.reset_weight),

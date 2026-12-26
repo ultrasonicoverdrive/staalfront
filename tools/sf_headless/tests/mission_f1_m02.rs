@@ -737,16 +737,28 @@ fn the_mission_loads_checks_and_is_what_the_design_asks_for() {
         TeamOrder::Guard { ticks: 1800 },
         "90 s"
     );
-    let sighting = def.triggers.iter().find(|t| t.name == "sighting").unwrap();
-    assert_eq!(
-        sighting.events,
-        [Event::Detected {
-            player: 0,
-            by: 1,
-            seen_for: 40,
-            pause: 400
-        }]
-    );
+    // How long each level lets itself be seen, and how long its response musters (WP12.8-9).
+    for (name, seen_for) in [
+        ("sighting", 40),
+        ("sighting_easy", 80),
+        ("sighting_hard", 30),
+    ] {
+        let sighting = def.triggers.iter().find(|t| t.name == name).unwrap();
+        assert_eq!(
+            sighting.events,
+            [Event::Detected {
+                player: 0,
+                by: 1,
+                seen_for,
+                pause: 400
+            }],
+            "{name}"
+        );
+    }
+    for (name, ticks) in [("response_easy", 3600), ("response_hard", 1200)] {
+        let team = def.teams.iter().find(|t| t.name == name).unwrap();
+        assert_eq!(team.orders[0], TeamOrder::Guard { ticks }, "{name}");
+    }
 }
 
 /// The messages of the document, speaker in front.

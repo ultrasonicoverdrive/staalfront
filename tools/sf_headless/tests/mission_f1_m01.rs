@@ -18,7 +18,7 @@ use common::saves::{
 };
 use common::{TempDir, scenario_path};
 use sf_data::map::Map;
-use sf_data::mission::{Action, Event, Goal, MissionDef, Team, TeamOrder};
+use sf_data::mission::{Action, Condition, Event, Goal, MissionDef, Team, TeamOrder};
 use sf_data::movement::MovementCosts;
 use sf_data::props::{Blocks, PropDefs, PropsFile};
 use sf_data::units::BuildingFunction;
@@ -1800,6 +1800,27 @@ fn the_level_sets_the_patrol_and_the_credits() {
         );
     }
     let def = shipped::read_match(&mission_path());
+    // Hard only: one group more at 8:00.
+    let followup = def
+        .triggers
+        .iter()
+        .find(|t| t.name == "followup_comes")
+        .unwrap();
+    assert_eq!(followup.events, [Event::Time { ticks: 9600 }]);
+    assert_eq!(
+        followup.conditions,
+        [Condition::VariableIs {
+            variable: "difficulty".to_string(),
+            value: 2
+        }]
+    );
+    assert_eq!(
+        followup.actions,
+        [Action::SpawnTeam {
+            team: "followup".to_string(),
+            zone: "east_entry".to_string()
+        }]
+    );
     let credits = |level| sf_bridge::with_difficulty(&def, level).players[0].credits;
     assert_eq!(
         (credits(Easy), credits(Normal), credits(Hard)),

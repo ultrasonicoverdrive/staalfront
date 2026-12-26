@@ -693,9 +693,7 @@ pub fn mission_rules(
     Ok(rules)
 }
 
-/// The trigger variable that holds the level of a campaign mission (WP12.8-9, `docs/rules/mission.md`). Its start
-/// value is the level; a mission that has it declares it **last** and never writes it.
-pub const DIFFICULTY_VARIABLE: &str = "difficulty";
+pub use sf_data::mission::DIFFICULTY_VARIABLE;
 
 /// The level of a campaign mission. Its number is the start value of [`DIFFICULTY_VARIABLE`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

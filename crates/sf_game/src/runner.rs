@@ -5883,9 +5883,10 @@ fn match_fresh(
         ais.clear();
     }
     let identity = save::match_identity(&file, &assets, options.ai_level.clone(), &world);
+    // The mission as played: at Easy or Hard its messages are numbered differently from the file's (WP12.8-9).
     Ok(MatchFresh {
         world,
-        def,
+        def: played,
         defs,
         roster,
         ais,

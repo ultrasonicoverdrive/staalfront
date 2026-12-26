@@ -308,6 +308,8 @@ pub struct Control {
     pub lit: bool,
     /// Plain text in its row: no plate, no hatching, left-aligned, in the body colour.
     pub plain: bool,
+    /// In a footer, the button is `footer.wide_button_width_px` wide: its words do not fit the usual one.
+    pub wide: bool,
 }
 
 impl Control {
@@ -322,6 +324,7 @@ impl Control {
             blank: false,
             lit: false,
             plain: false,
+            wide: false,
         }
     }
 
@@ -333,6 +336,11 @@ impl Control {
             weight,
             ..Control::new("", Item::Noop)
         }
+    }
+
+    fn wide(mut self) -> Control {
+        self.wide = true;
+        self
     }
 
     fn chosen(mut self, selected: bool) -> Control {
@@ -1517,7 +1525,8 @@ impl Menu {
                         &[("level", k.difficulty_name(self.difficulty))],
                     ),
                     Item::CycleDifficulty,
-                ),
+                )
+                .wide(),
                 Control::new(&self.look.words.back, Item::Back),
             ],
             preview: None,

@@ -322,7 +322,8 @@ each with its failing test, is in the body of PR #187.
 
 The campaign screen has a button "Difficulty: Easy / Normal / Hard" (Normal by default, kept for the session only).
 The level is the start value of the trigger variable `difficulty` (0, 1, 2), which a mission declares **last** and never
-writes; `level_credits: [(level, player, credits)]` changes start credits. `sf_bridge::with_difficulty` sets both.
+writes (start 1; the file check refuses it elsewhere, at another start, or written, and `level_credits` for a level other
+than 0 or 2, an unlisted player, a repeat or too many credits); `level_credits: [(level, player, credits)]` changes start credits. `sf_bridge::with_difficulty` sets both.
 Because nothing writes the variable, `sf_bridge` settles it before the world is made: triggers whose level condition
 fails are left out, the other level conditions, the variable and the teams nothing names are dropped. So `sf_sim` has no
 new rule or state, and a mission at Normal is the same world, checksum for checksum, as before. Triggers that only

@@ -574,6 +574,10 @@ pub struct LevelCredits {
     pub credits: u64,
 }
 
+/// The trigger variable that holds the level of a campaign mission (WP12.8-9, `docs/rules/mission.md`). Its start
+/// value in the file is 1 (Normal); a mission that has it declares it **last** and never writes it.
+pub const DIFFICULTY_VARIABLE: &str = "difficulty";
+
 /// The file as written.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -925,9 +929,73 @@ impl MissionDef {
             }
         }
         self.check_objectives(&names)?;
+        self.check_levels(&names)?;
         let mut roles = BTreeSet::new();
         for (i, role) in self.roster.iter().enumerate() {
             unique(&mut roles, &format!("roster[{i}]"), "role", role)?;
+        }
+        Ok(())
+    }
+
+    /// `level_credits` changes Easy (0) or Hard (2) of a listed player, once each, within the limit; the level
+    /// variable is the last one, starts at 1 and is written by nothing.
+    fn check_levels(&self, names: &Names) -> Result<(), MissionError> {
+        let mut seen = BTreeSet::new();
+        for (i, c) in self.level_credits.iter().enumerate() {
+            let at = format!("level_credits[{i}]");
+            if c.level != 0 && c.level != 2 {
+                return err(format!(
+                    "{at}: level {} must be 0 (Easy) or 2 (Hard); Normal is the player's own credits",
+                    c.level
+                ));
+            }
+            names.player(&at, "player", c.player)?;
+            if !seen.insert((c.level, c.player)) {
+                return err(format!(
+                    "{at}: level {} of player {} is listed twice",
+                    c.level, c.player
+                ));
+            }
+            credits_in_range(&at, c.credits)?;
+        }
+        for (i, v) in self.variables.iter().enumerate() {
+            if v.name != DIFFICULTY_VARIABLE {
+                continue;
+            }
+            if i + 1 != self.variables.len() {
+                return err(format!(
+                    "variables[{i}]: \"{DIFFICULTY_VARIABLE}\" must be the last variable"
+                ));
+            }
+            if v.start != 1 {
+                return err(format!(
+                    "variables[{i}]: \"{DIFFICULTY_VARIABLE}\" must start at 1 (Normal)"
+                ));
+            }
+        }
+        let written = |at: String, variable: &str| {
+            if variable == DIFFICULTY_VARIABLE {
+                return err(format!(
+                    "{at}: \"{DIFFICULTY_VARIABLE}\" is the level, nothing writes it"
+                ));
+            }
+            Ok(())
+        };
+        for t in &self.teams {
+            for o in &t.orders {
+                if let TeamOrder::SetVariable { variable, .. } = o {
+                    written(format!("team \"{}\"", t.name), variable)?;
+                }
+            }
+        }
+        for t in &self.triggers {
+            for a in &t.actions {
+                if let Action::SetVariable { variable, .. } | Action::AddVariable { variable, .. } =
+                    a
+                {
+                    written(format!("trigger \"{}\"", t.name), variable)?;
+                }
+            }
         }
         Ok(())
     }
