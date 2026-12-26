@@ -41,7 +41,7 @@ pub use dust::{DustInput, terrain_under};
 mod props;
 mod sprites;
 pub use sprites::SpriteBook;
-use sprites::{Burn, Falling, On, Place, SpriteView, event_seed, own_seed};
+use sprites::{Burn, Falling, Idle, On, Place, SpriteView, event_seed, own_seed};
 
 /// The longest frame time the particles are moved by, seconds (a stall does not fling them across the map).
 const MAX_DT: f32 = 0.1;
@@ -700,6 +700,7 @@ impl FxPlayer {
             self.wreck_smoke(snap, ground, band, dt);
         }
         self.damage_smoke(snap, ground, anchors, band, f);
+        self.working_buildings(snap, ground, anchors, band, f);
         self.exhaust_smoke(snap, ground, anchors, band, f);
         self.pool.update(dt);
         let view = EmitView {
@@ -1157,6 +1158,61 @@ impl FxPlayer {
                 def,
                 flash: false,
             });
+        }
+    }
+
+    /// Smoke, steam and lamps of the buildings at work (WP11.12v): finished, living and in sight, at the anchors of the
+    /// model they are drawn with. After the fires, so that those have the lists first.
+    fn working_buildings(
+        &mut self,
+        snap: &SimSnapshot,
+        ground: &dyn Ground,
+        anchors: &dyn Anchors,
+        band: ZoomBand,
+        f: &FxFrame,
+    ) {
+        let Some(book) = &mut self.sprites else {
+            return;
+        };
+        if band == ZoomBand::Strategic {
+            return;
+        }
+        let w = &book.working;
+        let margin = self.damage.limits.cull_margin;
+        for (i, v) in snap.views().iter().enumerate() {
+            if !snap.view_shown(i) || v.hp == 0 || snap.construction_of(v.id).is_some() {
+                continue;
+            }
+            if snap.stats_for(v).is_none_or(|s| s.footprint.is_none()) {
+                continue;
+            }
+            let [x, z] = vec2_cells_to_metres(v.pos);
+            let y = ground.height(f64::from(x), f64::from(z)) as f32;
+            if !near_the_screen(Vec3::new(x, y, z), margin, f) {
+                continue;
+            }
+            let seed = own_seed(u64::from(v.id.generation()), u64::from(v.id.index()));
+            let slot = v.id.index();
+            for (kind, prefix) in [
+                (Idle::Chimney, &w.chimney.anchor),
+                (Idle::Steam, &w.steam.anchor),
+                (Idle::Door, &w.door.anchor),
+                (Idle::Flood, &w.flood.anchor),
+            ] {
+                if !anchors.has_anchor(slot, prefix) {
+                    continue;
+                }
+                let at = |n| anchors.anchor(slot, prefix, n, f.alpha);
+                let first = at(0);
+                for n in 0..w.max_anchors as usize {
+                    let Some(p) = at(n) else { break };
+                    // The lookup goes round: the first again means there are no more.
+                    if n > 0 && Some(p) == first {
+                        break;
+                    }
+                    book.fires.idle(kind, seed, n, Vec3::from(p));
+                }
+            }
         }
     }
 
@@ -3100,3 +3156,6 @@ mod fire_tests;
 mod smoke_tests;
 #[cfg(test)]
 mod sprite_tests;
+
+#[cfg(test)]
+mod working_tests;

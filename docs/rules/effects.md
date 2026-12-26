@@ -522,3 +522,13 @@ or bright spark lights the ground round his feet. Cannon, rocket, shell, howitze
 `flash_precision` (0.7 m) stays the largest small-arms flash on purpose: one deliberate shot every 3 s, 0.06 s long. The
 bounds of the test leave a little room; the exact values are pinned in the table test.
 Pinned by `small_arms_glow_stays_small` and `every_shipped_effect_is_these_numbers` in `sf_data::effects`.
+
+## Working buildings (WP11.12v)
+
+A structure that is finished, has hit points and is in the local player's sight gives off, at the anchors of the model
+it is drawn with (`working` of `sprites.ron`): smoke at `fx_chimney*`, white steam at `fx_steam*`, and a steady lamp
+with a small glow at `light_door*` and `light_flood*`. Under construction, unseen or at strategic zoom: nothing.
+Damaged ones still work where their damaged model has the anchors. The pieces are worked out from the clock and the
+building's own number; they share the fill of the standing fires and are the first to go. The lamp lights have a count
+(`max_lamps`) and an area (`max_lamp_screens`) of their own and take only the light slots that flashes and fires leave.
+Picture only: the sim knows nothing of it. Not measured: the frame cost.

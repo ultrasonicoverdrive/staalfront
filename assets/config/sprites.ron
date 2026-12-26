@@ -71,6 +71,7 @@
     smoke: (
         grey:  (colour: (150, 150, 150), opacity: 0.4),
         black: (colour: (40, 38, 36), opacity: 0.85),
+        white: (colour: (232, 236, 240), opacity: 0.55),
     ),
 
     // A shot, by the damage type of the weapon (the names of unit_classes.ron); `by_weapon` replaces it for one weapon
@@ -341,5 +342,19 @@
                 (at: 0.88, fire: 0.0, smoke: 0.0, thick: 0.2),
             ],
         ),
+    ),
+
+    // Finished, living buildings in sight (WP11.12v), from the anchors of their models: smoke out of `fx_chimney*`,
+    // steam out of `fx_steam*`, a steady lamp at `light_door*` and `light_flood*`. The pieces are let go as a fire's
+    // and share its fill, and are the first to go. The lamps take only the light slots that flashes and fires leave.
+    working: (
+        max_anchors: 4,
+        glow: "ember",
+        chimney: (anchor: "fx_chimney", emitter: (entry: "wisp", per_s: 6.0, size: 0.6, time_ms: 3600, tint: GreySmoke, grow: 3.2, motion: (spread_mps: 0.3, rise_mps: 1.7, gravity_mps2: 0.0, drag_per_s: 0.15, drift: 1.0))),
+        steam: (anchor: "fx_steam", emitter: (entry: "wisp", per_s: 6.0, size: 0.6, time_ms: 3200, tint: WhiteSteam, grow: 3.0, motion: (spread_mps: 0.45, rise_mps: 2.6, gravity_mps2: 0.0, drag_per_s: 0.3, drift: 0.8))),
+        door: (anchor: "light_door", radius_m: 6.0, colour: (255, 186, 105), strength: 4.0, glow_size: 4.0),
+        flood: (anchor: "light_flood", radius_m: 10.0, colour: (255, 214, 158), strength: 3.0, glow_size: 5.0),
+        max_lamps: 24,
+        max_lamp_screens: 0.4,
     ),
 )

@@ -380,6 +380,12 @@ impl SimSnapshot {
         self.tick = Tick(tick);
     }
 
+    /// Sets which views are seen (tests of what the fog hides).
+    #[cfg(test)]
+    pub(crate) fn set_seen_for_test(&mut self, seen: Vec<bool>) {
+        self.seen = seen;
+    }
+
     /// Sets whose sight the snapshot says it carries.
     #[cfg(test)]
     pub(crate) fn set_watching_for_test(&mut self, watching: Option<PlayerId>) {
