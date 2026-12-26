@@ -969,3 +969,25 @@ fn detected_names_two_different_players_that_are_not_neutral_and_its_ticks_are_b
         refused_with(&with_neutral("", TECH, &ev(bad)), &["player 2 is neutral"]);
     }
 }
+
+/// WP12.9-7: the cover of a mission names zones of the mission, each once; left out there is none.
+#[test]
+fn cover_names_zones_of_the_mission_once() {
+    let zone = "zones: [(name: \"scrub\", min: (1, 1), max: (2, 2))],";
+    let ok = MissionDef::from_ron(&mission(&format!("{zone} cover: [\"scrub\"],"))).unwrap();
+    assert_eq!(ok.cover, ["scrub"]);
+    assert!(
+        MissionDef::from_ron(&mission(zone))
+            .unwrap()
+            .cover
+            .is_empty()
+    );
+    refused_with(
+        &mission(&format!("{zone} cover: [\"bush\"],")),
+        &["cover[0]", "bush"],
+    );
+    refused_with(
+        &mission(&format!("{zone} cover: [\"scrub\", \"scrub\"],")),
+        &["cover[1]", "\"scrub\"", "twice"],
+    );
+}

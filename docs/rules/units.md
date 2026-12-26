@@ -150,7 +150,7 @@ Generic data fields that later work packages read. A flag that needs a moving un
 | `transports_vehicles` | vehicles it carries instead (0 = none); the amphibious transport carries 5 infantry **or** 1 vehicle |
 | `garrison` | infantry that can garrison a structure |
 | `heal_radius`, `repair_radius` | cells in which it heals infantry / repairs vehicles (0 = does not) |
-| `stealth_in_cover` | invisible to the enemy while standing still in cover terrain |
+| `stealth_in_cover` | unseen by other players while standing still in a cover zone of a mission (`targeting.md`, *Cover that hides*); no effect without one |
 | `builds` | structure ids it can build in the field |
 | `disguise_as` | a role it looks like to the enemy AI (the decoy emplacement) |
 | `comes_with` | a unit that comes free with it (the refinery's harvester) |

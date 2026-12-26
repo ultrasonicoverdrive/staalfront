@@ -3,7 +3,7 @@
 //
 // Eight soldiers, no base and no money, against a garrison that stays where it is until the alarm. Two transmitters
 // have to be blown up and an engineer has to be alive when the team leaves over the footbridge. The texts are those
-// of the document, with the speaker in front; MSG_03 does not yet speak of a scout hiding.
+// of the document, with the speaker in front.
 (
     name: "f1_m02",
     map: "f1_m02",
@@ -61,6 +61,10 @@
     zones: [
         (name: "start", min: (0, 20), max: (7, 29)),
         (name: "service_path", min: (8, 22), max: (37, 29)),
+        // The three scrub patches on the path: the cover of this mission (see `cover` below).
+        (name: "scrub_west", min: (14, 27), max: (17, 29)),
+        (name: "scrub_middle", min: (23, 22), max: (26, 24)),
+        (name: "scrub_east", min: (33, 27), max: (36, 29)),
         // What is seen at the start: the first ten cells of the path and of the channel.
         (name: "path_start", min: (8, 22), max: (17, 29)),
         (name: "channel_start", min: (0, 46), max: (9, 47)),
@@ -92,6 +96,8 @@
         (name: "hold_gate", min: (36, 26), max: (36, 26)),
         (name: "yard_post", min: (54, 13), max: (54, 13)),
     ],
+    // A scout (flag `stealth_in_cover`) that stands still in one of these is unseen (docs/rules/targeting.md).
+    cover: ["scrub_west", "scrub_middle", "scrub_east"],
     variables: [
         // 1 after the first sighting; at 2 the alarm.
         (name: "alarm_level"),
@@ -174,7 +180,7 @@
             lifetime: Once,
             events: [EnterZone(zone: "service_path", player: 0)],
             actions: [
-                Message(text: "MIRA: Watch the patrol and move when it turns its back. Then follow the drainage channel east. Nobody watches it."),
+                Message(text: "MIRA: A scout standing still in scrub is invisible to them. Move when the patrol turns its back, then follow the drainage channel east."),
             ],
         ),
         // TR_03: two seconds in sight (or a soldier of theirs hurt), at most once in twenty seconds.

@@ -346,6 +346,7 @@ pub mod buildings;
 pub mod checksum;
 pub mod command;
 pub mod construction;
+pub mod cover;
 pub mod crowd;
 pub mod destruction;
 mod entities;
@@ -381,6 +382,7 @@ pub use behavior::{ALIGN_TOLERANCE, Area, Behavior};
 pub use buildings::{BuildingFunction, BuildingStats, BuildingTable, BuildingsError, Side};
 pub use command::{Command, CommandQueue, ScheduleError};
 pub use construction::{Completion, Construction};
+pub use cover::CoverRules;
 pub use crowd::{
     CollisionConfig, CrowdStats, DEFAULT_STUCK_ATTEMPTS, DEFAULT_STUCK_TICKS, DEFAULT_WAIT_TICKS,
 };

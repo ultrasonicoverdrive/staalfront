@@ -338,6 +338,46 @@ mod tests {
         triggers: [(name: "civilian", lifetime: Once, events: [Destroyed(object: "tech")],
             actions: [AddVariable(variable: "civilians_killed", amount: 1)])])"#;
 
+    /// WP12.9-7: the game's own world hides a scout that stands in the cover of the mission, and only with the
+    /// cover of the file.
+    #[test]
+    fn the_games_world_hides_a_scout_in_the_cover_of_the_mission() {
+        use crate::selection::Selection;
+        use crate::selection_panel::{self, Panel};
+        use crate::sim_snapshot::SimSnapshot;
+        let path = assets().join("missions/f1_m02.ron");
+        let mut def = load(&path).unwrap();
+        let map = Map::load(&map_dir(&def, &assets())).unwrap();
+        let defs = UnitDefs::embedded();
+        // The first scout of the player starts in the west scrub patch.
+        let scout = def.players[0].objects.iter_mut();
+        let mut scout = scout.filter(|o| o.role == "scout");
+        scout.next().unwrap().cell = (15, 28);
+        let named = sf_bridge::mission_object_names(&def);
+        let at = named.iter().position(|n| n == "scout_1").unwrap();
+        for (cover, hides) in [(def.cover.clone(), true), (Vec::new(), false)] {
+            def.cover = cover;
+            let mut world = world(&def, &defs, &map);
+            schedule(&mut world, &def, &defs).unwrap();
+            world.step();
+            world.step();
+            let scout = world.trigger_object(at).unwrap();
+            assert_eq!(world.is_hidden(scout), hides);
+            // And the panel of the selected scout says so.
+            let snap = SimSnapshot::capture(&world);
+            let mut selection = Selection::new(PlayerId(0));
+            selection.click(&snap, Some(scout), false);
+            let words = &crate::hud_layout::shipped_look().words;
+            let panel =
+                selection_panel::build(&snap, &selection, words, &|_| String::new(), &|_| None);
+            let Some(Panel::One(one)) = panel else {
+                panic!("one unit");
+            };
+            let word = if hides { "hidden" } else { "idle" };
+            assert_eq!(one.state.as_deref(), Some(word));
+        }
+    }
+
     #[test]
     fn a_civilian_is_left_alone_until_told_to_shoot_and_its_death_is_counted() {
         let def = MissionDef::from_ron(WITH_CIVILIAN).unwrap();

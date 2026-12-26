@@ -740,7 +740,7 @@ fn the_mission_loads_checks_and_is_what_the_design_asks_for() {
     );
 }
 
-/// The messages of the document, speaker in front; MSG_03 alone differs until a scout can hide (package 7).
+/// The messages of the document, speaker in front.
 #[test]
 fn the_messages_and_objectives_are_the_documents() {
     let path = assets().join("../content/missions/F1-M02.md");
@@ -755,9 +755,6 @@ fn the_messages_and_objectives_are_the_documents() {
         })
         .collect();
     assert_eq!(wanted.len(), 10);
-    wanted[2] = "MIRA: Watch the patrol and move when it turns its back. Then follow the drainage \
-                 channel east. Nobody watches it."
-        .to_string();
     let (objectives, mut said): (Vec<String>, Vec<String>) =
         sf_bridge::mission_messages(&mission())
             .into_iter()
@@ -908,6 +905,117 @@ fn a_sighting_counts_after_two_seconds_and_at_most_once_in_twenty() {
     assert_eq!(p.cells(P1, "rifleman").len(), 8);
     assert_eq!(p.cells(P1, "light_tank").len(), 1);
     assert_eq!(p.heard(ALARM), 1);
+}
+
+/// The line of the shipped mission that names its cover (WP12.9-7).
+const COVER: &str = "    cover: [\"scrub_west\", \"scrub_middle\", \"scrub_east\"],\n";
+
+/// A cell of the east scrub patch, three cells from the two guards of the west gate and on the patrol's way there.
+const IN_SCRUB: At = (36, 28);
+
+/// WP12.9-7: the cover of the mission is the map's three scrub patches, for the scout alone; no other mission or
+/// match of the game names any.
+#[test]
+fn only_this_mission_has_cover_and_it_is_the_three_scrub_patches() {
+    let def = mission();
+    assert_eq!(def.cover, ["scrub_west", "scrub_middle", "scrub_east"]);
+    let defs = UnitDefs::embedded();
+    let cover = sf_bridge::mission_cover(&def, &defs).unwrap().unwrap();
+    assert_eq!(cover.kinds, [sf_sim::Kind(15)], "the scout");
+    let zones: Vec<Area> = cover
+        .zones
+        .iter()
+        .map(|z| {
+            (
+                (z.min.x as i32, z.min.y as i32),
+                (z.max.x as i32, z.max.y as i32),
+            )
+        })
+        .collect();
+    let scrub = ["z_scrub_west", "z_scrub_middle", "z_scrub_east"].map(f1_m02::zone);
+    assert_eq!(zones, scrub);
+    let mut others = 0;
+    for dir in ["missions", "matches"] {
+        for file in std::fs::read_dir(assets().join(dir)).unwrap() {
+            let path = file.unwrap().path();
+            if path.extension().is_some_and(|e| e == "ron") && path != mission_path() {
+                let def = read_match(&path);
+                assert_eq!(sf_bridge::mission_cover(&def, &defs), Ok(None), "{path:?}");
+                others += 1;
+            }
+        }
+    }
+    assert!(others >= 3, "{others}");
+}
+
+/// Acceptance test 2, the first half: a scout parked in the scrub within sight 5 of the patrol and of the gate
+/// guards, for more than a round of the patrol. Without the cover of the file he is seen and shot.
+#[test]
+fn a_scout_standing_in_scrub_by_the_west_gate_is_not_noticed() {
+    let mut p = Edit::shipped().put("scout_1", IN_SCRUB).play();
+    let scout = p.object("scout_1");
+    let full = p.hp("scout_1").unwrap();
+    let mut near = 0;
+    for _ in 0..1300 {
+        p.step(&[]);
+        assert!(p.g.world.is_hidden(scout), "tick {}", p.tick());
+        let by = |c: &At| {
+            let (dx, dy) = (c.0 - IN_SCRUB.0, c.1 - IN_SCRUB.1);
+            dx * dx + dy * dy <= 25
+        };
+        near += u32::from(p.cells(P1, "rifleman").iter().filter(|c| by(c)).count() > 2);
+    }
+    assert!(near > 100, "the patrol was close for {near} ticks");
+    assert_eq!(p.variable("alarm_level"), 0);
+    assert_eq!(p.hp("scout_1"), Some(full));
+    assert_eq!(p.heard(SEEN), 0);
+
+    let mut p = Edit::shipped()
+        .replace(COVER, "")
+        .put("scout_1", IN_SCRUB)
+        .play();
+    p.run(100);
+    assert_eq!(p.variable("alarm_level"), 1);
+    assert!(p.hp("scout_1") < Some(full));
+}
+
+/// Acceptance test 2, the second half: moved, he is noticed after two seconds in sight, with one MSG_04; standing
+/// again he is gone. One guard, four cells off (in sight and in reach), so he lives through it.
+#[test]
+fn a_scout_that_moves_in_scrub_is_noticed_after_two_seconds() {
+    let mut p = Edit::shipped()
+        .without_patrol()
+        .without(&GUARDS[1..])
+        .put("gate_w_1", (40, 27))
+        .put("scout_1", IN_SCRUB)
+        .play();
+    let scout = p.object("scout_1");
+    let full = p.hp("scout_1").unwrap();
+    p.run(200);
+    assert_eq!(p.variable("alarm_level"), 0);
+    assert_eq!(p.hp("scout_1"), Some(full));
+    // To and fro inside the patch, a new order before he arrives.
+    let ordered = p.tick();
+    let mut south = true;
+    while p.variable("alarm_level") == 0 {
+        if (p.tick() - ordered).is_multiple_of(10) {
+            p.walk("scout_1", 365, if south { 293 } else { 277 });
+            south = !south;
+        } else {
+            p.step(&[]);
+        }
+        assert!(!p.g.world.is_hidden(scout));
+        assert!(p.tick() <= ordered + 40, "not noticed: {:?}", p.said);
+    }
+    assert_eq!(p.tick(), ordered + 40, "the fortieth tick of the sighting");
+    p.run(2);
+    assert_eq!(p.heard(SEEN), 1);
+    // He stands again: unseen, and the guard lets go of him.
+    p.until(60, |p| p.g.world.is_hidden(scout));
+    let hp = p.hp("scout_1").expect("alive");
+    p.run(100);
+    assert_eq!(p.hp("scout_1"), Some(hp));
+    assert_eq!(p.variable("alarm_level"), 1);
 }
 
 /// Acceptance test 4: the mast destroyed unseen is one step of the alarm, not two. The transmitters see nothing
@@ -1162,7 +1270,7 @@ fn a_unit_parked_on_the_footbridge_does_not_keep_the_team_from_winning() {
 /// TR_02: a soldier who comes onto the service path hears MSG_03, once.
 #[test]
 fn the_service_path_speaks_once() {
-    const PATH: &str = "MIRA: Watch the patrol";
+    const PATH: &str = "MIRA: A scout standing still in scrub";
     let mut p = Edit::shipped().without_patrol().play();
     p.run(100);
     assert_eq!(p.heard(PATH), 0, "nobody is on the path yet");
@@ -1468,6 +1576,12 @@ fn the_pinned_games_play_the_shipped_mission() {
         s.rules_digest()
     };
     assert_eq!(world("f1_m02_win"), world("f1_m02_loss"));
+    // The scenario's world has the cover of the mission (WP12.9-7): without it, it has other rules.
+    let mut bare = pinned_scenario("f1_m02_win");
+    assert!(bare.match_cover.is_some());
+    bare.match_cover = None;
+    let bare = bare.build_fresh_world().unwrap().rules_digest();
+    assert_ne!(bare, world("f1_m02_win"));
 }
 
 /// The pinned game `name` to its end: the world, the last checksum.

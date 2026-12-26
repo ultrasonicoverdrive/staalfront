@@ -232,7 +232,12 @@ fn structure_words(snap: &SimSnapshot, v: &EntityView, words: &Words) -> Option<
 
 /// What a unit is doing, in the words of `hud.ron`.
 pub fn state_words(snap: &SimSnapshot, id: EntityId, words: &Words) -> Option<String> {
-    let mut text = order_word(snap.order_of(id)?, words).to_owned();
+    let order = snap.order_of(id)?;
+    // A unit that is unseen says so: its order (none, hold or guard) matters less.
+    let mut text = match snap.is_hidden(id) {
+        true => words.hidden.clone(),
+        false => order_word(order, words).to_owned(),
+    };
     if let Some((held, capacity)) = snap.cargo_of(id) {
         let cargo = words
             .cargo

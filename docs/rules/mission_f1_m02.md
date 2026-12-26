@@ -80,7 +80,8 @@ and along the service path after the alarm, is not part of this; the channel is 
 * **The footbridge** is 2 x 2 cells of bridge terrain in the channel: a man on the bridge and one under it share
   the cell. Without water the picture shows the deck and its ramps, no sides or floats.
 * **Scrub** is the `hedge` prop on every cell of the three patches: infantry stands in it, a tank crushes it.
-  A ruin cell (`stone_wall`) cannot be stood on; a scout hides in the scrub beside the ruins (package 7).
+  A ruin cell (`stone_wall`) cannot be stood on; a scout hides in the scrub beside the ruins (WP12.9-7,
+  below).
 * **The north road** from `p_north_entry` to the north gate is 18 cells; the design's timing takes 20. Muster
   and road together are about 116 s against its 2:00.
 * **The patrol loop** is shorter on one leg and as long on the other than the design's 7 and 6 cells; the mission
@@ -121,6 +122,12 @@ TR_15: undisturbed it was in the yard 5,066 ticks (253 s) after the alarm. A fig
 
 **What a player meets**
 
+* A scout that stands still in one of the three scrub patches is unseen (WP12.9-7, [`targeting.md`](targeting.md),
+  *Cover that hides*): the file names them as `cover`, the same rectangles as the map's `z_scrub_*`. He holds his
+  fire while hidden. The panel of a selected scout says "hidden". The design says "scrub with ruin cells"; the ruin
+  cells cannot be stood on, so it is the scrub beside them.
+* The pinned win and loss go as they did (same tick, losses and variables, with and without the cover); their
+  checksums moved by the three new zones alone, measured by leaving `cover` and then the zones out.
 * The charge needs no order: an engineer who stands idle within its reach of a transmitter he sees sets it off,
   also the second set before anybody has spoken of it. It is used again on the second one.
 * Its range is 0.75 cells (`weapons.md`). At 0.5 an engineer who walked to a transmitter came to rest out of reach
@@ -137,7 +144,7 @@ TR_15: undisturbed it was in the yard 5,066 ticks (253 s) after the alarm. A fig
   it sees it.
 * The technicians count by whatever killed them, also an enemy's stray hit; the events do not name a killer.
 
-**Left out or simpler than the design:** MSG_03 does not speak of a scout hiding (package 7); the technicians do
+**Left out or simpler than the design:** the technicians do
 not flee; the guards keep sight 5 after the alarm; no fuel depot, so no blast (its cells stay free); the evidence
 flag `evidence_m02_frequency` is a variable of the mission and goes nowhere after it; TR_15 has no count of the
 living.
