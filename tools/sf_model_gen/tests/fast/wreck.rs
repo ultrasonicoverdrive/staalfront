@@ -756,3 +756,157 @@ fn a_wreck_is_no_bigger_than_the_living_vehicle() {
         );
     }
 }
+
+// ---- The wheeled wrecks (WP11.12n-6) ------------------------------------------------------------
+
+mod wheeled_wrecks {
+    use super::*;
+    use sf_model_gen::v6::wheeled as living;
+    use sf_model_gen::v6::wreck::wheeled::{self, STEMS as WHEELED};
+
+    fn living_stem(stem: &str) -> String {
+        stem.replace("_wreck_", "_")
+    }
+
+    fn built() -> &'static [(Vehicle, Vehicle)] {
+        static V: OnceLock<Vec<(Vehicle, Vehicle)>> = OnceLock::new();
+        V.get_or_init(|| {
+            WHEELED
+                .iter()
+                .map(|s| (living::vehicle(&living_stem(s)), wheeled::vehicle(s)))
+                .collect()
+        })
+    }
+
+    #[test]
+    fn there_is_one_for_every_wheeled_vehicle() {
+        assert_eq!(WHEELED.map(living_stem), living::STEMS.map(str::to_owned));
+        assert_eq!(&STEMS[8..], &WHEELED);
+    }
+
+    #[test]
+    fn a_hull_with_the_three_fires_and_no_turret() {
+        for stem in WHEELED {
+            let [cab, engine, smoke] = wheeled::anchors(stem);
+            let row = |n: &str, at, empty, kids| (n.to_owned(), at, empty, kids);
+            for lod in &wheeled::model(stem).lods {
+                assert_eq!(
+                    tree(&lod.children[0]),
+                    [
+                        row("hull", [0, 0, 0], false, 3),
+                        row("fx_fire_turret", cab, true, 0),
+                        row("fx_fire_engine", engine, true, 0),
+                        row("fx_smoke_0", smoke, true, 0),
+                    ],
+                    "{stem}"
+                );
+            }
+            assert!(cab[1] > 1500 && smoke[1] > engine[1], "{stem}");
+        }
+    }
+
+    #[test]
+    fn the_outline_the_budget_and_the_paint() {
+        let mut triangles = Vec::new();
+        for ((was, dead), stem) in built().iter().zip(WHEELED) {
+            for lod in 0..3 {
+                let (a, b) = (from_above(&was.model, lod), from_above(&dead.model, lod));
+                let kept = a.intersection(&b).count() * 100 / a.len();
+                println!("{stem} LOD{lod}: {kept} % kept");
+                assert!(kept >= 85, "{stem} LOD{lod}: {kept}");
+            }
+            let t = dead.model.triangles();
+            assert!(t[0] <= 4000 && t[1] <= 1200 && t[2] <= 300, "{stem} {t:?}");
+            triangles.push(t);
+            assert_eq!(dead.painted.stats.team_share, 0.0, "{stem}");
+            assert!(dead.painted.rgba.chunks_exact(4).all(|c| c[3] == 255));
+            assert!(dead.model.materials.iter().all(|m| m.name != TEAM));
+        }
+        println!("{triangles:?}");
+        assert_eq!(triangles, COUNTS);
+    }
+
+    const COUNTS: [[usize; 3]; 6] = [
+        [2389, 570, 252],
+        [2833, 740, 170],
+        [2844, 786, 282],
+        [2786, 758, 284],
+        [3078, 936, 240],
+        [2310, 692, 194],
+    ];
+
+    /// The body sags to the left: on a flat stretch of each side the left stands lower than the right. And the tyres
+    /// there are gone: nothing of rubber stands higher than the rim's foot on the left, while the right tyres, though
+    /// flat, still do.
+    #[test]
+    fn the_body_sags_to_the_side_of_the_burst_tyres() {
+        for stem in WHEELED {
+            let m = wheeled::model(stem);
+            let tris = m.lods[0].world_tris();
+            // The front bumper (the boat's stern deck) at both ends of its width.
+            let kit = VehicleConfig::shipped();
+            let hull = kit.hull(&living_stem(stem));
+            let x = match stem {
+                "meridian_wreck_light_transport" => hull.dim("nose") + 90,
+                "meridian_wreck_amphibious_transport" => hull.dim("stern") + 70,
+                _ => hull.dim("front") + 90,
+            };
+            let high = |side: i32| top(&tris, x, side * 950).expect(stem).1;
+            println!("{stem}: right {} left {}", high(1), high(-1));
+            assert!(
+                high(1) - high(-1) >= 100,
+                "{stem}: {} {}",
+                high(1),
+                high(-1)
+            );
+            let tyre = |side: i32| {
+                tris.iter()
+                    .filter(|t| t.mat == sf_model_gen::palette::slot::RUBBER)
+                    .flat_map(|t| t.v)
+                    // Within the tyre's room over an axle: the exhaust beside the cab is rubber too.
+                    .filter(|p| p[2] * side > hull.z_out - 150 && p[1] > 500)
+                    .filter(|p| {
+                        hull.axles
+                            .iter()
+                            .any(|x| (p[0] - x).abs() < hull.tyre.0 * 3 / 4)
+                    })
+                    .count()
+            };
+            assert!(tyre(1) > 0, "{stem}: a flat tyre on the right");
+            assert_eq!(tyre(-1), 0, "{stem}: burnt off on the left");
+        }
+    }
+
+    /// Seen from above each is darker than the living vehicle and another colour.
+    #[test]
+    fn each_is_far_from_the_colour_of_the_living_vehicle() {
+        for ((was, dead), stem) in built().iter().zip(WHEELED) {
+            let kit = VehicleConfig::shipped();
+            let living_cfg = Config::shipped()
+                .for_model(&was.model.stem)
+                .with_vehicle_look(&was.model.stem, kit.paint);
+            let cfg = wheeled::paint_config(stem);
+            let mean = |m: &Model, c: &Config| {
+                let p = Painter::new(m, c);
+                let tris = m.lods[0].world_tris();
+                let (mut sum, mut n) = ([0.0; 3], 0.0);
+                for x in (-3400..=3400).step_by(60) {
+                    for z in (-1600..=1600).step_by(60) {
+                        if let Some((i, y)) = top(&tris, x, z) {
+                            let c = p.colour_at(0, i, [x, y, z]);
+                            if c[3] == 255 {
+                                (0..3).for_each(|k| sum[k] += f64::from(c[k]));
+                                n += 1.0;
+                            }
+                        }
+                    }
+                }
+                lab(sum.map(|s| s / n))
+            };
+            let (a, b) = (mean(&was.model, &living_cfg), mean(&dead.model, &cfg));
+            let d = (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>().sqrt();
+            println!("{stem}: {d:.1}, L {:.1} to {:.1}", a[0], b[0]);
+            assert!(d >= 12.0 && a[0] - b[0] >= 12.0, "{stem}: {d}");
+        }
+    }
+}

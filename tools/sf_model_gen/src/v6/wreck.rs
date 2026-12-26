@@ -26,9 +26,10 @@ use crate::units::Style;
 pub const WRECK_RON: &str = include_str!("../../../../assets/design/wreck_v6.ron");
 
 mod other;
+pub mod wheeled;
 
 /// The stems of the wrecks, Meridian first within each kind.
-pub const STEMS: [&str; 8] = [
+pub const STEMS: [&str; 14] = [
     "meridian_wreck_heavy_tank",
     "veyran_wreck_heavy_tank",
     "meridian_wreck_light_tank",
@@ -37,6 +38,13 @@ pub const STEMS: [&str; 8] = [
     "veyran_wreck_siege_artillery",
     "meridian_wreck_harvester",
     "veyran_wreck_harvester",
+    // The wheeled wrecks (WP11.12n-6), [`wheeled::STEMS`].
+    "meridian_wreck_light_transport",
+    "meridian_wreck_amphibious_transport",
+    "meridian_wreck_repair_truck",
+    "veyran_wreck_repair_truck",
+    "veyran_wreck_transport_truck",
+    "neutral_wreck_supply_truck",
 ];
 
 /// The tanks that have a burnt-out model.
@@ -170,13 +178,19 @@ pub fn all() -> impl Iterator<Item = (Kind, Style)> {
         .flat_map(|k| [(k, Style::Round), (k, Style::Angular)])
 }
 
+/// Every painted wreck, in the order of [`STEMS`].
+pub fn vehicles() -> Vec<crate::Vehicle> {
+    all()
+        .map(|(k, s)| vehicle(k, s))
+        .chain(wheeled::STEMS.iter().map(|s| wheeled::vehicle(s)))
+        .collect()
+}
+
 /// `<stem>.glb` of every wreck.
 pub fn files() -> Vec<(String, Vec<u8>)> {
-    all()
-        .map(|(k, s)| {
-            let v = vehicle(k, s);
-            (format!("{}.glb", v.model.stem), v.painted.glb)
-        })
+    vehicles()
+        .into_iter()
+        .map(|v| (format!("{}.glb", v.model.stem), v.painted.glb))
         .collect()
 }
 

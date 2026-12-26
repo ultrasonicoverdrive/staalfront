@@ -28,7 +28,7 @@ use sf_render::{
 };
 
 /// Each wreck after its living tank.
-const STEMS: [&str; 16] = [
+const STEMS: [&str; 28] = [
     "meridian_heavy_tank",
     "meridian_wreck_heavy_tank",
     "veyran_heavy_tank",
@@ -45,6 +45,18 @@ const STEMS: [&str; 16] = [
     "meridian_wreck_harvester",
     "veyran_harvester",
     "veyran_wreck_harvester",
+    "meridian_light_transport",
+    "meridian_wreck_light_transport",
+    "meridian_amphibious_transport",
+    "meridian_wreck_amphibious_transport",
+    "meridian_repair_truck",
+    "meridian_wreck_repair_truck",
+    "veyran_repair_truck",
+    "veyran_wreck_repair_truck",
+    "veyran_transport_truck",
+    "veyran_wreck_transport_truck",
+    "neutral_supply_truck",
+    "neutral_wreck_supply_truck",
 ];
 
 /// Which model, where in metres from [`LAWN`] (x east, z south), facing.
@@ -238,6 +250,40 @@ fn the_siege_and_harvester_wrecks_beside_the_living_ones() {
     }
 }
 
+/// Each wheeled wreck right of its living vehicle, close: `wheeled_<stem>.png`; and the Meridian carrier and two
+/// trucks as wrecks on the grass at the game's zooms, beside a living one: `grass_<zoom>.png`.
+#[test]
+#[ignore = "writes pictures only; run with SF_SAVE_SHOTS=<dir> and --ignored"]
+fn the_wheeled_wrecks_beside_the_living_ones() {
+    let dir = out_dir();
+    let mut s = Stage::any(1600, 800);
+    s.light("clear_day");
+    for i in (16..STEMS.len()).step_by(2) {
+        let mut sheet = Rgba8::new(1600, 1600, vec![0; 1600 * 1600 * 4]);
+        for (row, facing) in [(0, 40), (1, 100)] {
+            let puts = [(i, -4.2, 0.0, facing), (i + 1, 4.2, 0.0, facing)];
+            blit(&mut sheet, &s.shot(&puts, 0.0, 20.0), 0, row * 800);
+        }
+        let name = format!("wheeled_{}.png", STEMS[i + 1]);
+        sf_render::image::write_png(&dir.join(name), &sheet).unwrap();
+    }
+    // Only one headless renderer can exist at a time.
+    drop(s);
+    let mut s = Stage::any(1920, 1080);
+    s.light("clear_day");
+    let puts = [
+        (17, -9.0, -3.0, 30),
+        (25, 0.0, -3.0, 100),
+        (27, 9.0, -3.0, 220),
+        (16, -5.0, 5.0, 30),
+        (24, 5.0, 5.0, 100),
+    ];
+    for zoom in [0.12, 0.30] {
+        let name = format!("grass_{:03}.png", (zoom * 100.0_f64).round() as u32);
+        sf_render::image::write_png(&dir.join(name), &s.shot(&puts, zoom, 0.0)).unwrap();
+    }
+}
+
 /// Every wreck draws at every level, and otherwise than its living tank.
 #[test]
 fn the_wrecks_draw_and_are_no_living_tank() {
@@ -251,7 +297,7 @@ fn the_wrecks_draw_and_are_no_living_tank() {
     };
     for zoom in [0.0, 0.3, 0.6] {
         let bare = s.shot(&[], zoom, 0.0);
-        for wreck in [1, 3, 5, 7, 9, 11, 13, 15] {
+        for wreck in (1..STEMS.len()).step_by(2) {
             let img = s.shot(&[(wreck, 0.0, 0.0, 20)], zoom, 0.0);
             let living = s.shot(&[(wreck - 1, 0.0, 0.0, 20)], zoom, 0.0);
             let (a, b) = (differing(&img, &bare), differing(&img, &living));
