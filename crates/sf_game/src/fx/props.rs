@@ -47,7 +47,7 @@ impl FxPlayer {
                         seed: sprites::event_seed(h.tick, 0x7ee + nth as u32),
                         delay: 0.0,
                         pull_m: 0.0,
-                        source: (h.pos, 0),
+                        source: (*at, 0),
                     },
                     &|n| band.count(n, &limits),
                 );

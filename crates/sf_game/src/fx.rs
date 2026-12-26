@@ -807,6 +807,8 @@ impl FxPlayer {
         for (i, ev) in batch.iter().enumerate() {
             nth = if ev.tick == tick { nth + 1 } else { 0 };
             tick = ev.tick;
+            // Before the age check: a late event still lights the same trees.
+            self.note_heat(ev);
             if now.saturating_sub(ev.tick) > max_age {
                 self.counters.expired += 1;
                 continue;
@@ -814,7 +816,6 @@ impl FxPlayer {
             self.shown_now.push(*ev);
             // A flash, a hit or a death on a cell the local player does not see is not drawn (WP8.3);
             // its own events always are. The audio takes `shown_now` as before.
-            self.note_heat(ev);
             if !snap.shown_at_metres(ev.pos, sf_sim::PlayerId(ev.player)) {
                 self.counters.hidden += 1;
                 continue;

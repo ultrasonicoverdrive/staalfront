@@ -532,7 +532,7 @@ mod tests {
             (c.max_burning, c.char_at_permille, c.leaves_left_permille),
             (12, 550, 350)
         );
-        assert_eq!(c.charred_log_dim_permille, 220);
+        assert_eq!(c.charred_log_dim_permille, 60);
         assert_eq!(c.singe, (190, 64, 24));
         let i = &c.impacts;
         assert_eq!(

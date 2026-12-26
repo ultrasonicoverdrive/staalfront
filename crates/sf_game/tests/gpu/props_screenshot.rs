@@ -562,4 +562,41 @@ fn a_shelled_wood_catches_burns_and_stands_black() {
     let full = [0, 0, W, H];
     assert!(changed_in(&green[0], &shots[1][0], full) > 2000, "burning");
     assert!(changed_in(&green[0], &shots[2][0], full) > 2000, "charred");
+    // A charred tree that is felled lies black: its log brings no leaf green into the picture.
+    let index = (0..scene.book.len() as u32)
+        .filter(|&i| scene.book.fire_look(i) == Look::Charred)
+        .find(|&i| {
+            let p = scene.world.prop(i).unwrap();
+            p.kind == 2
+        })
+        .expect("a charred tree");
+    let cell = scene.world.prop(index).unwrap().cell;
+    let cam = scene.camera(0.15, (f64::from(cell.x), f64::from(cell.y)));
+    let (standing, _) = scene.shoot(&mut r, &cam, true);
+    scene.queue.push(sf_game::prop_events::PropEvent {
+        tick: scene.world.tick().0,
+        index,
+        hp: 0,
+        fell: 4,
+    });
+    let start = scene.world.tick().0;
+    let mut lying = standing.clone();
+    for elapsed in [1u64, 10, 20, 30, 40] {
+        scene.run_to(start + elapsed);
+        lying = scene.shoot(&mut r, &cam, true).0;
+    }
+    save("6_charred_fallen.png", &lying);
+    let leafy = |img: &Rgba8| {
+        img.pixels
+            .chunks_exact(4)
+            .filter(|p| {
+                let [r, g] = [u32::from(p[0]), u32::from(p[1])];
+                g > 30 && g > r + 12
+            })
+            .count()
+    };
+    let (before, after) = (leafy(&standing), leafy(&lying));
+    println!("6_charred_fallen: tree {index}, leaf green {before} -> {after}");
+    assert!(changed_in(&standing, &lying, full) > 300, "it fell");
+    assert!(after < before + 1000, "a green log: {before} -> {after}");
 }

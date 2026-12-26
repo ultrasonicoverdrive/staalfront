@@ -1487,48 +1487,51 @@ fn the_far_hall_has_inner_faces_that_look_inwards() {
     assert!(inner.iter().all(|tri| tri.normal()[0] < 0));
 }
 
-/// WP11.14v1: the Veyran power plant keeps the harness's rules in every state and the ruin at every level: team share,
+/// WP11.14v1 and v2: the Veyran power plant and barracks keep the harness's rules in every state and the ruin at every level: team share,
 /// panel cap, footprint and the building budget; its ruin is concrete and plate, no brick, timber or char.
 #[test]
-fn the_veyran_power_plant_keeps_the_state_rules() {
-    use sf_model_gen::v6::structures::veyran_power::VEYRAN_POWER as S;
+fn the_veyran_structures_keep_the_state_rules() {
+    use sf_model_gen::v6::structures::veyran_barracks::VEYRAN_BARRACKS;
+    use sf_model_gen::v6::structures::veyran_power::VEYRAN_POWER;
     let f = fixture();
     let team = f.pal.team();
     let (lo, hi) = f.c.team.band_permille;
-    let set = Setup {
-        k: &f.k,
-        c: &f.c,
-        pal: &f.pal,
-        s: &S,
-    };
-    let cells = f.c.record(S.record).cells;
-    let (hx, hz) = (cells.0 * f.c.cell_mm / 2, cells.1 * f.c.cell_mm / 2);
-    for state in State::SHARED.into_iter().chain([State::Ruin]) {
-        let budgets = sf_model_gen::v6::kit::arch_config::BUILDING_BUDGET;
-        for (l, budget) in budgets.into_iter().enumerate() {
-            let (body, _) = level(&set, state, Lod(l as u8));
-            let what = format!("{state:?} level {l}");
-            let share = team_share(&body.tris, team, 200);
-            let floor = match state {
-                State::Finished => lo,
-                State::Ruin => 0,
-                _ => f.c.team.floor_permille,
-            };
-            assert!((floor..=hi).contains(&share), "{what}: team {share}");
-            for p in team_panels(&body.tris, team) {
-                assert!(panel_width(p) <= f.c.team.panel_cap_mm, "{what}: {p:?}");
-            }
-            let (a, b) = bounds(&body.tris);
-            assert!(
-                a[0] >= -hx && b[0] <= hx && a[2] >= -hz && b[2] <= hz,
-                "{what}: {a:?} {b:?}"
-            );
-            let n = body.tris.len();
-            assert!(n <= budget, "{what}: {n} triangles");
-            if matches!(state, State::Heavy | State::Ruin) {
-                for name in ["ruin_brick", "arch_brick", "arch_planks_old", "ruin_char"] {
-                    let m = f.pal.mat(name);
-                    assert!(body.tris.iter().all(|t| t.mat != m), "{what}: {name}");
+    for s in [VEYRAN_POWER, VEYRAN_BARRACKS] {
+        let set = Setup {
+            k: &f.k,
+            c: &f.c,
+            pal: &f.pal,
+            s: &s,
+        };
+        let cells = f.c.record(s.record).cells;
+        let (hx, hz) = (cells.0 * f.c.cell_mm / 2, cells.1 * f.c.cell_mm / 2);
+        for state in State::SHARED.into_iter().chain([State::Ruin]) {
+            let budgets = sf_model_gen::v6::kit::arch_config::BUILDING_BUDGET;
+            for (l, budget) in budgets.into_iter().enumerate() {
+                let (body, _) = level(&set, state, Lod(l as u8));
+                let what = format!("{} {state:?} level {l}", s.stem());
+                let share = team_share(&body.tris, team, 200);
+                let floor = match state {
+                    State::Finished => lo,
+                    State::Ruin => 0,
+                    _ => f.c.team.floor_permille,
+                };
+                assert!((floor..=hi).contains(&share), "{what}: team {share}");
+                for p in team_panels(&body.tris, team) {
+                    assert!(panel_width(p) <= f.c.team.panel_cap_mm, "{what}: {p:?}");
+                }
+                let (a, b) = bounds(&body.tris);
+                assert!(
+                    a[0] >= -hx && b[0] <= hx && a[2] >= -hz && b[2] <= hz,
+                    "{what}: {a:?} {b:?}"
+                );
+                let n = body.tris.len();
+                assert!(n <= budget, "{what}: {n} triangles");
+                if matches!(state, State::Heavy | State::Ruin) {
+                    for name in ["ruin_brick", "arch_brick", "arch_planks_old", "ruin_char"] {
+                        let m = f.pal.mat(name);
+                        assert!(body.tris.iter().all(|t| t.mat != m), "{what}: {name}");
+                    }
                 }
             }
         }

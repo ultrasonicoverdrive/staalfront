@@ -753,7 +753,7 @@ fn damage_stages_take_geometry_away() {
 }
 
 /// No failure and no warning but the two known ones: a thin or small model rests a little off the ground in a coarse
-/// level (`ground`), and the box of a coarse level is more than a tenth off that of level 0 (`lod-size`). 32 warnings in all, pinned; a new kind of finding fails. The leaf cards' texture
+/// level (`ground`), and the box of a coarse level is more than a tenth off that of level 0 (`lod-size`). 32 warnings in all, pinned (30 before the burnt trees; the two new ones are `lod-size` of the burnt broadleaf and the burnt sapling); a new kind of finding fails. The leaf cards' texture
 /// (alpha = coverage) is not read as a team mask (round 3, `team_mask` in sf_asset_check).
 #[test]
 fn every_file_passes_the_checker_with_only_the_known_warnings() {

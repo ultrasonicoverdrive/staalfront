@@ -783,6 +783,7 @@ fn every_role_is_wired_to_its_art_set() {
     // WP11.14v1: the Veyran power plant is the first Veyran structure of set v6.
     let v6_pairs = [
         ("veyran", "power_plant"),
+        ("veyran", "barracks"),
         ("meridian", "construction_center"),
         ("meridian", "vehicle_factory"),
         ("meridian", "barracks"),
@@ -946,16 +947,17 @@ fn every_role_is_wired_to_its_art_set() {
     // WP11.13b-1: and the rocket trooper, engineer and scout of both factions (6 more, likewise).
     // WP11.13b-2: and the seven roles of one side (six out of the v3 count, the heavy gun team out of the v5 count).
     // WP11.14v1: and the Veyran power plant (1 more; it leaves the v5 pairs).
+    // WP11.14v2: and the Veyran barracks (likewise).
     // WP12.9-1: and the demolition_engineer, which is drawn with the Meridian engineer's file (1 more).
     // WP12.9-1: the guarded_transmitter names the relay_transmitter's set v5 file (1 more in the v5 count).
     assert_eq!(
         counted[3],
-        10 + 6 + 1 + 2 + 1 + 3 + 2 + 6 + 7 + 1 + 1,
+        10 + 6 + 1 + 2 + 1 + 3 + 2 + 6 + 7 + 1 + 1 + 1,
         "the set v6 files"
     );
     assert_eq!(
         counted[2],
-        v5_pairs.len() + 7 + 15 + 2 + 11 + 1 - 16 - 1 - 2 - 1 - 3 - 1 + 1,
+        v5_pairs.len() + 7 + 15 + 2 + 11 + 1 - 16 - 1 - 2 - 1 - 3 - 1 + 1 - 1, // WP11.14v2: the Veyran barracks left
         "the set v5 files"
     );
 }

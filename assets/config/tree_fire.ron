@@ -2,7 +2,7 @@
 // checksum depends on it. No random source and no clock: every choice is a hash of the tick and the tree's cell.
 //
 // What sets a tree alight: a hit of a weapon whose damage type is in `impacts`, the death of a vehicle or a structure
-// (a body at least `death_min_m` long), and a wreck or rubble that still lies and burns. A tree within the radius of it
+// (a body at least `deaths.min_m` long), and a wreck or rubble that still lies and burns. A tree within the radius of it
 // catches with `chance_permille`, after `delay_ticks` ticks (20 a second; least, most). At most `max_burning` trees
 // burn at once (the frame's budget); one that would be one more stays green. A tree burns once, for `burn_ticks`; from
 // the share `char_at_permille` of that on it is the bare black model, before that its crown turns brown and thins to
@@ -19,7 +19,7 @@
     char_at_permille: 550,
     singe: (190, 64, 24),
     leaves_left_permille: 350,
-    charred_log_dim_permille: 220,
+    charred_log_dim_permille: 60,
     impacts: (damage_types: ["shell", "cannon", "demolition", "charge", "rocket"], radius_m: 6.0, chance_permille: 600, delay_ticks: (20, 60)),
     deaths: (min_m: 3.0, radius_m: 7.0, chance_permille: 700, delay_ticks: (30, 90)),
     wrecks: (radius_m: 7.0, chance_permille: 650, delay_ticks: (60, 240)),

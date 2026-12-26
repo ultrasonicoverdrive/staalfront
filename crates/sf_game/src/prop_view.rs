@@ -514,7 +514,8 @@ impl PropBook {
         let visible = &self.visible;
         self.fires
             .see(|i| visible.get(i as usize).copied().unwrap_or(false));
-        // A burning tree changes a little every fourth tick; a charred one never.
+        // The burning trees change together every fourth tick; a tree burnt bare and a charred one never.
+        let cfg = TreeFireCfg::shipped();
         let now: Vec<(u32, u64)> = self
             .fires
             .lit()
@@ -522,7 +523,15 @@ impl PropBook {
             .map(|&i| {
                 let step = match self.fires.look(i, self.tick) {
                     tree_fire::Look::Green => 0,
-                    tree_fire::Look::Burning { ticks } => 1 + ticks / 4,
+                    tree_fire::Look::Burning { ticks } => {
+                        let bare = self.fires.since(i, self.tick).is_some_and(|(t, _)| {
+                            ticks * 1000 >= u64::from(t.burn_ticks * cfg.char_at_permille)
+                        });
+                        match bare {
+                            true => u64::MAX - 1,
+                            false => 1 + self.tick / 4,
+                        }
+                    }
                     tree_fire::Look::Charred => u64::MAX,
                 };
                 (i, step)
@@ -963,7 +972,8 @@ fn prop_motion(
     };
     // A fire: the crown darkens, then the bare black model stands; what falls of it lies blackened.
     let cfg = TreeFireCfg::shipped();
-    let (mut piece, mut dim, mut singe) = (piece, 1.0, 0.0);
+    let (mut piece, mut singe) = (piece, 0.0);
+    let (mut alight, mut charred_log) = (false, false);
     if fire != tree_fire::Look::Green {
         let share = match (fire, tree) {
             (tree_fire::Look::Burning { ticks }, Some(t)) => {
@@ -972,9 +982,14 @@ fn prop_motion(
             _ => 1.0,
         };
         if piece == PropPiece::Fallen {
-            dim = cfg.charred_log_dim_permille as f32 / 1000.0;
+            // Blackened; what of its leaves sways goes. A singe and not a dim: the cutout path of the leaves reads no dim.
+            singe = 1.0 - cfg.charred_log_dim_permille as f32 / 1000.0;
+            charred_log = true;
         } else if share >= 1.0 {
             piece = PropPiece::Burnt;
+            // The barest singe: the shader chars its ground, and with "leaves left" above 0 lets embers glow.
+            singe = 1.0 / 64.0;
+            alight = matches!(fire, tree_fire::Look::Burning { .. });
         } else {
             // Brown early: a crown that has caught does not stay green.
             singe = share.sqrt();
@@ -991,11 +1006,19 @@ fn prop_motion(
     Some(
         Motion::from_fixed(shape, colour, row.at, row.at, facing, facing)
             .with_size(row.size)
-            .with_dim(dim)
             .with_singe(
-                [cfg.singe.0, cfg.singe.1, cfg.singe.2].map(sf_render::style::srgb_to_linear),
+                match singe > 0.0 && !charred_log {
+                    true => [cfg.singe.0, cfg.singe.1, cfg.singe.2]
+                        .map(sf_render::style::srgb_to_linear),
+                    false => [0.0; 3],
+                },
                 singe,
-                1.0 - singe * (1.0 - cfg.leaves_left_permille as f32 / 1000.0),
+                match piece {
+                    PropPiece::Fallen if charred_log => 0.0,
+                    PropPiece::Burnt if alight => 0.5,
+                    PropPiece::Burnt => 0.0,
+                    _ => 1.0 - singe * (1.0 - cfg.leaves_left_permille as f32 / 1000.0),
+                },
             )
             .with_fall(prev, now)
             .with_id(UnitId::from_parts(PROP_SLOT_BASE + index, PROP_GENERATION))
