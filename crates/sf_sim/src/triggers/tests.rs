@@ -165,6 +165,7 @@ fn fires(r: TriggerRules, index: usize, ticks: u64) -> Vec<u64> {
 }
 
 mod actions;
+mod detect;
 mod teams;
 mod verdicts;
 mod world_events;

@@ -1879,6 +1879,30 @@ mod tests {
         }
     }
 
+    /// WP12.9-3: `Detected` keeps its four numbers, intruder and watcher not swapped.
+    #[test]
+    fn detected_compiles_with_its_four_numbers() {
+        use sf_data::mission::Event as E;
+        let defs = UnitDefs::embedded();
+        let mut m = sf_data::mission::MissionDef::from_ron(EXAMPLE).unwrap();
+        m.triggers[2].events[0] = E::Detected {
+            player: 0,
+            by: 1,
+            seen_for: 40,
+            pause: 400,
+        };
+        let r = mission_triggers(&m, &defs).unwrap().unwrap();
+        assert_eq!(
+            r.triggers()[2].events[0],
+            sf_sim::triggers::Event::Detected {
+                player: sf_sim::PlayerId(0),
+                by: sf_sim::PlayerId(1),
+                seen_for: 40,
+                pause: 400,
+            }
+        );
+    }
+
     /// The limits of the file are those of the simulation, so what the file check lets through the rules
     /// take.
     #[test]

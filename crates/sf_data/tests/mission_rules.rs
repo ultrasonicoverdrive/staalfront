@@ -935,3 +935,36 @@ fn a_neutral_player_has_no_team_and_no_verdict() {
         refused_with(&with_neutral("", TECH, &t), &["tr", "neutral"]);
     }
 }
+
+// ---- the event Detected (WP12.9-3) -------------------------------------------------------------------
+
+#[test]
+fn detected_names_two_different_players_that_are_not_neutral_and_its_ticks_are_bounded() {
+    let ev = |parts: &str| {
+        trigger(&format!(
+            "events: [Detected({parts})], actions: [Lose(player: 0)]"
+        ))
+    };
+    for good in [
+        "player: 0, by: 1, seen_for: 1, pause: 0",
+        "player: 1, by: 0, seen_for: 1000000, pause: 1000000",
+    ] {
+        MissionDef::from_ron(&mission(&ev(good))).unwrap();
+    }
+    for (bad, word) in [
+        ("player: 7, by: 1, seen_for: 1, pause: 0", "player 7"),
+        ("player: 0, by: 7, seen_for: 1, pause: 0", "by 7"),
+        ("player: 1, by: 1, seen_for: 1, pause: 0", "watches itself"),
+        ("player: 0, by: 1, seen_for: 0, pause: 0", "seen_for"),
+        ("player: 0, by: 1, seen_for: 1000001, pause: 0", "seen_for"),
+        ("player: 0, by: 1, seen_for: 1, pause: 1000001", "pause"),
+    ] {
+        refused_with(&mission(&ev(bad)), &["events[0]", word]);
+    }
+    for bad in [
+        "player: 2, by: 1, seen_for: 1, pause: 0",
+        "player: 0, by: 2, seen_for: 1, pause: 0",
+    ] {
+        refused_with(&with_neutral("", TECH, &ev(bad)), &["player 2 is neutral"]);
+    }
+}
