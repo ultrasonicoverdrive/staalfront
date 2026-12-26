@@ -1058,14 +1058,15 @@ fn player_sets() -> Vec<Vec<[u8; 3]>> {
 /// The looks of WP11.18a take less off it: `clear_day` and `grey_day` are clear of the looks they follow in all three
 /// cases, `low_dusk` in shadow only (upright 4.23 against 4.53). Without the grade `grey_day` reaches its floors (13.16 / 11.98 /
 /// 8.57), `clear_day` misses the one in shadow by 0.03 (12.86 / 10.47 / 6.78) and `low_dusk` all three (11.60 / 10.43 / 5.82).
+// WP11.14l-4: re-measured on the repacked image (every value within 0.1 dE of the old pin; the floors hold).
 const TEAM_DE: [[f64; 3]; 7] = [
-    [14.36, 11.79, 8.57],
-    [10.67, 8.66, 5.81],
-    [11.68, 10.28, 6.53],
-    [10.94, 8.57, 4.53],
-    [11.77, 9.49, 6.03],
-    [10.83, 9.62, 4.23],
-    [12.61, 11.20, 7.71],
+    [14.36, 11.75, 8.54],
+    [10.62, 8.62, 5.77],
+    [11.61, 10.23, 6.50],
+    [10.88, 8.54, 4.51],
+    [11.73, 9.46, 6.01],
+    [10.79, 9.58, 4.20],
+    [12.54, 11.14, 7.68],
 ];
 
 /// The closest pair of player colours per light preset of `light_look.ron` in three cases: (a) a face looking up in

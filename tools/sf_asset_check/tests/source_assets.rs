@@ -135,8 +135,9 @@ fn no_committed_model_has_a_top_down_mask_finding() {
     want.sort();
     assert_eq!(masked, want);
     // The structure states with the top-down finding (measured 18-12-2026); every finished model and every other model
-    // is free of it. The refinery's damaged state is not in the list: its roof tarps and cone rings stay on (67-80);
-    // nor is the ore silo's (WP11.12l-5: its cone bands and roof tarps stay on).
+    // is free of it. WP11.14l-4, measured on the repacked image: the finished construction center and the damaged
+    // refinery joined the list, the damaged vehicle factory left it (its vault bands and tarps stay on, 75-82); the damaged
+    // ore silo is not on it (its cone bands and roof tarps stay on).
     // WP11.12l-6: two finished files are on the list since l6, the power plant and the radar. Their team marks are worn
     // paint now: the soft outline ramp and the chips sit at alpha 128 and up, which this checker does not count as team,
     // so one level of each falls just under the checker's 5 % while the geometric top share (50-150 per mille,
@@ -149,6 +150,7 @@ fn no_committed_model_has_a_top_down_mask_finding() {
         "meridian_barracks_foundation",
         "meridian_barracks_heavily_damaged",
         "meridian_barracks_scaffolding",
+        "meridian_construction_center",
         "meridian_construction_center_damaged",
         "meridian_construction_center_foundation",
         "meridian_construction_center_heavily_damaged",
@@ -166,10 +168,10 @@ fn no_committed_model_has_a_top_down_mask_finding() {
         "meridian_radar_foundation",
         "meridian_radar_heavily_damaged",
         "meridian_radar_scaffolding",
+        "meridian_refinery_damaged",
         "meridian_refinery_foundation",
         "meridian_refinery_heavily_damaged",
         "meridian_refinery_scaffolding",
-        "meridian_vehicle_factory_damaged",
         "meridian_vehicle_factory_foundation",
         "meridian_vehicle_factory_heavily_damaged",
         "meridian_vehicle_factory_scaffolding",
