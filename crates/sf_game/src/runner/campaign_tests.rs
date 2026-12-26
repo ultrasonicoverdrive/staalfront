@@ -186,13 +186,13 @@ fn a_campaign_by_clicks_from_the_list_to_the_next_mission_and_back() {
 /// its own light, with its own messages.
 #[test]
 fn the_first_mission_of_the_shipped_campaign_starts_from_the_list() {
-    use MissionState::{NotBuilt, Open};
+    use MissionState::{Locked, Open};
     let dir = scratch("campaign_m01");
     let mut r = runner("--menu start");
     r.menu.open_start();
     r.campaign.progress = ProgressStore::new(Some(progress_file(&dir)));
     click(&mut r, Item::OpenCampaign);
-    assert_eq!(states(&r)[..2], [Open, NotBuilt]);
+    assert_eq!(states(&r)[..2], [Open, Locked]);
     assert_eq!(r.menu.chosen_mission(), Some(0));
     assert_ne!(r.light.name(), "low_dusk", "the light before it");
     assert_eq!(click(&mut r, Item::StartMission), []);
