@@ -435,6 +435,25 @@ fn a_timber_ruin_stands_on_brick() {
     assert_eq!(boards.count(), 0);
 }
 
+/// What fell lies against every wall: a slope of brick rubble from high on its foot down past it.
+#[test]
+fn rubble_lies_against_the_foot_of_every_wall() {
+    let f = fixture();
+    let set = f.center();
+    let (body, _) = level(&set, State::Ruin, Lod(0));
+    let dust = f.pal.mat("ruin_rubble");
+    let high = f.c.remains.skirt_high_mm.0;
+    for l in wall_lines(&set) {
+        let against = |p: &P| p[l.k ^ 2] == l.at && (l.lo..=l.hi).contains(&p[l.k]) && p[1] >= high;
+        let n = body
+            .tris
+            .iter()
+            .filter(|t| t.mat == dust && t.v.iter().any(against))
+            .count();
+        assert!(n > 0, "{l:?}");
+    }
+}
+
 /// Writes the painted ruin of every structure with a yard into `SF_OUT` (a look, not part of the set).
 #[test]
 #[ignore = "writes files: SF_OUT=<dir> cargo test -p sf_model_gen --test fast -- write_the_ruin --ignored"]
