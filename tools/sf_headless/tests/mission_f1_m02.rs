@@ -998,7 +998,7 @@ fn a_scout_that_moves_in_scrub_is_noticed_after_two_seconds() {
     let ordered = p.tick();
     let mut south = true;
     while p.variable("alarm_level") == 0 {
-        if (p.tick() - ordered) % 10 == 0 {
+        if (p.tick() - ordered).is_multiple_of(10) {
             p.walk("scout_1", 365, if south { 293 } else { 277 });
             south = !south;
         } else {

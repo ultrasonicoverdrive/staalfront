@@ -15,7 +15,7 @@ use sf_math::{Fx, Vec2};
 
 const SCOUT: PlayerId = PlayerId(0);
 const GUARD: PlayerId = PlayerId(1);
-/// Rows 12 to 16, columns 18 to 22.
+/// Columns 18 to 22 of the rows 12 to 16
 const ZONE: Zone = Zone {
     min: crate::Cell::new(18, 12),
     max: crate::Cell::new(22, 16),
