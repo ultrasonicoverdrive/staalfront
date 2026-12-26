@@ -35,7 +35,12 @@ pub(in crate::fx) enum Idle {
     Steam,
     Door,
     Flood,
+    /// A steam anchor near the ground.
+    Vent,
 }
+
+/// Size, colour and opacity of the glow at a lamp's head.
+type Head = (f32, [f32; 3], f32);
 
 /// What is burning.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,12 +144,14 @@ pub(in crate::fx) struct Fires {
     lit: Vec<FxLight>,
     lit_screens: f32,
     /// Working buildings: chimney and steam, then the lamps with their budget and lights of this frame.
-    idle: [Gives; 2],
+    idle: [Gives; 3],
+    /// Of the preset in force, on the lamps' light and glow.
+    lamp_gain: f32,
     lamps: [FxLight; 2],
     max_lamps: usize,
     max_lamp_screens: f32,
     /// The glow at a lamp's head: its entry, and its size at a door and at a flood lamp.
-    glow: (u8, [f32; 2]),
+    glow: (u8, [Head; 2]),
     lamp_glows: Vec<FxLight>,
     lamp_scored: Vec<(f32, FxLight)>,
     lamp_lit: Vec<FxLight>,
@@ -234,11 +241,17 @@ impl Fires {
                 linear(l.colour).map(|c| c * l.strength),
             )
         };
+        let head = |l: &Lamp| (l.glow_size, linear(l.colour), l.glow_opacity);
         let glow = entries.iter().position(|e| e.name == w.glow);
         let glow = glow.ok_or_else(|| format!("sprites.ron: the atlas has no \"{}\"", w.glow))?;
         Ok(Fires {
-            glow: (glow as u8, [w.door.glow_size, w.flood.glow_size]),
-            idle: [gives(&w.chimney.emitter)?, gives(&w.steam.emitter)?],
+            glow: (glow as u8, [head(&w.door), head(&w.flood)]),
+            idle: [
+                gives(&w.chimney.emitter)?,
+                gives(&w.steam.emitter)?,
+                gives(&w.vent)?,
+            ],
+            lamp_gain: 1.0,
             lamps: [lamp(&w.door), lamp(&w.flood)],
             max_lamps: w.max_lamps as usize,
             max_lamp_screens: w.max_lamp_screens,
@@ -300,6 +313,7 @@ impl Fires {
         let g = match kind {
             Idle::Chimney => self.idle[0],
             Idle::Steam => self.idle[1],
+            Idle::Vent => self.idle[2],
             Idle::Door | Idle::Flood => {
                 if self.lamp_glows.len() < LIVE_LIGHTS {
                     let which = usize::from(kind == Idle::Flood);
@@ -325,6 +339,11 @@ impl Fires {
         for p in &mut self.standing[from..] {
             p.worth = IDLE_FROM + (1.0 - IDLE_FROM) * p.worth;
         }
+    }
+
+    /// The `flash` of the light preset in force.
+    pub(in crate::fx) fn set_lamp_gain(&mut self, gain: f32) {
+        self.lamp_gain = gain;
     }
 
     /// Begins a frame at `now` seconds of the match.
@@ -492,11 +511,11 @@ impl Fires {
                 axis: Vec3::Y,
                 age: 0.0,
                 life: f32::MAX,
-                scale: self.glow.1[which],
+                scale: self.glow.1[which].0,
                 pull_m: 0.6,
                 source: ([at.x, at.z], 0),
-                tint: [1.0; 3],
-                opacity: 1.0,
+                tint: self.glow.1[which].1,
+                opacity: (self.glow.1[which].2 * self.lamp_gain).min(1.0),
                 own: 0.0,
                 grow: 1.0,
                 dead: false,
@@ -545,7 +564,8 @@ impl Fires {
                 Tint::GreySmoke => smokes[0],
                 Tint::BlackSmoke => smokes[1],
                 Tint::WhiteSteam => smokes[2],
-                _ => ([1.0; 3], 1.0),
+                Tint::Plain => (live.tint, live.opacity),
+                Tint::Ground => ([1.0; 3], 1.0),
             };
             let share = (p.part, p.thick);
             if let Some((sprite, px)) = live.drawn(&entries[i], limits[i], share, eye, wind, v) {

@@ -174,6 +174,8 @@ pub struct FxScene<'a> {
     pub terrain_at: &'a dyn Fn(f32, f32) -> Option<u8>,
     /// What sun and sky give level ground, linear: smoke and earth are drawn in it.
     pub light: [f32; 3],
+    /// The `flash` of the light preset: how strong the lamps of buildings show.
+    pub flash: f32,
 }
 
 impl Default for FxScene<'_> {
@@ -181,6 +183,7 @@ impl Default for FxScene<'_> {
         FxScene {
             terrain_at: &|_, _| None,
             light: [1.0; 3],
+            flash: 1.0,
         }
     }
 }
@@ -700,7 +703,7 @@ impl FxPlayer {
             self.wreck_smoke(snap, ground, band, dt);
         }
         self.damage_smoke(snap, ground, anchors, band, f);
-        self.working_buildings(snap, ground, anchors, band, f);
+        self.working_buildings(snap, ground, anchors, band, scene.flash, f);
         self.exhaust_smoke(snap, ground, anchors, band, f);
         self.pool.update(dt);
         let view = EmitView {
@@ -1169,6 +1172,7 @@ impl FxPlayer {
         ground: &dyn Ground,
         anchors: &dyn Anchors,
         band: ZoomBand,
+        lamp_gain: f32,
         f: &FxFrame,
     ) {
         let Some(book) = &mut self.sprites else {
@@ -1178,6 +1182,7 @@ impl FxPlayer {
             return;
         }
         let w = &book.working;
+        book.fires.set_lamp_gain(lamp_gain);
         let margin = self.damage.limits.cull_margin;
         for (i, v) in snap.views().iter().enumerate() {
             if !snap.view_shown(i) || v.hp == 0 || snap.construction_of(v.id).is_some() {
@@ -1210,6 +1215,10 @@ impl FxPlayer {
                     if n > 0 && Some(p) == first {
                         break;
                     }
+                    let kind = match kind {
+                        Idle::Steam if p[1] - y < w.tall_from_m => Idle::Vent,
+                        k => k,
+                    };
                     book.fires.idle(kind, seed, n, Vec3::from(p));
                 }
             }

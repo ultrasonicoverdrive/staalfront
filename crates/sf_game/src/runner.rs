@@ -3977,6 +3977,7 @@ impl Runner {
                 .lighting()
                 .lit(sf_render::glam::Vec3::Y)
                 .to_array(),
+            flash: self.light.flash(),
         };
         self.fx
             .frame_on(&self.snap, &*self.ground, &anchors, &scene, &frame);

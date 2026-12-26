@@ -333,6 +333,8 @@ pub struct Lamp {
     pub strength: f32,
     /// Times the glow entry's world size, `0.05..=8.0`.
     pub glow_size: f32,
+    /// Of the glow at its head in a light preset of `flash` 1, `0.05..=1.0`.
+    pub glow_opacity: f32,
 }
 
 /// The smoke, steam and lamps of working buildings.
@@ -345,6 +347,9 @@ pub struct Working {
     pub glow: String,
     pub chimney: IdleSmoke,
     pub steam: IdleSmoke,
+    /// A steam anchor lower than this above the ground is a vent, `0.5..=30.0` metres.
+    pub tall_from_m: f32,
+    pub vent: Emitter,
     pub door: Lamp,
     pub flood: Lamp,
     /// Lamp lights in a frame, `0..=64`: they take only what flashes and fires leave of `lights.max_lights`.
@@ -659,10 +664,13 @@ impl SpriteTable {
         range_u("working.max_anchors", w.max_anchors, 1, 8)?;
         check_emitter("working.chimney", &w.chimney.emitter)?;
         check_emitter("working.steam", &w.steam.emitter)?;
+        range_f("working.tall_from_m", w.tall_from_m, 0.5, 30.0)?;
+        check_emitter("working.vent", &w.vent)?;
         for (at, l) in [("working.door", &w.door), ("working.flood", &w.flood)] {
             range_f(&format!("{at} radius_m"), l.radius_m, 0.5, 30.0)?;
             range_f(&format!("{at} strength"), l.strength, 0.05, 8.0)?;
             range_f(&format!("{at} glow_size"), l.glow_size, 0.05, 8.0)?;
+            range_f(&format!("{at} glow_opacity"), l.glow_opacity, 0.05, 1.0)?;
         }
         range_u("working.max_lamps", w.max_lamps, 0, MAX_LIGHTS)?;
         range_f("working.max_lamp_screens", w.max_lamp_screens, 0.05, 4.0)?;
@@ -740,6 +748,7 @@ impl SpriteTable {
         ] {
             u.push((at.into(), i.emitter.entry.as_str()));
         }
+        u.push(("working.vent".into(), self.working.vent.entry.as_str()));
         u.push(("working.glow".into(), self.working.glow.as_str()));
         u.push(("projectile".into(), self.projectile.entry.as_str()));
         for (at, f) in [
@@ -2021,8 +2030,20 @@ mod working_pins {
     fn the_shipped_working_numbers() {
         let t = SpriteTable::embedded();
         let w = &t.working;
-        assert_eq!((w.max_anchors, w.glow.as_str()), (4, "ember"));
-        assert_eq!((w.max_lamps, w.max_lamp_screens), (24, 0.4));
+        assert_eq!((w.max_anchors, w.glow.as_str()), (4, "dot"));
+        assert_eq!((w.max_lamps, w.max_lamp_screens), (24, 1.0));
+        let v = &w.vent;
+        assert_eq!(
+            (
+                w.tall_from_m,
+                v.entry.as_str(),
+                v.per_s,
+                v.size,
+                v.time_ms,
+                v.tint
+            ),
+            (4.5, "wisp", 3.0, 0.22, 1500, Tint::WhiteSteam)
+        );
         for (i, anchor, per_s, size, time_ms, tint) in [
             (&w.chimney, "fx_chimney", 6.0, 0.6, 3600, Tint::GreySmoke),
             (&w.steam, "fx_steam", 6.0, 0.6, 3200, Tint::WhiteSteam),
@@ -2035,14 +2056,17 @@ mod working_pins {
             );
         }
         for (l, anchor, radius, colour, strength, glow) in [
-            (&w.door, "light_door", 6.0, (255, 186, 105), 4.0, 4.0),
-            (&w.flood, "light_flood", 10.0, (255, 214, 158), 3.0, 5.0),
+            (&w.door, "light_door", 9.0, (255, 172, 80), 8.0, 2.2),
+            (&w.flood, "light_flood", 13.0, (255, 200, 130), 6.0, 2.8),
         ] {
             assert_eq!(
                 (l.anchor.as_str(), l.radius_m, l.colour),
                 (anchor, radius, colour)
             );
-            assert_eq!((l.strength, l.glow_size), (strength, glow));
+            assert_eq!(
+                (l.strength, l.glow_size, l.glow_opacity),
+                (strength, glow, 0.9)
+            );
         }
         assert_eq!(
             (t.smoke.white.colour, t.smoke.white.opacity),

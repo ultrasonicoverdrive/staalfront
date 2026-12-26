@@ -527,7 +527,9 @@ Pinned by `small_arms_glow_stays_small` and `every_shipped_effect_is_these_numbe
 
 A structure that is finished, has hit points and is in the local player's sight gives off, at the anchors of the model
 it is drawn with (`working` of `sprites.ron`): smoke at `fx_chimney*`, white steam at `fx_steam*`, and a steady lamp
-with a small glow at `light_door*` and `light_flood*`. Under construction, unseen or at strategic zoom: nothing.
+with a soft glow at `light_door*` and `light_flood*`.
+A steam anchor lower than `tall_from_m` above the ground is a vent and gives the thin wisp `vent`, not the plume. The
+lamp light and the glow are both times the `flash` of the light preset, so a lamp is strong at dusk and quiet by day. Under construction, unseen or at strategic zoom: nothing.
 Damaged ones still work where their damaged model has the anchors. The pieces are worked out from the clock and the
 building's own number; they share the fill of the standing fires and are the first to go. The lamp lights have a count
 (`max_lamps`) and an area (`max_lamp_screens`) of their own and take only the light slots that flashes and fires leave.
