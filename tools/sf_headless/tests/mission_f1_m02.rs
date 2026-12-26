@@ -314,7 +314,7 @@ fn the_north_road_lets_the_light_tank_into_the_compound_and_the_yard() {
 }
 
 /// Every cell some guard of the garrison can ever see: the gate guards anywhere within 3 cells of their gate with
-/// the sight of 7 the alarm gives them, the patrol anywhere in the compound, the yard guards within 4 cells of
+/// a sight of 7 (wider than the 5 they keep, also after the alarm), the patrol anywhere in the compound, the yard guards within 4 cells of
 /// the workshop, and the two transmitters (which see nothing). A square stands for a guard radius, which is more than the guard walks.
 fn watched() -> BTreeSet<At> {
     let defs = UnitDefs::embedded();
@@ -938,7 +938,7 @@ fn the_charge_on_the_mast_is_one_step_of_the_alarm_and_the_transmitters_see_noth
     );
     assert!(p.cells(P1, "light_tank").is_empty());
     assert_eq!(p.verdict(), None);
-    // Idle within half a cell of it, he needs no order.
+    // Idle within reach of it (0.75 cells), he needs no order.
     let mut p = Edit::shipped()
         .without_guards()
         .put("eng_1", (44, 27))
@@ -970,12 +970,9 @@ fn the_response_team_musters_sweeps_and_ends_in_the_yard() {
     let compound = f1_m02::zone("z_compound");
     p.until(1200, |p| f1_m02::within(tank(p), compound));
     let in_compound = p.tick();
+    // The sweep west: the tank comes back along the service path to the start.
     let path = f1_m02::zone("z_start");
-    p.until(2400, |p| {
-        p.cells(P1, "rifleman")
-            .iter()
-            .any(|&c| f1_m02::within(c, path))
-    });
+    p.until(2400, |p| f1_m02::within(tank(p), path));
     let at_start = p.tick();
     let yard = f1_m02::zone("z_service_yard");
     p.until(3000, |p| f1_m02::within(tank(p), yard));
@@ -1119,12 +1116,13 @@ fn technicians_are_left_alone_and_two_shot_dead_lose() {
 }
 
 /// TR_10: both sets gone, a unit comes onto the footbridge while an engineer lives. One technician dead does not
-/// stand in the way; a unit that was on the bridge before has to come onto it again.
+/// stand in the way; a unit that was on the bridge before has to come onto a cell of it again. It stands on the
+/// westmost cell, so that walking off west crosses no other.
 #[test]
 fn the_team_wins_on_the_footbridge_after_both_sets() {
     let mut p = Edit::shipped()
-        .put("scout_1", (44, 46))
-        .at(40, &destroy(&["lead_tech", "mast", "hidden_set"]))
+        .put("scout_1", (43, 46))
+        .at(40, &destroy(&["lead_tech", "mast", "hidden_set", "eng_2"]))
         .play();
     p.run(200);
     assert_eq!(p.variable("hidden_down"), 1);
@@ -1136,12 +1134,45 @@ fn the_team_wins_on_the_footbridge_after_both_sets() {
         f1_m02::zone("z_exit")
     ));
     assert_eq!(p.verdict(), None);
-    p.walk("scout_1", 445, 465);
+    p.walk("scout_1", 435, 465);
     p.until(200, |p| p.verdict().is_some());
     assert_eq!(p.verdict(), Some(Verdict::Won(P0)));
     assert_eq!(p.variable("objective_d"), 2);
     assert_eq!(p.variable("evidence_m02_frequency"), 1);
     assert_eq!(p.variable("objective_c"), 1);
+    // One engineer is enough.
+    assert_eq!(p.variable("engineers_dead"), 1);
+}
+
+/// A unit parked on the footbridge does not stand in the way of the one that comes after it.
+#[test]
+fn a_unit_parked_on_the_footbridge_does_not_keep_the_team_from_winning() {
+    let mut p = Edit::shipped()
+        .put("scout_1", (44, 46))
+        .put("rifle_1", (50, 46))
+        .at(40, &destroy(&["mast", "hidden_set"]))
+        .play();
+    p.run(200);
+    assert_eq!((p.variable("hidden_down"), p.verdict()), (1, None));
+    p.walk("rifle_1", 455, 465);
+    p.until(400, |p| p.verdict().is_some());
+    assert_eq!(p.verdict(), Some(Verdict::Won(P0)));
+}
+
+/// TR_02: a soldier who comes onto the service path hears MSG_03, once.
+#[test]
+fn the_service_path_speaks_once() {
+    const PATH: &str = "MIRA: Watch the patrol";
+    let mut p = Edit::shipped().without_patrol().play();
+    p.run(100);
+    assert_eq!(p.heard(PATH), 0, "nobody is on the path yet");
+    p.walk("rifle_1", 105, 245);
+    p.until(400, |p| p.heard(PATH) == 1);
+    p.walk("rifle_1", 55, 245);
+    p.run(200);
+    p.walk("rifle_1", 105, 245);
+    p.run(200);
+    assert_eq!(p.heard(PATH), 1);
 }
 
 /// An engineer ordered onto a transmitter comes to rest beside it, the middle of the cell or nearly so, and from

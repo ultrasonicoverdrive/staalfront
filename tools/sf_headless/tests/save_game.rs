@@ -226,6 +226,8 @@ ci_scenario_tests! {
     trigger_ford_through_save_files => "trigger_ford",
     trigger_actions_through_save_files => "trigger_actions",
     trigger_teams_through_save_files => "trigger_teams",
+    trigger_neutral_through_save_files => "trigger_neutral",
+    trigger_detected_through_save_files => "trigger_detected",
     props_shelling_through_save_files => "props_shelling",
     props_order_through_save_files => "props_order",
     props_crush_through_save_files => "props_crush",
@@ -234,6 +236,8 @@ ci_scenario_tests! {
     step_back_through_save_files => "step_back",
     f1_m01_win_through_save_files => "f1_m01_win",
     f1_m01_idle_through_save_files => "f1_m01_idle",
+    f1_m02_win_through_save_files => "f1_m02_win",
+    f1_m02_loss_through_save_files => "f1_m02_loss",
 }
 
 /// The tests above are the CI list: a scenario added to the job and not here fails. Since WP11.14d (save format
