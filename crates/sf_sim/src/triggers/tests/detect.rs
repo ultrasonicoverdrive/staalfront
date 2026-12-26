@@ -212,7 +212,7 @@ fn a_broken_sighting_does_not_count() {
     assert_eq!(f.count(), 0);
 }
 
-/// The mission's numbers: two sightings 5 s apart give 1, a third after the pause 2. A sighting
+/// The mission's numbers: two sightings 5 s apart give 1, a third after the pause makes it two; a sighting
 /// that completes inside the pause is dropped, also when it goes on past the pause.
 /// Mutations: `<` to `<=` in the pause; the pause not looked at; a dropped sighting remembered.
 #[test]
