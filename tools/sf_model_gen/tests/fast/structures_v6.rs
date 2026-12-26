@@ -185,7 +185,6 @@ fn the_shipped_file_has_these_numbers() {
             scar_reach_permille: 1500,
             break_band_mm: 900,
             break_soot_permille: 760,
-            debris_damaged: (6, 2, 0),
             debris_heavy: (10, 4, 1),
             wreckage: Wreckage {
                 lean_permille: 260,
@@ -411,6 +410,12 @@ fn every_state_of_the_probe_fits_the_budget_of_buildings() {
             assert!(*n <= cap, "{} LOD{lod}: {n} > {cap}", m.stem);
         }
     }
+    // The finished, damaged and heavily damaged probe, exactly.
+    let models = derive_all(&setup(&f));
+    assert_eq!(
+        [0, 3, 4].map(|i| models[i].triangles()),
+        [[1690, 790, 164], [1402, 646, 164], [1662, 834, 154]]
+    );
 }
 
 #[test]
@@ -743,7 +748,7 @@ fn the_engine_loads_the_painted_set_and_the_checker_passes_it() {
     use sf_render::glb::{AxisConvention, load_glb_in};
     let f = fixture();
     let models = derive_all(&setup(&f));
-    let set = paint_set(&models, &all_spots(&setup(&f)), &f.c, 512);
+    let set = paint_set(&models, &all_spots(&setup(&f)), &f.c, 256);
     let checker = Checker::embedded();
     let mut rules = Vec::new();
     // The files name their image beside them: load and check them from a folder that holds it.

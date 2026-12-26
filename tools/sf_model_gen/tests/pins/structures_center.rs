@@ -617,21 +617,19 @@ fn rubble_lies_inside_the_shells_on_the_apron() {
         .filter(|t| t.tone < sf_model_gen::kit::PLAIN && t.v.iter().all(|p| p[1] < 3500))
         .collect();
     assert!(!chunks.is_empty());
-    // Every chunk triangle rests on the apron (100) at its lowest and lies inside the house or the annex ground box.
-    // The heap spills `spill_mm` past the walls (WP11.14l-4), so the boxes of the shells grow by that.
+    // The rubble rests on the ground at its lowest and every triangle lies inside the house or the annex ground box,
+    // each grown by `spill_mm` on all sides (WP11.14l-4: the heap spills past every wall, the front too).
     let sp = f.c.states.wreckage.spill_mm;
     let inside = |p: &[i32; 3]| {
-        (p[0] >= -7400 - sp && p[0] <= 1800 && p[2] >= -7500 - sp && p[2] <= -2100)
-            || (p[0] >= 1800 && p[0] <= 5400 + sp && p[2] >= -7500 - sp && p[2] <= -3500)
+        let within = |x: (i32, i32), z: (i32, i32)| {
+            (x.0 - sp..=x.1 + sp).contains(&p[0]) && (z.0 - sp..=z.1 + sp).contains(&p[2])
+        };
+        within((-7400, 1800), (-7500, -2100)) || within((1800, 5400), (-7500, -3500))
     };
     let (lo, _) = bounds(&chunks.iter().map(|t| **t).collect::<Vec<_>>());
     assert_eq!(lo[1], 0, "the rubble rests on the ground, none below it");
     let in_shell = chunks.iter().filter(|t| t.v.iter().all(inside)).count();
-    assert!(
-        in_shell * 10 >= chunks.len() * 7,
-        "{in_shell} of {}",
-        chunks.len()
-    );
+    assert_eq!(in_shell, chunks.len(), "rubble outside the grown shells");
 }
 
 /// The set writes five files, every one of them embedding the one image whose side is the config's (`paint.side`).
@@ -787,8 +785,7 @@ fn the_heavy_break_is_jagged_inside_the_shells_and_leaves_the_yard() {
     let mut checked = 0;
     for t in heavy.iter().filter(|t| t.mat == plaster) {
         // WP11.14l-4: the cut planes are slanted, so a triangle is held to the plane at its centroid (its corners lie on
-        // other cells' planes when a cell line runs through it): the centroid is under the plane, no corner is more than
-        // the whole fall above it.
+        // other cells' planes when a cell line runs through it).
         let c = centroid(t);
         // Only what stands inside a volume's box is cut (the porch and the gable ends beside it stand whole).
         let inside = vols
@@ -799,10 +796,10 @@ fn the_heavy_break_is_jagged_inside_the_shells_and_leaves_the_yard() {
         }
         if let Some(h) = sf_model_gen::v6::structures::states::break_height(&cells, &vols, c) {
             checked += 1;
-            let fall = lvl * st.wreckage.lean_permille / 1000;
-            // The end face of the kept cell stands on its neighbour's line: half the lean above that plane at most.
-            assert!(c[1] <= h + fall / 2, "{t:?} over {h}");
-            assert!(t.v.iter().all(|p| p[1] <= h + fall), "{t:?} over {h}");
+            // The end face of the kept cell stands on its neighbour's line, a little above that plane (measured: the
+            // centroid 321, a corner 867).
+            assert!(c[1] <= h + 350, "{t:?} over {h}");
+            assert!(t.v.iter().all(|p| p[1] <= h + 900), "{t:?} over {h}");
         }
     }
     assert!(checked > 300, "{checked} corners checked");

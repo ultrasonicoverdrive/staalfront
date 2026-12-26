@@ -87,8 +87,7 @@
         break_band_mm: 900,
         // The soot under a break: lighter than the char round a scar, and only inside the volumes.
         break_soot_permille: 760,
-        // Debris chunks round a damaged and a heavily damaged state, per level.
-        debris_damaged: (6, 2, 0),
+        // Debris chunks round the ruin state, per level.
         debris_heavy: (10, 4, 1),
         // How the damaged states break and the rubble in and round them (WP11.14l-4), pieces of `ruin` below.
         wreckage: (

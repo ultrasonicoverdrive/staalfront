@@ -29,7 +29,7 @@ One cell is 4000 mm.
 | scaffolding | wear 0, bare | cut level at `scaffold_cut_permille` of the finished roof level, cut walls capped; poles (level 2 keeps the four corner poles, so the scaffold is as high at every level), one ledger (near only), planks; toe boards as team; no lamps |
 | damaged | wear 1 | a front corner of the first volume blown out (`states::breach_cells`, not at level 2), a small heap of rubble under it, rafters where the roof is open; soot round every scar and under the break; team there burnt (`arch_dark`); lamps kept |
 | heavily damaged | wear 2 | broken off in slants inside the volumes only (`states::break_cells`), capped; the first cells of the first volume keep their roof, the yard is not cut; rafters, fallen or broken off; rubble inside, spilling `spill_mm` past the walls; no team boards on it; lamps dropped |
-| ruin (API only) | wear 2 | as heavily damaged, cut level at `ruin_cut_permille`; not written to the set (11.14l) |
+| ruin (API only) | wear 2 | every volume cut level at `ruin_cut_permille`, capped; boulders inside the shells, debris round them (`debris_heavy`) and fallen team boards; no rubble bed, rafters, ribs, teeth or roof sheets; the lighter soot under the break (`break_soot_permille`), as the heavy state; lamps dropped; not written to the set |
 
 The roof level is the height under which half of the top-down area of the upward faces above 100 mm lies.
 
@@ -271,7 +271,7 @@ load by `check_l4`, pinned as literals in `tools/sf_model_gen/tests/structures_l
   eight painted segments at the foot of each silo cone (drawn on the level-0 cone at every level, so the coarser cones
   lie under it and the team charts are shared), the hopper roof's front edge, the cloth over the crates.
 - **Wear.** 1: tears in silo 2 with ore at its foot, the belt hanging under the truss, one roof stack gone, a hole in
-  the lean-to roof. 2: silo 2 torn open (60 % stands, a jagged rim of seven teeth, dark inside), the conveyor bent down
+  the lean-to roof. 2: silo 2 torn open (60 % stands, a ragged rim of `yard.silo.teeth` teeth, dark inside), the conveyor bent down
   with its high end on the ground, both stacks, the walkway, the fan, the camo net and one floodlight gone. The harness
   breaks only the plant house (`Built.volumes`); the silos, conveyor, crusher and hopper keep their own forms
   (`the_heavy_break_leaves_the_yard_pieces_whole`: silo 1 whole with its cone, silo 2 at its kept share, the hopper
@@ -470,4 +470,8 @@ Size in the repository: the 42 files are 54.34 MB, were 51.40 MB at the base (+2
 
 Known gaps: the window panes of a wall cut by a slanted plane are cut diagonally (a pane that is half there); the
 refinery's heavy state still reads as a tall slice of a house; the radar's flag cloth and the dish read partly as cloth at
-zoom 0.12; the rafters, teeth and heaps exist at level 0 only (levels 1 and 2 take a block and one slope).
+zoom 0.12; the flame in the power plant's torn tank is partly hidden by its rim; the damaged radar's smoke stands over
+the roof hole. By level: only the teeth and the steel ribs are level 0 only. The heavy state at level 1 breaks in the full
+jagged cells and has rafters every 3000 mm; its rubble heaps and roof sheets exist at all three levels. The break is one
+slope for the damaged state at level 1 (level 2 has no break) and for the heavy state at level 2; the damaged state's
+rafters are level 0 only.

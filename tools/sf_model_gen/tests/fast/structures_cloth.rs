@@ -126,7 +126,7 @@ fn the_shipped_files_have_these_new_numbers() {
             dirt_depth: 300,
         }
     );
-    // The scar numbers of l0 re-pinned (soot was subtle at the concept camera): reach 1600 -> 2200, char 160 -> 110.
+    // The scar numbers: the soot reaches 1.5 times the scar's radius, the char at its edge keeps half the light.
     assert_eq!(
         (c.states.scar_reach_permille, c.states.char_permille),
         (1500, 500)

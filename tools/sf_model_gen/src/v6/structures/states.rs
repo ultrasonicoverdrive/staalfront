@@ -5,12 +5,14 @@
 //!   with pegs and string lines ([`Foundation::Earthwork`]), survey stripes as team;
 //! - **scaffolding:** the recipe at wear 0 cut level at `scaffold_cut_permille` of its roof level, the cut walls
 //!   capped, a scaffold of poles, ledgers and planks round it (toe boards as team); no lamps yet;
-//! - **damaged:** the recipe at wear 1 (it opens its roofs through `RoofSpec.holes`), soot painted round its
-//!   scars, debris round the hull;
-//! - **heavily damaged:** the recipe at wear 2 broken off jagged ([`break_cells`]: every volume in cells, each at its
-//!   own height, one keeping its roof), the break capped and sooted, rubble inside, more debris, the yard not cut,
-//!   the `light_*` anchors dropped;
-//! - **ruin** (API only, drawn from 11.14l): as heavily damaged, broken off level and low (`ruin_cut_permille`).
+//! - **damaged:** the recipe at wear 1 (it opens its roofs through `RoofSpec.holes`), a front corner blown out
+//!   ([`breach_cells`]) with a heap of rubble under it, rafters in the open roof, soot painted round its scars and
+//!   under the break;
+//! - **heavily damaged:** the recipe at wear 2 broken off in slants ([`break_cells`]: every volume in cells, the first
+//!   ones keeping their roof), the break capped and sooted, rafters or steel ribs, a bed of rubble that spills past the
+//!   walls, the yard not cut, the `light_*` anchors dropped;
+//! - **ruin** (API only): the recipe at wear 2 broken off level and low (`ruin_cut_permille`), with boulders, debris
+//!   and fallen team boards; no rubble bed, rafters, ribs, teeth or roof sheets.
 //!
 //! Unlike the v5 `stages::derive` this never digs holes into finished geometry (a hole is the recipe's, so tile rows
 //! stay whole), keeps `light_*` anchors where the state keeps power, closes every cut and knows the kit's materials by
@@ -1801,7 +1803,8 @@ fn broken(set: &Setup, lod: Lod, ruin: bool) -> Parts {
     let whole = set.build(Lod(0), 0);
     let vols = volumes(&whole);
     let cells = break_cells(set, ruin);
-    // Seen from far (level 2) every volume breaks off level at the mean of its cells (the jag costs triangles).
+    // Seen from far (level 2) every volume breaks off on one slope round the mean of its cells (the jag costs
+    // triangles); the ruin breaks off level.
     let cut_cells = if lod.0 >= 2 {
         if ruin {
             coarse(&cells)

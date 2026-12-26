@@ -87,7 +87,6 @@ pub struct States {
     pub break_band_mm: i32,
     /// The soot under a break, per mille (lighter than the char round a scar).
     pub break_soot_permille: u16,
-    pub debris_damaged: (u32, u32, u32),
     pub debris_heavy: (u32, u32, u32),
     /// How the damaged and the heavily damaged state break and what lies round them (WP11.14l-4).
     pub wreckage: Wreckage,
@@ -1767,15 +1766,11 @@ impl Config {
         within("cloth.flap.thick_mm", fl.thick_mm.into(), 5, 60);
         within("cloth.flap.cells.0", fl.cells.0.into(), 2, 12);
         within("cloth.flap.cells.1", fl.cells.1.into(), 2, 12);
-        for (name, d) in [
-            ("states.debris_damaged", s.debris_damaged),
-            ("states.debris_heavy", s.debris_heavy),
-        ] {
-            if d.1 > d.0 || d.2 > d.1 || d.0 > 40 {
-                e.push(format!(
-                    "{name} = {d:?}: falls from level to level, at most 40"
-                ));
-            }
+        let d = s.debris_heavy;
+        if d.1 > d.0 || d.2 > d.1 || d.0 > 40 {
+            e.push(format!(
+                "states.debris_heavy = {d:?}: falls from level to level, at most 40"
+            ));
         }
         if !(256..=2048).contains(&c.paint.side) || !c.paint.side.is_power_of_two() {
             e.push(format!(
