@@ -7,11 +7,11 @@
 //! wing. Wear: 1 holes both roofs and breaks windows; 2 opens the roofs wide and brings the tower cabin down.
 //! Bare: walls only.
 
-use crate::kit::{Mesh, P, PLAIN};
+use crate::kit::{Mat, Mesh, P, PLAIN};
 use crate::v6::kit::props::{barrel_pile, crate_pile};
 use crate::v6::props::geo::{block, tube};
 
-use super::veyran::{Skin, concrete_hall, flat_roof, ladder, plate_shed, prism, stencil, vent};
+use super::veyran::{Skin, concrete_hall, flat_roof, ladder, plate_shed, prism, vent};
 use super::veyran_power::wall_band;
 use super::yard::{dirt, flat, stain};
 use super::{Built, Ctx, Faction, Structure};
@@ -52,6 +52,46 @@ fn window(
             s.concrete,
             760,
         ));
+    }
+    m
+}
+
+/// Slanted stripes across a strip `w` wide at `x`, running along z from `z0` to `z1`, lying at `y`.
+fn edge_stripes(x: i32, w: i32, (z0, z1): (i32, i32), y: i32, team: Mat) -> Mesh {
+    let (pitch, bar, skew) = (1100, 700, 300);
+    let mut m = Mesh::new();
+    let mut z = z0;
+    while z + bar + skew <= z1 {
+        m.face(
+            &[
+                [x, y, z],
+                [x + w, y, z + skew],
+                [x + w, y, z + skew + bar],
+                [x, y, z + bar],
+            ],
+            team,
+            [0, 1, 0],
+        );
+        z += pitch;
+    }
+    m
+}
+
+/// The one painted bay of the drill yard: three broad slanted bars from `(x, z)`.
+fn bay((x, z): (i32, i32), y: i32, team: Mat) -> Mesh {
+    let mut m = Mesh::new();
+    for i in 0..3 {
+        let x = x + i * 1000;
+        m.face(
+            &[
+                [x, y, z],
+                [x + 650, y, z],
+                [x + 1050, y, z + 1300],
+                [x + 400, y, z + 1300],
+            ],
+            team,
+            [0, 1, 0],
+        );
     }
     m
 }
@@ -351,38 +391,21 @@ pub fn build(cx: &Ctx) -> Built {
             }
         }
     }
-    // Team: slanted stencil bands, upright first (the build card looks at them).
+    // Team: a few large slanted stencil bands, upright first (the build card looks at them), then the roof edge and
+    // one painted bay in the yard.
     let mut cands = Vec::new();
+    let c = cx.c.veyran.chamfer_mm;
     if !cx.bare {
-        let c = cx.c.veyran.chamfer_mm;
         let (y, o) = ((h - 900, h - 350), 30);
-        for (a, b, out) in [
-            ((x1 + o, z0 + c), (x1 + o, z1 - c), (1, 0)),
-            ((x0 + c, z1 + o), (x1 - c, z1 + o), (0, 1)),
-            ((x0 - o, z0 + c), (x0 - o, z1 - c), (-1, 0)),
+        let low = (eave - 800, eave - 250);
+        for (a, b, y, out) in [
+            ((x1 + o, z0 + c), (x1 + o, z1 - c), y, (1, 0)),
+            ((x0 + c, z1 + o), (x1 - c, z1 + o), y, (0, 1)),
+            ((x0 - o, z0 + c), (x0 - o, z1 - c), y, (-1, 0)),
+            ((x1 - c, z0 - o), (x0 + c, z0 - o), y, (0, -1)),
+            ((mx1 + 45, mz0 + 150), (mx1 + 45, mz1 - 150), low, (1, 0)),
         ] {
             cands.push(wall_band(a, b, y, out, team));
-        }
-        // What the build card looks at: the backs, the mess wing's flank and the tower cabin.
-        cands.push(wall_band(
-            (x1 - c, z0 - o),
-            (x0 + c, z0 - o),
-            y,
-            (0, -1),
-            team,
-        ));
-        cands.push(wall_band(
-            (x1 - c, z0 - o),
-            (x0 + c, z0 - o),
-            (h - 1750, h - 1200),
-            (0, -1),
-            team,
-        ));
-        for (a, b, out) in [
-            ((mx1 + 45, mz0 + 150), (mx1 + 45, mz1 - 150), (1, 0)),
-            ((mx1 - 150, mz0 - 45), (mx0 + 150, mz0 - 45), (0, -1)),
-        ] {
-            cands.push(wall_band(a, b, (eave - 800, eave - 250), out, team));
         }
         if cx.wear < 2 {
             let ((tx, tz), th) = (p.tower_at_mm, p.tower_h_mm);
@@ -402,6 +425,14 @@ pub fn build(cx: &Ctx) -> Built {
                 team,
             ));
         }
+        // The roof edge: warning stripes on the parapet cap of the two long sides.
+        let top = h + cx.c.veyran.parapet_mm + 150;
+        for x in [x1 - 450, x0] {
+            cands.push(edge_stripes(x, 450, (z0 + c, z1 - c), top, team));
+        }
+    }
+    cands.push(bay((-2900, az1 - 1600), APRON + 20, team));
+    if !cx.bare {
         cands.push(wall_band(
             (mx0 + 150, mz1 + 45),
             (mx1 - 150, mz1 + 45),
@@ -409,59 +440,7 @@ pub fn build(cx: &Ctx) -> Built {
             (0, 1),
             team,
         ));
-        cands.push(stencil(
-            lod.0,
-            x1 - 1400,
-            z0 + 600,
-            1100,
-            3300,
-            h + 45,
-            team,
-        ));
-        cands.push(stencil(
-            lod.0,
-            x1 - 1400,
-            z0 + 4300,
-            1100,
-            3000,
-            h + 45,
-            team,
-        ));
-        if cx.wear < 2 {
-            let ((tx, tz), th) = (p.tower_at_mm, p.tower_h_mm);
-            cands.push(stencil(
-                lod.0,
-                tx - 800,
-                tz - 800,
-                1600,
-                1600,
-                th + 1275,
-                team,
-            ));
-        }
     }
-    for x in [-3000, -1500, 100] {
-        cands.push(stencil(lod.0, x, az1 - 900, 1100, 650, APRON + 20, team));
-    }
-    cands.push(stencil(
-        lod.0,
-        1900,
-        az1 - 2600,
-        1100,
-        1100,
-        APRON + 20,
-        team,
-    ));
-    cands.push(stencil(lod.0, 700, -5300, 1100, 900, APRON + 20, team));
-    cands.push(stencil(
-        lod.0,
-        -2500,
-        az1 - 2200,
-        1100,
-        900,
-        APRON + 20,
-        team,
-    ));
     Built {
         fixtures: Vec::new(),
         body,

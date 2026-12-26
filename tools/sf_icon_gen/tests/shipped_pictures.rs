@@ -32,7 +32,7 @@ const MIN_TEAM_PX: u32 = 250;
 /// Re-pinned in WP11.14v1 (was b439ab4bcbfea7d6): the card of the Veyran power plant alone, its new model.
 /// Re-pinned in WP11.14l-4 (was 3643b9411d202231): the cards of six Meridian structures (barracks, ore silo, power plant,
 /// radar, refinery, vehicle factory) alone; the finished models are the same, their shared image is packed anew.
-const CARDS_PIN: &str = "37025be4e8e73fc2";
+const CARDS_PIN: &str = "8710d32c67f9f687";
 
 fn assets() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets")

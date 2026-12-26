@@ -540,5 +540,7 @@ Shared pieces for the seven Veyran structures; none of them is in the set or the
 - A two-storey concrete dormitory with two rows of windows, a saw-tooth plate mess wing, a steel watch tower and a drill yard. Numbers `veyran_barracks` of `structures_v6.ron`.
 - Anchors: `fx_chimney_0`, `light_door`, `light_flood_0` on the tower.
 - Damaged holes both roofs and breaks windows; heavily damaged opens them wide and takes the tower cabin.
+- Team colour: slanted stencil bands on the walls and the tower cabin, warning stripes on the parapet cap and one painted bay in the yard.
+- The portrait (225 x 303) cuts the rear of every wide structure (`structure_wider_pct`): the tower stands far enough forward to stay whole, the back end of the dormitory is cut.
 - Gap: window, tower and yard offsets are literals in the recipe, not RON.
 

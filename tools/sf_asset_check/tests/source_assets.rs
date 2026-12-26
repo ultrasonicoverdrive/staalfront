@@ -185,7 +185,6 @@ fn no_committed_model_has_a_top_down_mask_finding() {
         "meridian_vehicle_factory_foundation",
         "meridian_vehicle_factory_heavily_damaged",
         "meridian_vehicle_factory_scaffolding",
-        "veyran_barracks",
         "veyran_barracks_damaged",
         "veyran_barracks_foundation",
         "veyran_barracks_heavily_damaged",

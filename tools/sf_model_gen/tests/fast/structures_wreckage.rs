@@ -295,7 +295,7 @@ const UNCHANGED: [(&str, u64); 9] = [
     // WP11.14v1: new with the Veyran power plant; the seven above did not move.
     ("veyran_power_plant", 0x23f5f7d2f7112b34),
     // WP11.14v2: new with the Veyran barracks; the eight above did not move.
-    ("veyran_barracks", 0xecd26a4817ab8b06),
+    ("veyran_barracks", 0x4eb7660a7193118b),
 ];
 
 /// The owner shows in both damaged states of every structure, at every level: at least the floor of the team rules.

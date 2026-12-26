@@ -10,7 +10,7 @@
         (role: "advanced_defences", faction: Veyran, model: "set_v5/veyran_advanced_defences.glb", file: "advanced_defences_veyran", inputs: "68788d1ad1441fe9", pngs: ["d82438b2b17fa1b5", "77163347d3836817"], focus_pct: 34),
         (role: "amphibious_transport", faction: Meridian, model: "set_v6/meridian_amphibious_transport.glb", file: "amphibious_transport_meridian", inputs: "be0d2b73889b3953", pngs: ["0ac3fb18e4f4275e", "52143d12e7b71353"], focus_pct: 34),
         (role: "barracks", faction: Meridian, model: "set_v6/meridian_barracks.glb", file: "barracks_meridian", inputs: "c697698bef64487d", pngs: ["e40cff14988a7ea3", "6b22d28a524245e6"], focus_pct: 34),
-        (role: "barracks", faction: Veyran, model: "set_v6/veyran_barracks.glb", file: "barracks_veyran", inputs: "a951a6e78d592cb7", pngs: ["570d963e4d0cfe56", "ebeb65ae05d420fa"], focus_pct: 34),
+        (role: "barracks", faction: Veyran, model: "set_v6/veyran_barracks.glb", file: "barracks_veyran", inputs: "e5518777c80db337", pngs: ["93617fac4f555220", "add949a3633710c1"], focus_pct: 34),
         (role: "combat_engineer", faction: Veyran, model: "set_v6/veyran_combat_engineer.glb", file: "combat_engineer_veyran", inputs: "24ba4bf89d196b09", pngs: ["8b1d2dd7162d5293", "a5ba748879eb2d88"], focus_pct: 43),
         (role: "decoy_emplacement", faction: Meridian, model: "set_v5/meridian_decoy_emplacement.glb", file: "decoy_emplacement_meridian", inputs: "832d6a9af84e43db", pngs: ["288f59b179f3bbfa", "a4d48c1260f97106"], focus_pct: 34),
         (role: "defence_tower", faction: Meridian, model: "set_v5/meridian_defence_tower.glb", file: "defence_tower_meridian", inputs: "043b981c92305f9d", pngs: ["307382144da21c44", "81638107771af180"], focus_pct: 34),

@@ -648,9 +648,9 @@
         gate_mm: (1200, 2200),
         window_rows_mm: (1100, 1500),
         window_pitch_mm: 1150,
-        mess_mm: (600, -2900, 3500, 1500),
+        mess_mm: (600, -2100, 3500, 1500),
         mess_eave_mm: 2300,
-        tower_at_mm: (2200, -4500),
+        tower_at_mm: (2200, -3200),
         tower_h_mm: 5000,
     ),
     // The Meridian radar (11.12l-5, src/v6/structures/radar.rs): a concrete bunker with a chamfered roof edge and
@@ -1109,7 +1109,7 @@
                 id: "veyran_barracks",
                 slab: Some(((-3550, 3550), (-5600, 5600), 100)),
                 tall: [(0, 0, 850), (0, 1, 640)],
-                scorch: [(-1600, -2600, 2400), (-1600, 1000, 2000), (2000, -700, 2000), (2200, -4500, 1400)],
+                scorch: [(-1600, -2600, 2400), (-1600, 1000, 2000), (2000, -700, 2000), (2200, -3200, 1400)],
                 litter: [
                     // The fallen roof plates of the dormitory, the mess wing's saw-tooth sheets.
                     (2, Sheet(at: (-1900, -2900), turn: 4, size: (1300, 1000))),
@@ -1118,7 +1118,7 @@
                     (1, Sheet(at: (2300, 800), turn: 47, size: (850, 600))),
                     (1, Sheet(at: (-500, 3900), turn: 13, size: (800, 500))),
                     // The watch tower, toppled.
-                    (2, Lattice(from: (2300, -4600), to: (-400, 4500), half: 330, bays: 4)),
+                    (2, Lattice(from: (2300, -3300), to: (-400, 4500), half: 330, bays: 4)),
                     (1, Lumps(at: (-1700, -1200), reach: 1100, n: 14)),
                     (1, Lumps(at: (-1400, 2200), reach: 900, n: 10)),
                     (0, Beam(from: (1000, 120, 4300), to: (3200, 140, 2900), half: 90)),

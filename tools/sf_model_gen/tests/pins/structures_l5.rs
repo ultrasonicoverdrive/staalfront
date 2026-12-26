@@ -1333,12 +1333,12 @@ const PINS: [&str; 30] = [
     "veyran_power_plant_damaged.glb 1435708 0x373eb09a0a15e17f",
     "veyran_power_plant_heavily_damaged.glb 1451496 0xf2d9bc9897bd70d5",
     "veyran_power_plant_basecolor.png 3344813 0x297fa1e8ef4d06ac",
-    "veyran_barracks.glb 1341096 0x142957d2ecfc7e66",
-    "veyran_barracks_foundation.glb 103244 0xb09915f2220dd6ad",
-    "veyran_barracks_scaffolding.glb 371132 0x8ce848713e1807d6",
-    "veyran_barracks_damaged.glb 1371172 0x51060cdcd4363f5a",
-    "veyran_barracks_heavily_damaged.glb 1332820 0xf14ba88f1298a3cc",
-    "veyran_barracks_basecolor.png 3385245 0xff153407bb549824",
+    "veyran_barracks.glb 1311092 0xfaad2a1ed2542517",
+    "veyran_barracks_foundation.glb 103244 0xc0a8d17401a1ee12",
+    "veyran_barracks_scaffolding.glb 366632 0xbcca90e09a3ef49b",
+    "veyran_barracks_damaged.glb 1339372 0x3ac2c6b20eb381a3",
+    "veyran_barracks_heavily_damaged.glb 1331772 0xff596b8e338ebf6a",
+    "veyran_barracks_basecolor.png 3379077 0xa97067cde6d4e304",
 ];
 
 /// The small numbers that moved out of the factory's, barracks' and refinery's Rust into RON (sweep #252 D4, sweep #255):
@@ -1715,11 +1715,11 @@ fn the_committed_ruin_files_are_what_a_fresh_run_writes_and_are_pinned() {
             1_027_836,
             0x69c7_a182_9fee_0c8e,
         ),
-        ("veyran_barracks_ruin.glb", 692532, 0x42ca2e3aa865c104),
+        ("veyran_barracks_ruin.glb", 688780, 0xc16ebb486c33e747),
         (
             "veyran_barracks_ruin_basecolor.png",
-            856048,
-            0x5a657bcafadcbaa4,
+            865626,
+            0x6c085b94a5bcddfa,
         ),
         ("veyran_power_plant_ruin.glb", 669592, 0x5e3268f3afa6c80f),
         (
