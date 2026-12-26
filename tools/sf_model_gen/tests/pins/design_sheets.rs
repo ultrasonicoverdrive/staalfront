@@ -258,7 +258,8 @@ fn the_v6_categories_are_these_names_and_write_these_files() {
     // Since WP11.12l-3 one image beside each structure's five glb files; four structures since WP11.12l-4 (the
     // count was left at 5 by l3, which red-failed this test).
     // Seven since WP11.12l-5.
-    assert_eq!(st.len(), 7 * 6);
+    // Eight since WP11.14l-5: each structure also has its ruin's model and image.
+    assert_eq!(st.len(), 7 * 8);
     assert_eq!(st[0], "meridian_construction_center.glb");
     // WP11.13a: the infantry has its first files, the rifleman of both factions (tests/fast/infantry.rs pins them).
     let inf: Vec<String> = Category::Infantry
