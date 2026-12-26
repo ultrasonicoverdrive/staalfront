@@ -15,7 +15,7 @@ use serde::Deserialize;
 use super::config::{Loose, Wreck};
 use super::geom::{Spot, centroid};
 use super::ruin::surface_at;
-use super::states::{Setup, rubble_of, volumes};
+use super::states::{Setup, rubble_of, volumes, wreck_of};
 use crate::kit::{Lod, Mat, Mesh, P, PLAIN, Tone, Tri, cos64, on_circle, scale, sin64};
 use crate::stages::hash;
 use crate::v6::props::geo::tube;
@@ -100,7 +100,7 @@ pub struct Slab {
 /// A slab: x range, z range, height.
 pub type Apron = ((i32, i32), (i32, i32), i32);
 
-/// The yard of one structure (its record id).
+/// The yard of one structure: `<record>` for a Meridian one, `veyran_<record>` for a Veyran one.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Yard {
@@ -623,7 +623,7 @@ fn joined(p: &[Piece], n: usize) -> Vec<Piece> {
 
 /// Whether the structure is built of timber: it burns down to the brick stubs under its planks and its roof sheets.
 fn timber(set: &Setup) -> bool {
-    set.c.record(set.s.record).wreck == Wreck::Timber
+    wreck_of(set) == Wreck::Timber
 }
 
 /// The wood that lies about: burnt black; of a timber building weathered planks, or the whole ruin reads as a black hole.
@@ -1381,7 +1381,21 @@ fn wrecked(set: &Setup, l: &Litter, seed: u32, lod: Lod) -> Mesh {
 
 /// The yard of `set`'s structure, when the block has one.
 fn yard_of<'a>(set: &'a Setup) -> Option<&'a Yard> {
-    set.c.remains.yards.iter().find(|y| y.id == set.s.record)
+    yard(set.c, set.s)
+}
+
+/// Meridian's yard is named by the record, a Veyran one `veyran_<record>`: neither gets the other's litter.
+fn yard<'a>(c: &'a super::Config, s: &super::Structure) -> Option<&'a Yard> {
+    let id = match s.faction {
+        super::Faction::Veyran => s.stem(),
+        super::Faction::Meridian => s.record.to_string(),
+    };
+    c.remains.yards.iter().find(|y| y.id == id)
+}
+
+/// Whether `s` has a cold ruin of its own.
+pub fn has_yard(c: &super::Config, s: &super::Structure) -> bool {
+    yard(c, s).is_some()
 }
 
 /// The bed of rubble and ash in and round the walls.
