@@ -781,7 +781,7 @@ The agent files in the repo (`.claude/agents/*.md`, they travel to every environ
 
 - **Build:** `.claude/agents/bouwer-sonnet.md` builds one work package in its own git worktree/branch and opens a PR, on Opus at effort medium. The **[xhigh]** marks in §3 still flag the hard ones (determinism, simulation core, terrain LOD seams, picking/LOD, pathfinding, AI, full-state serialization, lockstep).
 - **Fix round:** `.claude/agents/bouwer-opus-low.md` fixes the findings after `CHANGES REQUESTED` on the WP's existing branch and PR, on Opus at effort medium.
-- **Plans and checks:** `.claude/agents/onderzoeker.md`, read-only, on Fable at effort low: writes the build plan before a WP starts, checks the outcome (the sweep before the first review, §12.2) and writes the fix plan for a fix round; also research questions (crates, APIs, algorithms, asset licenses).
+- **Plans and checks:** `.claude/agents/onderzoeker.md`, read-only, on Opus at effort high: writes the build plan before a WP starts, checks the outcome (the sweep before the first review, §12.2) and writes the fix plan for a fix round; also research questions (crates, APIs, algorithms, asset licenses).
 - **Review:** `.claude/agents/reviewer.md`, read-only, on Opus at effort high: the review gate per PR (§12.2 step 4).
 
 The supporting agents have no edit, commit or push rights. The model lines in the agent files' headers, in `docs/conventions.md` §3 and in `CLAUDE.md` are brought in line with this rule in a separate PR (WP0.107) that Tijmen reads himself.

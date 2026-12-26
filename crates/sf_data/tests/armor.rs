@@ -170,8 +170,20 @@ fn only_explosives_made_for_it_hurt_a_transmitter() {
     ] {
         assert_eq!(p(damage, "transmitter"), percent, "{damage}");
     }
-    let mast = defs.unit("relay_transmitter").unwrap();
+    let mast = defs.unit("guarded_transmitter").unwrap();
     assert_eq!((mast.armor.as_str(), mast.hp), ("transmitter", 400));
+    // The plain relay_transmitter stays a structure that ordinary fire destroys.
+    let relay = defs.unit("relay_transmitter").unwrap();
+    assert_eq!((relay.armor.as_str(), relay.hp), ("structure", 400));
+    assert_eq!(defs.kind_of("guarded_transmitter"), Some(45));
+    assert_eq!(mast.factions, relay.factions);
+    assert_eq!(mast.category, relay.category);
+    assert_eq!(mast.cost, None);
+    assert_eq!(
+        (mast.footprint, mast.sight, &mast.model, &mast.icon),
+        (relay.footprint, relay.sight, &relay.model, &relay.icon)
+    );
+    assert_eq!(mast.strategic_icon, relay.strategic_icon);
     let w = defs.weapon("transmitter_charge").unwrap();
     let sim = defs.sim_weapon(w.kind).unwrap();
     assert_eq!(

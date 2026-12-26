@@ -68,6 +68,7 @@ Canonical role names. Mission documents, team tables and triggers must only use 
 | Role | HP | Notes |
 |---|---:|---|
 | relay_transmitter | 400 | Structure. |
+| guarded_transmitter | 400 | Structure. Mission only (F1-M02, F1-M07): a relay_transmitter that only explosives made for it (a demolition_charge or a transmitter charge) hurt. |
 | fuel_depot | 500 | Explodes, damages radius 3. |
 | archive_building | 800 | Must survive in evidence missions. |
 | evidence_crate | 100 | Picked up by infantry walking onto it. |
