@@ -1327,12 +1327,12 @@ const PINS: [&str; 24] = [
     "meridian_ore_silo_damaged.glb 731852 0x69bbf95f19e496f8",
     "meridian_ore_silo_heavily_damaged.glb 831360 0x53cf1010591b5a4e",
     "meridian_ore_silo_basecolor.png 3142661 0xf32211391c35c5a5",
-    "veyran_power_plant.glb 1393176 0xbb44915049e1ae43",
-    "veyran_power_plant_foundation.glb 108996 0xd6b64883160649fe",
-    "veyran_power_plant_scaffolding.glb 549652 0x4c9c6cfc6e2d0a5f",
-    "veyran_power_plant_damaged.glb 1437808 0xe2b8d70744bad61b",
-    "veyran_power_plant_heavily_damaged.glb 1451496 0x544a3343916eba61",
-    "veyran_power_plant_basecolor.png 3337561 0xb52e25caa14315b6",
+    "veyran_power_plant.glb 1387480 0x5ad4e2200a6dadc5",
+    "veyran_power_plant_foundation.glb 108996 0x25c2f31e84c99dd1",
+    "veyran_power_plant_scaffolding.glb 549652 0x8ec51c1bfcdeeee0",
+    "veyran_power_plant_damaged.glb 1435708 0x373eb09a0a15e17f",
+    "veyran_power_plant_heavily_damaged.glb 1451496 0xf2d9bc9897bd70d5",
+    "veyran_power_plant_basecolor.png 3344813 0x297fa1e8ef4d06ac",
 ];
 
 /// The small numbers that moved out of the factory's, barracks' and refinery's Rust into RON (sweep #252 D4, sweep #255):

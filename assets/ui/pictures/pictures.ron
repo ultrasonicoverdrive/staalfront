@@ -32,7 +32,7 @@
         (role: "ore_silo", faction: Meridian, model: "set_v6/meridian_ore_silo.glb", file: "ore_silo_meridian", inputs: "051b8dac12965ec7", pngs: ["c8ce1aa35464d5b0", "8d5c63618b87eb9d"], focus_pct: 34),
         (role: "ore_silo", faction: Veyran, model: "set_v5/veyran_ore_silo.glb", file: "ore_silo_veyran", inputs: "103e3338f8b7217b", pngs: ["da0eef7afd19501a", "15a3bc9847a3cc51"], focus_pct: 34),
         (role: "power_plant", faction: Meridian, model: "set_v6/meridian_power_plant.glb", file: "power_plant_meridian", inputs: "2d73cab8059ef284", pngs: ["36edfec3c97b3de7", "97c562a449cb703d"], focus_pct: 34),
-        (role: "power_plant", faction: Veyran, model: "set_v6/veyran_power_plant.glb", file: "power_plant_veyran", inputs: "f61989ca3e5fe880", pngs: ["778ae443c33c17e5", "885ab53e62ac254b"], focus_pct: 34),
+        (role: "power_plant", faction: Veyran, model: "set_v6/veyran_power_plant.glb", file: "power_plant_veyran", inputs: "7ff70ebafe39d2b6", pngs: ["3d9baf7c7ad4257a", "f3291d1aa186a4e0"], focus_pct: 34),
         (role: "radar", faction: Meridian, model: "set_v6/meridian_radar.glb", file: "radar_meridian", inputs: "b5e7663124913759", pngs: ["050824a914f1cc07", "be17b8019c45fad0"], focus_pct: 34),
         (role: "radar", faction: Veyran, model: "set_v5/veyran_radar.glb", file: "radar_veyran", inputs: "8d4296fd5aa794f5", pngs: ["84d80cb43e269c81", "7b49c95bd441b78c"], focus_pct: 34),
         (role: "refinery", faction: Meridian, model: "set_v6/meridian_refinery.glb", file: "refinery_meridian", inputs: "52fbd3a40e1882eb", pngs: ["eadd421c0ae216a7", "2e9960a6a23b5b5c"], focus_pct: 34),

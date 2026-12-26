@@ -146,25 +146,78 @@ fn tower(cx: &Ctx, s: Skin, i: usize, at: (i32, i32)) -> (Mesh, i32) {
         ));
     }
     if left == 1000 && !cx.bare {
-        // Lip and a muted crimson ring below it.
-        for (y0, y1, r, mat) in [
-            (h - 180, h, lip + 90, s.concrete),
-            (h - 800, h - 620, lip + 20, s.trim),
-        ]
-        .into_iter()
-        .take(if cx.lod.0 == 0 { 2 } else { 1 })
-        {
-            let mut ring = shell(
-                (x, z),
-                &[(0, r), (y1 - y0, r)],
-                &vec![y1 - y0; n],
-                (mat, mat),
-            );
-            ring = ring.moved([0, y0, 0]);
-            m.add(ring);
-        }
+        // The lip; the team band under it is a candidate ([`tower_band`]).
+        let (y0, y1, r) = (h - 180, h, lip + 90);
+        let ring = shell(
+            (x, z),
+            &[(0, r), (y1 - y0, r)],
+            &vec![y1 - y0; n],
+            (s.concrete, s.concrete),
+        );
+        m.add(ring.moved([0, y0, 0]));
     }
     (m, high)
+}
+
+/// The slanted stencil band under a whole tower's lip: one leaning bar on every side of the shell.
+fn tower_band(cx: &Ctx, (x, z): (i32, i32), team: Mat) -> Mesh {
+    let p = &cx.c.veyran_power;
+    let (_, waist, lip) = p.tower_radius_mm;
+    let h = p.tower_h_mm;
+    let n = [20, 8, 6][usize::from(cx.lod.0.min(2))];
+    let (y0, y1) = (h - 950, h - 350);
+    // The shell's radius between the waist (5/8 up) and the lip, a little proud of it.
+    let radius = |y: i32| waist + (lip - waist) * (y - h * 5 / 8) / (h - h * 5 / 8) + 30;
+    let at = |k: i32, y: i32| -> P {
+        let [a, b] = crate::kit::on_circle(radius(y), k * 64 / n, 64);
+        [x + a, y, z + b]
+    };
+    let mix = |a: P, b: P, t: i32| -> P { std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t / 100) };
+    let mut m = Mesh::new();
+    for k in 0..n {
+        let low = |t: i32| mix(at(k, y0), at(k + 1, y0), t);
+        let high = |t: i32| mix(at(k, y1), at(k + 1, y1), t);
+        let (a, b) = (at(k, y0), at(k + 1, y0));
+        let out = [
+            i64::from(a[0] + b[0] - 2 * x),
+            0,
+            i64::from(a[2] + b[2] - 2 * z),
+        ];
+        m.face(&[low(0), low(72), high(100), high(28)], team, out);
+    }
+    m
+}
+
+/// A slanted stencil band on an upright wall: from `a` to `b` on the ground plan, between the heights `y`, facing
+/// `out`.
+fn wall_band(
+    a: (i32, i32),
+    b: (i32, i32),
+    (y0, y1): (i32, i32),
+    out: (i64, i64),
+    team: Mat,
+) -> Mesh {
+    let len = (b.0 - a.0).abs() + (b.1 - a.1).abs();
+    let n = (len / 620).max(1);
+    let step = len / n;
+    let at =
+        |u: i32, y: i32| -> P { [a.0 + (b.0 - a.0) * u / len, y, a.1 + (b.1 - a.1) * u / len] };
+    let mut m = Mesh::new();
+    for i in 0..n {
+        let u = i * step;
+        let (bar, skew) = (step * 3 / 5, step * 3 / 10);
+        m.face(
+            &[
+                at(u, y0),
+                at(u + bar, y0),
+                at(u + bar + skew, y1),
+                at(u + skew, y1),
+            ],
+            team,
+            [out.0, 0, out.1],
+        );
+    }
+    m
 }
 
 fn transformer(cx: &Ctx, s: Skin) -> Mesh {
@@ -395,13 +448,15 @@ pub fn build(cx: &Ctx) -> Built {
         anchors.push(("fx_chimney_0".into(), [sx, bh + stack_h + 300, sz]));
     }
     // The cooling towers.
+    let mut whole = [false; 2];
     for (i, &(x, z)) in p.towers_mm.iter().enumerate() {
         let (m, high) = tower(cx, s, i, (x, z));
         body.add(m);
         if cx.bare {
             continue;
         }
-        if high == p.tower_h_mm {
+        whole[i] = high == p.tower_h_mm;
+        if whole[i] {
             anchors.push((format!("fx_steam_{i}"), [x, high + 300, z]));
         } else {
             anchors.push((format!("fx_fire_tank_{i}"), [x, 300, z]));
@@ -534,9 +589,24 @@ pub fn build(cx: &Ctx) -> Built {
     if !cx.bare {
         anchors.push(("light_door".into(), [xm, p.gate_mm.1 + 300, z1 + 400]));
     }
-    // Team: worn stencil bands.
+    // Team: worn stencil bands. First the upright ones (the build card looks at them; they add nothing to the
+    // top-down share the roof bands are fitted to).
     let mut cands = Vec::new();
     if !cx.bare {
+        let c = cx.c.veyran.chamfer_mm;
+        let (y, o) = ((h - 900, h - 350), 30);
+        for (a, b, out) in [
+            ((x1 + o, z0 + c), (x1 + o, z1 - c), (1, 0)),
+            ((x0 - o, z0 + c), (x0 - o, z1 - c), (-1, 0)),
+            ((x0 + c, z1 + o), (x1 - c, z1 + o), (0, 1)),
+        ] {
+            cands.push(wall_band(a, b, y, out, team));
+        }
+        for (i, &at) in p.towers_mm.iter().enumerate() {
+            if whole[i] {
+                cands.push(tower_band(cx, at, team));
+            }
+        }
         cands.push(stencil(lod.0, x0 + 500, z0 + 700, 1100, 3600, h + 45, team));
         cands.push(stencil(
             lod.0,

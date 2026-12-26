@@ -293,7 +293,7 @@ const UNCHANGED: [(&str, u64); 8] = [
     ("meridian_radar", 0xe8ce6c553201075a),
     ("meridian_ore_silo", 0x4364a4ce09c88ac5),
     // WP11.14v1: new with the Veyran power plant; the seven above did not move.
-    ("veyran_power_plant", 0x623e3c4a712f6c3e),
+    ("veyran_power_plant", 0x23f5f7d2f7112b34),
 ];
 
 /// The owner shows in both damaged states of every structure, at every level: at least the floor of the team rules.
