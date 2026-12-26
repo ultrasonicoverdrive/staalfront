@@ -193,6 +193,7 @@ pub mod sim_thread;
 pub mod skirmish;
 mod sound_browser;
 pub mod storage_view;
+pub mod tree_fire;
 pub mod unit_voice;
 pub mod vehicle_trial;
 pub mod vision_view;

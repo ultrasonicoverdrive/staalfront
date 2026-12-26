@@ -10,8 +10,9 @@ use sf_asset_check::{Checker, Severity, Status};
 use sf_model_gen::v6::props::{self, Config, Stage, paint};
 
 /// `(stem, length, FNV-1a 64)` of every file, from `cargo run -p sf_model_gen -- --set v6 --only props`.
-const PINS: [(&str, usize, u64); 40] = [
+const PINS: [(&str, usize, u64); 43] = [
     ("neutral_prop_broadleaf", 863228, 0x2f633383e8a0fb6e),
+    ("neutral_prop_broadleaf_burnt", 385992, 0x7458409ff89978d6),
     ("neutral_prop_broadleaf_damaged", 866360, 0x1fe09c564b07f5fd),
     ("neutral_prop_broadleaf_fallen", 793664, 0x3e39f6f8e246fcb8),
     (
@@ -69,6 +70,7 @@ const PINS: [(&str, usize, u64); 40] = [
         0x9e8a95d1eb443cd8,
     ),
     ("neutral_prop_pine", 960000, 0xcf8efd659ee6d29c),
+    ("neutral_prop_pine_burnt", 372704, 0xa889d7abcb51f302),
     ("neutral_prop_pine_damaged", 943092, 0xbb508e8969a3d0dd),
     ("neutral_prop_pine_fallen", 941276, 0x4f23dc05c17beae3),
     (
@@ -95,6 +97,7 @@ const PINS: [(&str, usize, u64); 40] = [
         0xdbdd373ed47a8e68,
     ),
     ("neutral_prop_sapling", 251116, 0x157c778fbc324022),
+    ("neutral_prop_sapling_burnt", 135308, 0x64f69604446911de),
     ("neutral_prop_sapling_damaged", 247672, 0xf249aa80949a0dca),
     ("neutral_prop_sapling_fallen", 311024, 0x2a8b76c961ab424e),
     (
@@ -119,12 +122,18 @@ const PINS: [(&str, usize, u64); 40] = [
 
 /// `(stem, LOD0 min [x, y, z] in mm, LOD0 max, triangles per level)`.
 type Box3 = (&'static str, [i32; 3], [i32; 3], [usize; 3]);
-const BOXES: [Box3; 40] = [
+const BOXES: [Box3; 43] = [
     (
         "neutral_prop_broadleaf",
         [-5103, -42, -4413],
         [4802, 8687, 4365],
         [1374, 277, 139],
+    ),
+    (
+        "neutral_prop_broadleaf_burnt",
+        [-1931, 0, -1552],
+        [1862, 7050, 2169],
+        [458, 230, 39],
     ),
     (
         "neutral_prop_broadleaf_damaged",
@@ -253,6 +262,12 @@ const BOXES: [Box3; 40] = [
         [1089, 216, 120],
     ),
     (
+        "neutral_prop_pine_burnt",
+        [-1258, 0, -1552],
+        [1911, 7600, 1271],
+        [637, 376, 48],
+    ),
+    (
         "neutral_prop_pine_damaged",
         [-2492, 0, -2804],
         [2960, 10600, 2976],
@@ -313,6 +328,12 @@ const BOXES: [Box3; 40] = [
         [318, 110, 48],
     ),
     (
+        "neutral_prop_sapling_burnt",
+        [-698, 0, -560],
+        [709, 2900, 615],
+        [313, 160, 36],
+    ),
+    (
         "neutral_prop_sapling_damaged",
         [-1416, -2, -1396],
         [1276, 3876, 1445],
@@ -363,7 +384,10 @@ const BOXES: [Box3; 40] = [
 ];
 
 /// `(table, rows, columns)` of every table of the file.
-const TABLES: [(&str, usize, usize); 96] = [
+const TABLES: [(&str, usize, usize); 99] = [
+    ("burnt.oak", 8, 5),
+    ("burnt.pine", 17, 5),
+    ("burnt.sapling", 5, 5),
     ("cliff.boulders", 3, 8),
     ("cliff.patch", 1, 4),
     ("cliff.strata", 5, 7),
@@ -483,12 +507,12 @@ fn read(rel: &str) -> String {
 #[test]
 fn the_numbers_of_the_ron_file_are_pinned() {
     let c = Config::shipped();
-    assert_eq!(c.materials.len(), 34);
+    assert_eq!(c.materials.len(), 35);
     assert_eq!(c.materials[0], ("bark".to_string(), c.materials[0].1));
     assert_eq!(c.materials.last().unwrap().0, "card_needle");
     assert_eq!(c.materials.last().unwrap().1, [52, 74, 52]);
     assert_eq!(c.clump_detail, [(3, 6), (3, 5), (2, 5)]);
-    assert_eq!(c.dims.len(), 150);
+    assert_eq!(c.dims.len(), 154);
     let tables: Vec<(&str, usize, usize)> = c
         .tables
         .iter()
@@ -559,13 +583,13 @@ fn a_broken_ron_file_is_refused() {
 fn every_number_of_the_ron_file_is_read_by_the_generator() {
     let c = Config::shipped();
     let n = props::all(&c).len();
-    assert_eq!(n, 40);
+    assert_eq!(n, 43);
     let unused = c.unused();
     assert!(unused.is_empty(), "never read: {unused:?}");
 }
 
 #[test]
-fn the_models_are_the_forty_files_of_the_kinds() {
+fn the_models_are_the_files_of_the_kinds() {
     let c = Config::shipped();
     let stems: Vec<String> = props::all(&c).iter().map(|m| m.stem.clone()).collect();
     let pinned: Vec<&str> = PINS.iter().map(|p| p.0).collect();
@@ -605,7 +629,7 @@ fn the_models_are_the_forty_files_of_the_kinds() {
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .filter(|n| n.starts_with("neutral_prop_"))
         .collect();
-    assert_eq!(on_disk.len(), 40);
+    assert_eq!(on_disk.len(), 43);
 }
 
 #[test]
@@ -729,7 +753,7 @@ fn damage_stages_take_geometry_away() {
 }
 
 /// No failure and no warning but the two known ones: a thin or small model rests a little off the ground in a coarse
-/// level (`ground`), and the box of a coarse level is more than a tenth off that of level 0 (`lod-size`). 30 warnings in all, pinned; a new kind of finding fails. The leaf cards' texture
+/// level (`ground`), and the box of a coarse level is more than a tenth off that of level 0 (`lod-size`). 32 warnings in all, pinned; a new kind of finding fails. The leaf cards' texture
 /// (alpha = coverage) is not read as a team mask (round 3, `team_mask` in sf_asset_check).
 #[test]
 fn every_file_passes_the_checker_with_only_the_known_warnings() {
@@ -745,7 +769,7 @@ fn every_file_passes_the_checker_with_only_the_known_warnings() {
             warnings += 1;
         }
     }
-    assert_eq!(warnings, 30);
+    assert_eq!(warnings, 32);
 }
 
 #[test]
@@ -822,7 +846,7 @@ fn the_paint_numbers_are_pinned() {
         (p.ao.reach_mm, p.ao.offset_mm, p.ao.strength),
         (900, 25, 720)
     );
-    assert_eq!(p.kinds.len(), 34);
+    assert_eq!(p.kinds.len(), 35);
     assert_eq!(p.surfaces.bark.groove_len, 2400);
     assert_eq!(p.surfaces.bark.groove_depth, 720);
     assert_eq!(p.surfaces.leaf.cell, 46);
@@ -887,6 +911,8 @@ fn foliage_stem(stem: &str) -> bool {
     ["sapling", "pine", "broadleaf", "hedge"]
         .iter()
         .any(|k| stem.starts_with(&format!("neutral_prop_{k}")))
+        // A burnt tree has no leaf.
+        && !stem.ends_with("_burnt")
 }
 
 fn loaded(stem: &str) -> sf_render::glb::LoadedModel {
@@ -1444,8 +1470,11 @@ fn the_triangles_of_a_plant_go_from_the_core_to_the_cards_from_top_to_bottom() {
 /// the standing broadleaf and sapling, whose clumps hang free, no card is seen at less than 35 degrees.
 #[test]
 fn no_card_of_a_free_crown_is_seen_edge_on() {
-    let free =
-        |s: &str| (s.contains("broadleaf") || s.contains("sapling")) && !s.ends_with("_fallen");
+    let free = |s: &str| {
+        (s.contains("broadleaf") || s.contains("sapling"))
+            && !s.ends_with("_fallen")
+            && !s.ends_with("_burnt")
+    };
     let mut checked = 0;
     for (stem, ..) in PINS.iter().filter(|p| free(p.0)) {
         let m = loaded(stem);

@@ -19,6 +19,10 @@ impl FxPlayer {
         self.counters.prop_smoke_sources = 0;
         // Taken whatever the zoom, so that a landing seen from afar does not come back as dust when the camera moves in.
         let impacts = book.take_impacts();
+        let heats = std::mem::take(&mut self.heat);
+        let splinters = book.heat(&heats);
+        self.trees.clear();
+        self.trees.extend(book.tree_flames());
         let limits = self.tables.effects.limits.clone();
         let band = ZoomBand::of(f.model_weight, f.reference_px, &limits);
         if band == ZoomBand::Strategic {
@@ -29,6 +33,26 @@ impl FxPlayer {
         } else {
             1.0
         };
+        if let Some(sprites) = &mut self.sprites {
+            let cfg = crate::tree_fire::TreeFireCfg::shipped();
+            let wood = [cfg.wood.0, cfg.wood.1, cfg.wood.2].map(sf_render::style::srgb_to_linear);
+            for (nth, (h, at)) in splinters.iter().enumerate() {
+                let y = ground.height(f64::from(at[0]), f64::from(at[1])) as f32;
+                sprites.splinters(
+                    &sprites::Place {
+                        at: [at[0], y + cfg.splinter_height_m, at[1]].into(),
+                        ground: y,
+                        axis: None,
+                        tint: wood,
+                        seed: sprites::event_seed(h.tick, 0x7ee + nth as u32),
+                        delay: 0.0,
+                        pull_m: 0.0,
+                        source: (h.pos, 0),
+                    },
+                    &|n| band.count(n, &limits),
+                );
+            }
+        }
         let place = &self.tables.effects.placement;
         let dust = self
             .tables

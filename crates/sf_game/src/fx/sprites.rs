@@ -200,6 +200,8 @@ pub(super) struct SpriteView {
 
 /// `sprites.ron` against the atlas and the weapons, and what is alive of it. See the module documentation.
 pub struct SpriteBook {
+    /// What flies off a tree that is hit (`tree_fire.ron`).
+    splinters: Vec<PieceDef>,
     entries: Vec<SpriteEntry>,
     /// Smallest and largest on the screen, by entry.
     px: Vec<[f32; 2]>,
@@ -416,6 +418,7 @@ impl SpriteBook {
             lit: Vec::with_capacity(LIVE_LIGHTS),
             dropped: 0,
             fires: Fires::new(table, entries)?,
+            splinters: pieces(&crate::tree_fire::TreeFireCfg::shipped().splinters)?,
             clouds: Clouds::new(&crate::wreck_looks::WreckLooks::shipped().collapse, entries)?,
             entries: entries.to_vec(),
         })
@@ -621,6 +624,19 @@ impl SpriteBook {
             (&mut self.live, &mut self.dropped),
         );
         light(&mut self.lights, row.light, place);
+    }
+
+    /// Branches and splinters off a tree at `place`, in the colour of `place.tint`.
+    pub(super) fn splinters(&mut self, place: &Place, share: &dyn Fn(u32) -> u32) {
+        spawn(
+            &self.splinters,
+            80,
+            place,
+            &self.smokes,
+            &self.entries,
+            share,
+            (&mut self.live, &mut self.dropped),
+        );
     }
 
     /// A projectile in flight this frame, seen by the player. Without a `way` (in the tick it leaves the barrel) it is not

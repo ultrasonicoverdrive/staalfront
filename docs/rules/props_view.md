@@ -144,3 +144,20 @@ Picture only; no rule changes.
   (`terrain.wgsl`, no test pins this). The water in the strip is not faded: faded with it too, the roads of
   `standing_water_on_roads_stays_few` hold 0.099 % water, under its floor of 0.1 %; unfaded 0.106 %. On every map with roads. Known gap: where a road swells past
   that, the bands still hook into each other (south-west arm of the crossroads of f1_m01).
+
+## Trees catch fire (WP11.12u)
+
+Picture only; nothing reaches `sf_sim`. Data: `assets/config/tree_fire.ron` (every number of this section). Code:
+`tree_fire.rs` (which tree, when), `prop_view.rs` (the look), `fx.rs` (the flames), `fx/props.rs` (splinters).
+
+* **Ignition.** Only sapling, pine and broadleaf. A hit of a heavy damage type, the death of a large body, and a wreck or
+  rubble that lies set trees within their radius alight, with their chance, after their delay. Chance and delay are a
+  hash of the source's tick and the tree's cell; candidates are let in by (tick, prop). A tree burns once. At most
+  `max_burning` burn at once; one more stays green.
+* **Look.** The crown darkens, from `char_at_permille` of the burn the bare black model (`neutral_prop_*_burnt.glb`) stands;
+  flames, embers, smoke and light are those of the sprite fires. A charred tree that falls lies as its blackened trunk. Branches
+  and splinters fly off a tree in sight that a hit lands close to.
+* **Fog.** A fire nobody has seen is not shown. Once seen burning (or seen at all after it caught) the tree is charred
+  when it is seen or remembered later.
+* **Loaded games, replays.** Nothing is saved. After a load or a jump of a replay every tree is green; the wrecks that
+  still lie set theirs alight again from their own tick, what impacts had burnt is green.

@@ -1453,3 +1453,99 @@ fn wall_pieces_close_corners_and_steps_and_go_with_their_ends() {
     install_walls(&mut rig, &[(x, y, 0), (x + 1, y + 1, 0)]);
     assert_eq!(pieces(&rig), []);
 }
+
+/// WP11.12u: a tree set alight out of sight is green until the player looks; one seen burning is charred when it is
+/// seen or remembered later. Through `PropBook::heat` and `update`, and the motions the game draws.
+#[test]
+fn a_fire_in_the_fog_is_not_shown_and_a_seen_one_leaves_the_tree_charred() {
+    use sf_game::tree_fire::{Heat, Look, Source};
+    let defs = UnitDefs::embedded();
+    let def = demo_def();
+    let mut world = match_world(&def);
+    matchplay::schedule(&mut world, &def, &defs).unwrap();
+    let scout = Kind(defs.kind_of("scout").unwrap());
+    let at = |x: i32, y: i32| Vec2::new(Fx::from_int(x) + Fx::HALF, Fx::from_int(y) + Fx::HALF);
+    world
+        .schedule(
+            world.tick(),
+            ME,
+            Command::SpawnUnit {
+                kind: scout,
+                pos: at(50, 10),
+                owner: ME,
+            },
+        )
+        .unwrap();
+    world.step();
+    let mut rig = Rig::new(world, shipped_looks());
+    let pine = prop_index_at(&rig.world, 56, 8);
+    let cell = Cell::new(56, 8);
+    let burn = |rig: &mut Rig| {
+        let tick = rig.world.tick().0;
+        let heats: Vec<Heat> = (0..12)
+            .map(|k| Heat {
+                tick: tick + k,
+                pos: [226.0, 34.0],
+                source: Source::Death,
+            })
+            .collect();
+        rig.book.heat(&heats)
+    };
+    let splinters = burn(&mut rig);
+    assert!(!splinters.is_empty(), "splinters off a tree in sight");
+    for _ in 0..110 {
+        rig.step();
+    }
+    assert!(matches!(rig.book.fire_look(pine), Look::Burning { .. }));
+    assert!(rig.book.tree_flames().any(|f| f.index == pine));
+    let scout_id = rig
+        .world
+        .snapshot()
+        .iter()
+        .find(|v| v.owner == ME && v.kind == scout)
+        .unwrap()
+        .id;
+    let t = rig.world.tick();
+    rig.world
+        .schedule(
+            t,
+            ME,
+            Command::MoveTo {
+                ids: vec![scout_id],
+                target: at(20, 10),
+            },
+        )
+        .unwrap();
+    for _ in 0..900 {
+        rig.step();
+    }
+    assert_eq!(rig.snap.visibility(cell), Visibility::Fog);
+    assert_eq!(rig.book.fire_look(pine), Look::Charred);
+    assert!(rig.book.tree_flames().all(|f| f.index != pine));
+    let m = rig.motion_of(pine).unwrap();
+    assert_eq!(Some(m.shape), rig.roster().prop_shape(1, PropPiece::Burnt));
+    assert!(splinters.len() < 20);
+
+    // The same fire with nobody there: the tree stays as it was.
+    let mut world = match_world(&def);
+    matchplay::schedule(&mut world, &def, &defs).unwrap();
+    world.step();
+    let mut rig = Rig::new(world, shipped_looks());
+    let heats: Vec<Heat> = (0..12)
+        .map(|k| Heat {
+            tick: 1 + k,
+            pos: [226.0, 34.0],
+            source: Source::Death,
+        })
+        .collect();
+    assert!(
+        rig.book.heat(&heats).is_empty(),
+        "no splinters out of sight"
+    );
+    for _ in 0..200 {
+        rig.step();
+    }
+    assert_ne!(rig.snap.visibility(cell), Visibility::Visible);
+    assert_eq!(rig.book.fire_look(pine), Look::Green);
+    assert!(rig.book.tree_flames().next().is_none());
+}

@@ -33,6 +33,8 @@ pub(in crate::fx) enum On {
     Structure,
     Wreck,
     Rubble,
+    /// A tree (WP11.12u), its flames in `tree_fire.ron`.
+    Tree,
 }
 
 /// One thing that burns this frame.
@@ -102,7 +104,7 @@ struct Piece {
 /// Every fire of the picture.
 pub(in crate::fx) struct Fires {
     /// By [`On`].
-    fires: [Fire; 4],
+    fires: [Fire; 5],
     trail: Gives,
     flame: u8,
     /// One round of the looping flame, seconds.
@@ -211,6 +213,7 @@ impl Fires {
                 fire(&f.damage_structure)?,
                 fire(&f.wreck)?,
                 fire(&f.rubble)?,
+                fire(&crate::tree_fire::TreeFireCfg::shipped().flames)?,
             ],
             trail: gives(&f.trail)?,
             flame: flame as u8,

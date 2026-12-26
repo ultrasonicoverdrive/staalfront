@@ -332,8 +332,9 @@ const PAINTED_UNITS_AND_STRUCTURES: [&str; 92] = [
 
 /// The 40 prop models of art set v6 (WP11.12o: the 13 props and the damage stages of the ten that fall), sorted:
 /// every one carries a texture too, so the textured models of a scene are the vehicles above and these.
-const PAINTED_PROPS: [&str; 40] = [
+const PAINTED_PROPS: [&str; 43] = [
     "neutral_prop_broadleaf",
+    "neutral_prop_broadleaf_burnt",
     "neutral_prop_broadleaf_damaged",
     "neutral_prop_broadleaf_fallen",
     "neutral_prop_broadleaf_heavily_damaged",
@@ -355,6 +356,7 @@ const PAINTED_PROPS: [&str; 40] = [
     "neutral_prop_house_small_fallen",
     "neutral_prop_house_small_heavily_damaged",
     "neutral_prop_pine",
+    "neutral_prop_pine_burnt",
     "neutral_prop_pine_damaged",
     "neutral_prop_pine_fallen",
     "neutral_prop_pine_heavily_damaged",
@@ -365,6 +367,7 @@ const PAINTED_PROPS: [&str; 40] = [
     "neutral_prop_sandbag_wall_fallen",
     "neutral_prop_sandbag_wall_heavily_damaged",
     "neutral_prop_sapling",
+    "neutral_prop_sapling_burnt",
     "neutral_prop_sapling_damaged",
     "neutral_prop_sapling_fallen",
     "neutral_prop_sapling_heavily_damaged",

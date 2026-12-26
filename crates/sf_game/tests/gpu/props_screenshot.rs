@@ -251,6 +251,9 @@ impl Scene {
             fx.prop_effects(&mut self.book, &**ground, &frame);
             let instances = fx.frame_with(&snap, &**ground, &sf_game::fx::NoAnchors, &frame);
             r.set_effects(instances);
+            let (sprites, lights) = fx.sprites_and_lights();
+            r.set_sprites(sprites);
+            r.set_fx_lights(lights);
         }
         (r.render_to_image().expect("render"), snap)
     }
@@ -440,4 +443,111 @@ fn trees_fall_with_dust_and_a_hurt_house_smokes() {
     ];
     let smoked = changed_in(&house_before, last.as_ref().unwrap(), window);
     assert!(smoked > 300, "{smoked} pixels over the house changed");
+}
+
+/// Shells land in the wood: the trees round them catch, burn and stand black (WP11.12u). The impacts go in as the
+/// sim's events do; `FxPlayer` picks the heavy ones and hands them to the book. With `SF_SAVE_SHOTS`: the wood
+/// unburnt, burning twice and charred, at two zooms.
+#[test]
+fn a_shelled_wood_catches_burns_and_stands_black() {
+    use sf_game::fx::{FxPlayer, SpriteBook};
+    use sf_game::fx_events::{FxEvent, FxKind, NO_SHOOTER};
+    use sf_game::tree_fire::Look;
+    let mut scene = Scene::demo_match();
+    let mut r = renderer(&scene.map);
+    let sheet = sf_render::sprite::SpriteSheet::load(&assets()).expect("the effect sprites");
+    r.set_sprite_sheet(Some(&sheet)).expect("the sheet uploads");
+    let defs = UnitDefs::embedded();
+    let table = sf_data::sprite_table::SpriteTable::embedded();
+    let mut fx = FxPlayer::embedded();
+    fx.set_sprites(Some(
+        SpriteBook::new(&table, &sheet.entries, &defs).expect("the sprite book"),
+    ));
+    let near = scene.camera(0.2, (21.0, 63.0));
+    let far = scene.camera(0.45, (21.0, 63.0));
+    let cams = [("close", &near), ("wide", &far)];
+    let take = |scene: &mut Scene, r: &mut Renderer, fx: &mut FxPlayer, name: &str| {
+        cams.map(|(zoom, cam)| {
+            let (img, snap) = scene.shoot_fx(r, cam, true, Some((fx, 0.05)));
+            save(&format!("{name}_{zoom}_t{:05}.png", snap.tick().0), &img);
+            img
+        })
+    };
+    let green = take(&mut scene, &mut r, &mut fx, "1_unburnt");
+    let start = scene.world.tick().0;
+    let cannon = defs
+        .weapons()
+        .iter()
+        .find(|w| w.id == "cannon")
+        .unwrap()
+        .kind;
+    let impacts: Vec<FxEvent> = [
+        (18, 60),
+        (20, 60),
+        (22, 61),
+        (21, 63),
+        (20, 65),
+        (24, 62),
+        (23, 63),
+        (18, 64),
+        (24, 66),
+        (21, 67),
+    ]
+    .into_iter()
+    .flat_map(|(x, y): (u32, u32)| {
+        [start - 1, start].map(|tick| FxEvent {
+            tick,
+            kind: FxKind::Impact {
+                cause: sf_sim::ImpactCause::Proximity,
+                hit: true,
+                splash: true,
+                body: 0,
+            },
+            weapon: cannon,
+            player: 0,
+            pos: [x as f32 * 4.0 + 2.0, y as f32 * 4.0 + 2.0],
+            facing: 0,
+            size: 3.0,
+            shooter: NO_SHOOTER,
+        })
+    })
+    .collect();
+    fx.push_events(&impacts);
+    // The first frame releases the events, the next hands the book what may set a tree alight.
+    scene.run_to(start + 1);
+    take(&mut scene, &mut r, &mut fx, "2_hit");
+    scene.run_to(start + 6);
+    take(&mut scene, &mut r, &mut fx, "2_splinters");
+    let burning = |scene: &Scene| {
+        (0..scene.book.len() as u32)
+            .filter(|&i| matches!(scene.book.fire_look(i), Look::Burning { .. }))
+            .count()
+    };
+    let mut shots = Vec::new();
+    for (at, name) in [
+        (130, "3_burning_early"),
+        (300, "4_burning_late"),
+        (900, "5_charred"),
+    ] {
+        scene.run_to(start + at);
+        for _ in 0..40 {
+            scene.shoot_fx(&mut r, &near, true, Some((&mut fx, 0.1)));
+        }
+        shots.push(take(&mut scene, &mut r, &mut fx, name));
+        println!(
+            "{name}: {} burning, {} flames",
+            burning(&scene),
+            scene.book.tree_flames().count()
+        );
+        if at == 300 {
+            assert!(burning(&scene) >= 3, "trees burn");
+        }
+    }
+    let charred = (0..scene.book.len() as u32)
+        .filter(|&i| scene.book.fire_look(i) == Look::Charred)
+        .count();
+    assert!(charred >= 3, "{charred} charred");
+    let full = [0, 0, W, H];
+    assert!(changed_in(&green[0], &shots[1][0], full) > 2000, "burning");
+    assert!(changed_in(&green[0], &shots[2][0], full) > 2000, "charred");
 }
