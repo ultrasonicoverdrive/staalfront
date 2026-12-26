@@ -3,7 +3,7 @@
 //! detail and the **wear** (0 whole, 1 damaged, 2 heavily damaged) that returns its body, its team candidates in the
 //! order they are switched on, its anchors (`fx_*`, `light_*`) and its scars. The harness ([`states`]) makes every
 //! state of it by fixed rules: finished, foundation (slab or earthwork), scaffolding, damaged, heavily damaged, and
-//! the ruin (API only, 11.14l); [`paint`] paints the finished model and its four states into one shared image.
+//! the ruin ([`remains`], 11.14l-5); [`paint`] paints the finished model and its four states into one shared image.
 //!
 //! The records, their footprints and team aims and every rule of the states are `assets/design/structures_v6.ron`
 //! ([`config`]). [`SET`] holds the structures built so far (the Meridian construction center, 11.12l-2; 11.12l-3..4 add the
@@ -21,6 +21,7 @@ pub mod power_plant;
 pub mod probe;
 pub mod radar;
 pub mod refinery;
+pub mod remains;
 pub mod rubble_paint;
 pub mod ruin;
 pub mod states;

@@ -101,6 +101,26 @@
             earth: (102, 84, 60),
             earth_mm: (30, 240),
         ),
+        // The bed of a cold ruin (WP11.14l-5): the same pieces, burnt, under grey ash; scorched earth where it runs out.
+        ash: (
+            layers: [(120, (45, 85), 720), (210, (80, 135), 520), (470, (130, 230), 240)],
+            brick: [(118, 78, 64), (104, 70, 58), (128, 92, 76), (90, 62, 54), (124, 104, 92)],
+            concrete: [(146, 142, 134), (128, 125, 118), (160, 156, 148), (112, 109, 103)],
+            dark: [(50, 47, 45), (62, 56, 52), (40, 38, 37)],
+            dark_share: 170,
+            patch_mm: 2300,
+            brick_share: (260, 780),
+            edge_mm: 14,
+            edge_depth: 300,
+            shadow_mm: 26,
+            shadow_depth: 480,
+            dust: (142, 139, 133),
+            dust_cell: 900,
+            dust_from: 420,
+            dust_depth: 600,
+            earth: (74, 65, 54),
+            earth_mm: (30, 200),
+        ),
     ),
     // Leaf cards (round 3; v6/props/leafpaint.rs): `cells` square pictures across the top of a foliage prop's image (side
     // / cells each), `pad` texels round each picture left transparent, the card corners `inset` texels into the cell;

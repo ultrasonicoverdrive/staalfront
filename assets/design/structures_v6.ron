@@ -72,23 +72,18 @@
         // The scaffolding cuts the finished body at this share of its roof level.
         scaffold_cut_permille: 600,
         // The heavily damaged state breaks off jagged: every volume is cut in cells (along x, along z), each at its own
-        // height between these shares of the roof level (hashed), the first cell of the first volume keeps its roof;
-        // the ruin (API only, 11.14l) breaks off level at its own share.
+        // height between these shares of the roof level (hashed), the first cell of the first volume keeps its roof.
         heavy_cells: (6, 2),
         heavy_jag_permille: (260, 900),
-        ruin_cut_permille: 250,
         // A cut wall gets a top this wide (towards the inside), so a broken wall is never paper thin.
         cap_mm: 260,
         // Soot is painted per texel into the state's own charts (debris and rubble chunks carry it as COLOR_0 = tone/1000): round a scar of the recipe out to `scar_reach_permille` of its
         // radius, and in a band of `break_band_mm` under a break; the darkest char right at the edge.
-        soot_permille: 300,
         char_permille: 500,
         scar_reach_permille: 1500,
         break_band_mm: 900,
         // The soot under a break: lighter than the char round a scar, and only inside the volumes.
         break_soot_permille: 760,
-        // Debris chunks round the ruin state, per level.
-        debris_heavy: (10, 4, 1),
         // How the damaged states break and the rubble in and round them (WP11.14l-4), pieces of `ruin` below.
         wreckage: (
             lean_permille: 260,
@@ -751,6 +746,8 @@
             (name: "ruin_plaster", srgb: (142, 128, 106), surface: "plain"),
             (name: "ruin_rust", srgb: (96, 62, 44), surface: "metal"),
             (name: "ruin_char", srgb: (58, 46, 38), surface: "plain"),
+            // The bed of a cold ruin (`remains`, WP11.14l-5).
+            (name: "ruin_ash", srgb: (118, 114, 108), surface: "ash"),
         ],
         side: 1024,
         mound: (
@@ -813,6 +810,75 @@
              rings: [840, 660, 480, 250],
              shards: (10, 3, 1), lumps: (20, 10, 0), steel: (3, 1, 0), timber: (3, 1, 0),
              fires: [(200, 100), (-250, -320), (-100, 200), (300, 400), (-440, 120)]),
+        ],
+    ),
+    // What stands of a player's structure when it is destroyed (WP11.14l-5, src/v6/structures/remains.rs): stumps of its
+    // own walls, a bed of rubble and ash, the wrecked yard. No player colour. Shares per mille, counts per level.
+    remains: (
+        side: 1024,
+        walls: (
+            // Of the roof level: the least and the most, at a corner, between the corners, the back wall's middle more.
+            limits_permille: (80, 550),
+            corner_permille: (450, 550),
+            middle_permille: (110, 300),
+            back_permille: 210,
+            // The share of the pieces between the corners blown out down to the least height.
+            blown_permille: 240,
+            corner_reach_mm: 1900,
+            piece_mm: (520, 950),
+            slope_mm: (120, 520),
+            bare_mm: (90, 560),
+            tone: (720, 1000),
+        ),
+        spill_mm: 1000,
+        bed: (peak_mm: 430, shards: (3, 1, 0), lumps: (22, 6, 0), steel: (2, 0, 0), timber: (5, 2, 0)),
+        // What fell outwards along the foot of the walls: how far out, how high against the wall, a point every so much;
+        // the lumps on it.
+        skirt_mm: (300, 1400),
+        skirt_high_mm: (160, 520),
+        skirt_pitch_mm: 900,
+        skirt_lumps: (46, 10, 0),
+        beams: (7, 3, 1),
+        beam_half_mm: 80,
+        floor_tone: 780,
+        floor_reach_permille: 1450,
+        scorch_tone: 390,
+        fires: [(-350, 150), (520, -200)],
+        slab: (plate_mm: 2300, crack_mm: 36, heave_mm: 90, ragged_mm: 480, gone_permille: 130),
+        yards: [
+            (
+                id: "construction_center",
+                slab: Some(((-7600, 7600), (-2100, 7600), 100)),
+                scorch: [(-5400, 1900, 3300), (2400, 5000, 2700), (4700, 2300, 3200), (-1700, 6100, 2300), (-1600, -1400, 3400)],
+                // The coarsest level that still has it, and the thing.
+                litter: [
+                    // The gantry crane: two broken legs and its girder in two pieces, burnt.
+                    (2, Beam(from: (4200, 120, 6300), to: (5000, 420, 2700), half: 230)),
+                    (2, Beam(from: (5200, 160, 2300), to: (3700, 700, -900), half: 210)),
+                    (1, Beam(from: (3500, 90, 5900), to: (6600, 520, 6500), half: 130)),
+                    (0, Beam(from: (3300, 90, 6700), to: (5900, 100, 5300), half: 120)),
+                    (1, Beam(from: (5900, 90, -600), to: (6500, 620, 2500), half: 130)),
+                    (0, Beam(from: (6900, 90, 300), to: (4500, 330, 900), half: 100)),
+                    (0, Bar(from: (3900, 60, 3300), knee: (3300, 420, 2600), to: (2300, 60, 2300), half: 55)),
+                    // The mast, fallen across the front of the yard's side.
+                    (1, Lattice(from: (7100, -6500), to: (6900, -1300), half: 520, bays: 4)),
+                    // The fuel tank, burst; the generator; both floodlights.
+                    (2, Drum(at: (-5300, 1900), turn: 7, len: 3200, radius: 640)),
+                    (2, Engine(at: (2100, 5100), turn: 5, size: (1900, 1050, 1300))),
+                    (0, Bar(from: (-7200, 60, 500), knee: (-6900, 130, -600), to: (-4700, 70, -900), half: 50)),
+                    (0, Bar(from: (6900, 60, 5200), knee: (6300, 110, 6300), to: (4200, 70, 7000), half: 50)),
+                    // The crates and the draped stack.
+                    (1, Planks(at: (-2500, 6200), reach: 1300, n: 9)),
+                    (1, Planks(at: (4600, 3600), reach: 900, n: 5)),
+                    (1, Ash(at: (-1500, 6100), radius: 1200, height: 160)),
+                    (2, Ash(at: (4600, 2900), radius: 1700, height: 260)),
+                    (1, Ash(at: (-5700, 1500), radius: 1900, height: 90)),
+                    (1, Ash(at: (-900, 2300), radius: 2100, height: 24)),
+                    (0, Ash(at: (6200, -700), radius: 1300, height: 40)),
+                    (0, Lumps(at: (-1500, 900), reach: 2800, n: 9)),
+                    (0, Lumps(at: (3200, -300), reach: 1500, n: 6)),
+                ],
+            ),
         ],
     ),
     paint: (

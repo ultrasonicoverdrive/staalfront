@@ -1,0 +1,1284 @@
+//! The cold ruin of a structure (WP11.14l-5, `docs/rules/structures_v6.md`, "The cold ruin"): what [`State::Ruin`]
+//! (`super::states`) leaves of a recipe. It is built new, not cut out of the recipe: the finished building is only asked
+//! where its walls stand, what they are made of and where their openings are ([`wall_lines`]), so the ruin stands exactly
+//! where the building stood and a window leaves a notch where the window was. On that:
+//!
+//! - **stumps** of the walls ([`stumps`]): closed pieces with slanted tops, high at the corners and low between them,
+//!   bare brick under the break where the plaster fell off;
+//! - a low bed of rubble and ash inside the walls and `spill_mm` past them, with charred beams fallen across;
+//! - the **yard** as `yards` of the block lists it: the slab in cracked, heaved plates and the wrecks of what stood on it.
+//!
+//! No player colour and no lamps. Whole numbers only; every place and size is a hash of the structure's seed.
+
+use serde::Deserialize;
+
+use super::config::Loose;
+use super::geom::{Spot, centroid};
+use super::ruin::surface_at;
+use super::states::{Setup, rubble_of, volumes};
+use crate::kit::{Lod, Mat, Mesh, P, PLAIN, Tone, Tri, cos64, on_circle, scale, sin64};
+use crate::stages::hash;
+use crate::v6::props::geo::tube;
+
+/// The `remains` block. Millimetres; shares are per mille.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Remains {
+    /// The side of the image of one ruin.
+    pub side: u32,
+    pub walls: Stumps,
+    /// How far the rubble spills past the walls, and its heap in every volume.
+    pub spill_mm: i32,
+    pub bed: Loose,
+    /// What fell outwards: a slope of rubble along the foot of every wall, this far out and this high against the wall,
+    /// a point every `skirt_pitch_mm`, and the lumps on it per level for the whole structure.
+    pub skirt_mm: (i32, i32),
+    pub skirt_high_mm: (i32, i32),
+    pub skirt_pitch_mm: i32,
+    pub skirt_lumps: (u32, u32, u32),
+    /// Charred beams lying from a wall into the shell, per level, for every volume (a smaller one its share); half thickness.
+    pub beams: (u32, u32, u32),
+    pub beam_half_mm: i32,
+    /// The scorched floor: tone in the middle of a volume, reach past its half diagonal.
+    pub floor_tone: u16,
+    pub floor_reach_permille: i32,
+    /// The scorch marks of the yard.
+    pub scorch_tone: u16,
+    /// Where it still smokes: places in the first volume, per mille of its half sides. A fire and its smoke each.
+    pub fires: Vec<(i32, i32)>,
+    pub slab: Slab,
+    pub yards: Vec<Yard>,
+}
+
+/// The stumps of the walls.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Stumps {
+    /// The heights left, per mille of the roof level: never under or over `limits`; at a corner; between the corners;
+    /// how much more the back wall keeps in its middle (the camera looks at its inside).
+    pub limits_permille: (i32, i32),
+    pub corner_permille: (i32, i32),
+    pub middle_permille: (i32, i32),
+    pub back_permille: i32,
+    /// The share of the pieces between the corners that is blown out down to the least height.
+    pub blown_permille: u32,
+    /// How far from a corner the wall has fallen to its middle height.
+    pub corner_reach_mm: i32,
+    /// The length of a piece, and how much its top falls along it.
+    pub piece_mm: (i32, i32),
+    pub slope_mm: (i32, i32),
+    /// The bare brick under the break of a plastered wall.
+    pub bare_mm: (i32, i32),
+    pub tone: (i32, i32),
+}
+
+/// The yard's slab: plates of about this size, the crack between two, how far a corner of one is heaved up and how far
+/// the outer edge is broken away.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Slab {
+    pub plate_mm: i32,
+    pub crack_mm: i32,
+    pub heave_mm: i32,
+    pub ragged_mm: i32,
+    /// The share of the plates that is gone (earth and dust show).
+    pub gone_permille: i32,
+}
+
+/// The yard of one structure (its record id).
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Yard {
+    pub id: String,
+    /// x range, z range and height of its slab; `None`: no slab.
+    pub slab: Option<((i32, i32), (i32, i32), i32)>,
+    /// Scorch marks: x, z, radius.
+    pub scorch: Vec<(i32, i32, i32)>,
+    /// What lies there, and the coarsest level that still has it.
+    pub litter: Vec<(u8, Litter)>,
+}
+
+/// A wrecked thing in a yard. `turn` is in sixty-fourths about the upright; heights are over the slab.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+pub enum Litter {
+    /// A burnt post or girder from one point to the other.
+    Beam { from: P, to: P, half: i32 },
+    /// A bent steel bar from one point over the second to the third.
+    Bar { from: P, knee: P, to: P, half: i32 },
+    /// A lattice lying on the ground, half as wide at its far end.
+    Lattice {
+        from: (i32, i32),
+        to: (i32, i32),
+        half: i32,
+        bays: i32,
+    },
+    /// A tank torn open at one end, sunk in.
+    Drum {
+        at: (i32, i32),
+        turn: i32,
+        len: i32,
+        radius: i32,
+    },
+    /// A machine crushed and burnt out, its lid beside it.
+    Engine { at: (i32, i32), turn: i32, size: P },
+    /// Loose burnt planks round a point.
+    Planks { at: (i32, i32), reach: i32, n: u32 },
+    /// Lumps of brick and concrete round a point.
+    Lumps { at: (i32, i32), reach: i32, n: u32 },
+    /// A low heap of ash.
+    Ash {
+        at: (i32, i32),
+        radius: i32,
+        height: i32,
+    },
+}
+
+/// What is wrong with the block (empty: nothing). `half` gives the half sides of a record's footprint.
+pub fn check(r: &Remains, half: impl Fn(&str) -> Option<(i32, i32)>) -> Vec<String> {
+    let mut e = Vec::new();
+    let mut within = |name: &str, v: i32, lo: i32, hi: i32| {
+        if !(lo..=hi).contains(&v) {
+            e.push(format!("remains.{name} = {v}: must be {lo} to {hi}"));
+        }
+    };
+    let w = &r.walls;
+    for (name, v, lo, hi) in [
+        ("side", r.side as i32, 256, 2048),
+        ("spill_mm", r.spill_mm, 0, 2000),
+        ("beam_half_mm", r.beam_half_mm, 20, 200),
+        ("floor_tone", r.floor_tone.into(), 300, 1000),
+        ("floor_reach_permille", r.floor_reach_permille, 100, 3000),
+        ("scorch_tone", r.scorch_tone.into(), 300, 1000),
+        ("walls.limits_permille.0", w.limits_permille.0, 20, 500),
+        (
+            "walls.limits_permille.1",
+            w.limits_permille.1,
+            w.limits_permille.0 + 1,
+            700,
+        ),
+        ("walls.back_permille", w.back_permille, 0, 500),
+        ("walls.blown_permille", w.blown_permille as i32, 0, 600),
+        ("skirt_mm.0", r.skirt_mm.0, 100, 1500),
+        ("skirt_mm.1", r.skirt_mm.1, r.skirt_mm.0, 1500),
+        ("skirt_high_mm.0", r.skirt_high_mm.0, 50, 1000),
+        (
+            "skirt_high_mm.1",
+            r.skirt_high_mm.1,
+            r.skirt_high_mm.0,
+            1000,
+        ),
+        ("skirt_pitch_mm", r.skirt_pitch_mm, 300, 5000),
+        ("walls.corner_reach_mm", w.corner_reach_mm, 300, 10_000),
+        ("slab.plate_mm", r.slab.plate_mm, 800, 6000),
+        ("slab.crack_mm", r.slab.crack_mm, 0, 300),
+        ("slab.heave_mm", r.slab.heave_mm, 0, 300),
+        ("slab.ragged_mm", r.slab.ragged_mm, 0, 800),
+        ("slab.gone_permille", r.slab.gone_permille, 0, 500),
+        ("bed.peak_mm", r.bed.peak_mm, 100, 2000),
+    ] {
+        within(name, v, lo, hi);
+    }
+    for (name, (least, most), lo, hi) in [
+        (
+            "walls.corner_permille",
+            w.corner_permille,
+            w.limits_permille.0,
+            w.limits_permille.1,
+        ),
+        (
+            "walls.middle_permille",
+            w.middle_permille,
+            w.limits_permille.0,
+            w.limits_permille.1,
+        ),
+        ("walls.piece_mm", w.piece_mm, 200, 5000),
+        ("walls.slope_mm", w.slope_mm, 30, 1500),
+        ("walls.bare_mm", w.bare_mm, 0, 3000),
+        ("walls.tone", w.tone, 300, 1000),
+    ] {
+        within(name, least, lo, hi);
+        within(name, most, least, hi);
+    }
+    if w.corner_permille.0 <= w.middle_permille.1 {
+        e.push("remains.walls: the corners stand higher than the middles".into());
+    }
+    if r.fires.is_empty()
+        || r.fires.len() > 2
+        || r.fires.iter().any(|f| f.0.abs() > 900 || f.1.abs() > 900)
+    {
+        e.push("remains.fires: one or two, inside the first volume".into());
+    }
+    for y in &r.yards {
+        let Some((hx, hz)) = half(&y.id) else {
+            e.push(format!("remains.yards `{}`: no such record", y.id));
+            continue;
+        };
+        let inside = |x: i32, z: i32| x.abs() <= hx && z.abs() <= hz;
+        if let Some(((x0, x1), (z0, z1), h)) = y.slab
+            && !(x0 < x1 && z0 < z1 && inside(x0, z0) && inside(x1, z1) && (20..=500).contains(&h))
+        {
+            e.push(format!(
+                "remains.yards `{}`: the slab leaves the footprint",
+                y.id
+            ));
+        }
+        for (i, (_, l)) in y.litter.iter().enumerate() {
+            let ok = match *l {
+                Litter::Beam { from, to, half } => {
+                    inside(from[0], from[2]) && inside(to[0], to[2]) && half > 0
+                }
+                Litter::Bar {
+                    from,
+                    knee,
+                    to,
+                    half,
+                } => [from, knee, to].iter().all(|p| inside(p[0], p[2])) && half > 0,
+                Litter::Lattice {
+                    from,
+                    to,
+                    half,
+                    bays,
+                } => inside(from.0, from.1) && inside(to.0, to.1) && half > 0 && bays > 0,
+                Litter::Drum {
+                    at, len, radius, ..
+                } => inside(at.0, at.1) && len > 0 && radius > 0,
+                Litter::Engine { at, size, .. } => {
+                    inside(at.0, at.1) && size.iter().all(|&s| s > 0)
+                }
+                Litter::Planks { at, reach, .. } | Litter::Lumps { at, reach, .. } => {
+                    inside(at.0, at.1) && reach > 0
+                }
+                Litter::Ash { at, radius, height } => {
+                    inside(at.0, at.1) && radius > 0 && height > 0
+                }
+            };
+            if !ok {
+                e.push(format!("remains.yards `{}`: litter {i}: {l:?}", y.id));
+            }
+        }
+    }
+    e
+}
+
+/// A hashed number from `lo` to `hi`.
+fn span(seed: u32, (lo, hi): (i32, i32)) -> i32 {
+    lo + (hi - lo) * hash(seed) as i32 / 999
+}
+
+fn hashed_tone(seed: u32, range: (i32, i32)) -> Tone {
+    span(seed, range) as Tone
+}
+
+/// The outer face of one wall of a building, found on its finished model.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WallLine {
+    pub vol: usize,
+    /// The wall runs along `k` (0 x, 2 z) from `lo` to `hi`; its outer face is at `at` and looks to `sign` along the
+    /// other axis.
+    pub k: usize,
+    pub lo: i32,
+    pub hi: i32,
+    pub at: i32,
+    pub sign: i32,
+    pub mat: Mat,
+}
+
+/// The materials a wall can be of.
+const WALLS: [&str; 10] = [
+    "arch_plaster",
+    "arch_plaster_dark",
+    "arch_brick",
+    "arch_stone",
+    "arch_planks",
+    "arch_planks_old",
+    "arch_corrugated",
+    "st_concrete",
+    "st_plate",
+    "st_plate_dark",
+];
+
+/// Where the walls of the finished building stand: on every side of every volume the plane and the material that most of
+/// the outward wall lies in; none where another volume has the wall (a fifth of the side or less is wall: the ends of its other two).
+pub fn wall_lines(set: &Setup) -> Vec<WallLine> {
+    let whole = set.finished();
+    let mats: Vec<Mat> = WALLS.iter().map(|n| set.pal.mat(n)).collect();
+    let mut out = Vec::new();
+    for (vi, (lo, hi)) in volumes(&whole).iter().enumerate() {
+        for (k, sign) in [(0, 1), (0, -1), (2, 1), (2, -1)] {
+            let o: usize = k ^ 2;
+            let edge = if sign > 0 { hi[o] } else { lo[o] };
+            // Area per plane and material.
+            let mut found: Vec<(i32, Mat, i64)> = Vec::new();
+            for t in &whole.body.tris {
+                let (n, c) = (t.normal(), centroid(t));
+                let near = (edge - c[o]) * sign;
+                if !mats.contains(&t.mat)
+                    || n[o] * i64::from(sign) <= 0
+                    || n[1] != 0
+                    || n[k] != 0
+                    || !(-60..=1100).contains(&near)
+                    || !(lo[k]..=hi[k]).contains(&c[k])
+                    || c[1] > hi[1]
+                {
+                    continue;
+                }
+                match found.iter_mut().find(|f| f.0 == c[o] && f.1 == t.mat) {
+                    Some(f) => f.2 += n[o].abs(),
+                    None => found.push((c[o], t.mat, n[o].abs())),
+                }
+            }
+            let Some(&(at, mat, area)) = found.iter().max_by_key(|f| (f.2, f.0)) else {
+                continue;
+            };
+            let side = i64::from(hi[k] - lo[k]) * i64::from(hi[1] - lo[1].max(0));
+            // `area` is twice the area of the triangles.
+            if area * 5 / 2 <= side {
+                continue;
+            }
+            let on = whole
+                .body
+                .tris
+                .iter()
+                .filter(|t| t.mat == mat && t.v.iter().all(|p| p[o] == at));
+            let ks: Vec<i32> = on
+                .flat_map(|t| t.v.map(|p| p[k]))
+                .filter(|v| (lo[k] - 60..=hi[k] + 60).contains(v))
+                .collect();
+            out.push(WallLine {
+                vol: vi,
+                k,
+                lo: *ks.iter().min().unwrap_or(&lo[k]),
+                hi: *ks.iter().max().unwrap_or(&hi[k]),
+                at,
+                sign,
+                mat,
+            });
+        }
+    }
+    out
+}
+
+/// One piece of a stump: from `a.0` to `a.1` along its wall, as high as `h.0` and `h.1` at its ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Piece {
+    pub line: WallLine,
+    pub a: (i32, i32),
+    pub h: (i32, i32),
+}
+
+/// The height up to which the wall `l` is closed at `a` (an opening starts there), `top` at most.
+fn closed_to(faces: &[Tri], l: &WallLine, a: i32, top: i32) -> i32 {
+    const STEP: i32 = 100;
+    // The face as a floor plan: along the wall and up.
+    let there = |y: i32| {
+        faces.iter().any(|t| {
+            let v = t.v.map(|p| [i64::from(p[l.k]), i64::from(p[1])]);
+            let q = [i64::from(a), i64::from(y)];
+            let side = |p: [i64; 2], r: [i64; 2]| {
+                (r[0] - p[0]) * (q[1] - p[1]) - (r[1] - p[1]) * (q[0] - p[0])
+            };
+            let w = [side(v[0], v[1]), side(v[1], v[2]), side(v[2], v[0])];
+            w.iter().all(|&e| e >= 0) || w.iter().all(|&e| e <= 0)
+        })
+    };
+    // A joint between two blocks of the kit is not an opening: two steps in a row must be open.
+    (1..=top / STEP)
+        .map(|i| i * STEP)
+        .find(|&y| !there(y) && !there(y + STEP))
+        .map_or(top, |y| if y == STEP { 0 } else { y - STEP / 2 })
+}
+
+/// The pieces of the stumps at `lod`: the same break at every level, a coarser one joins the pieces.
+pub fn pieces(set: &Setup, lod: Lod) -> Vec<Piece> {
+    let w = &set.c.remains.walls;
+    let level = set.roof_level();
+    let whole = set.finished();
+    let vols = volumes(&whole);
+    let share = |s: i32| level * s / 1000;
+    let mut out = Vec::new();
+    for (li, l) in wall_lines(set).into_iter().enumerate() {
+        let (seed, vol) = (set.seed() ^ (li as u32 * 1009 + 17), vols[l.vol]);
+        let o = l.k ^ 2;
+        // A corner has one height, whichever of its two walls asks.
+        let corner = |high: bool| {
+            let c = usize::from(high) << (l.k / 2) | usize::from(l.sign > 0) << (o / 2);
+            let s = set.seed() ^ (l.vol as u32 * 97 + c as u32 * 31 + 5);
+            share(span(s, w.corner_permille))
+        };
+        let (c0, c1) = (corner(false), corner(true));
+        // The back wall stands higher in its middle.
+        let back = l.k == 0 && l.sign < 0;
+        let (length, mid) = (l.hi - l.lo, (l.lo + l.hi) / 2);
+        let at = |a: i32, s: u32| {
+            let (c, d) = if a < mid {
+                (c0, a - l.lo)
+            } else {
+                (c1, l.hi - a)
+            };
+            let reach = w.corner_reach_mm.min(length / 2).max(1);
+            let bump = if back {
+                share(w.back_permille) * (1000 - 2000 * (a - mid).abs() / length.max(1)).max(0)
+                    / 1000
+            } else {
+                0
+            };
+            // Here and there it is blown out down to the ground stones.
+            let blown = hash(s ^ 0x44) < w.blown_permille;
+            let m = if blown {
+                share(w.limits_permille.0)
+            } else {
+                share(span(s, w.middle_permille)) + bump
+            };
+            c + (m - c) * d.min(reach) / reach
+        };
+        let faces: Vec<Tri> = whole
+            .body
+            .tris
+            .iter()
+            .filter(|t| t.mat == l.mat && t.v.iter().all(|p| p[o] == l.at))
+            .copied()
+            .collect();
+        let (low, high) = (
+            share(w.limits_permille.0),
+            share(w.limits_permille.1).min(vol.1[1]),
+        );
+        // Where the wall is closed how far up, in steps along it.
+        const STEP: i32 = 100;
+        let mut runs: Vec<(i32, i32, i32)> = Vec::new();
+        for i in 0..length / STEP {
+            let (a0, a1) = (l.lo + i * STEP, l.lo + (i + 1) * STEP);
+            let a1 = if a1 + STEP > l.hi { l.hi } else { a1 };
+            let y = closed_to(&faces, &l, (a0 + a1) / 2, high);
+            match runs.last_mut() {
+                Some(r) if r.2 == y => r.1 = a1,
+                _ => runs.push((a0, a1, y)),
+            }
+        }
+        let mut mine: Vec<Piece> = Vec::new();
+        let mut n = 0;
+        for (a0, a1, open) in runs {
+            if open < low {
+                continue;
+            }
+            let long = span(seed ^ (a0 as u32), w.piece_mm);
+            let parts = ((a1 - a0 + long / 2) / long).max(1);
+            for i in 0..parts {
+                n += 1;
+                let s = seed ^ (n * 7919);
+                let jog = |i: i32| {
+                    if i == 0 || i == parts {
+                        0
+                    } else {
+                        (hash(seed ^ (a0 as u32) ^ (i as u32 * 53)) as i32 - 500) * long / 1600
+                    }
+                };
+                let a = (
+                    a0 + (a1 - a0) * i / parts + jog(i),
+                    a0 + (a1 - a0) * (i + 1) / parts + jog(i + 1),
+                );
+                let y = at((a.0 + a.1) / 2, s ^ 0x11).clamp(low, high.min(open));
+                let fall = span(s ^ 0x22, w.slope_mm).min(y - low / 2) / 2;
+                // It falls away from the corner; in the middle either way.
+                let down = if (a.0 + a.1) / 2 - l.lo < length / 3 {
+                    true
+                } else if l.hi - (a.0 + a.1) / 2 < length / 3 {
+                    false
+                } else {
+                    hash(s ^ 0x33) < 500
+                };
+                let cap = high.min(open);
+                let (p, q) = ((y + fall).min(cap), (y - fall).min(cap - 60));
+                let mut h = if down { (p, q) } else { (q, p) };
+                if a.0 == l.lo {
+                    h.0 = c0.min(cap);
+                }
+                if a.1 == l.hi {
+                    h.1 = c1.min(cap);
+                }
+                mine.push(Piece { line: l, a, h });
+            }
+        }
+        out.extend(match lod.0 {
+            0 => mine,
+            1 => joined(&mine, 2),
+            _ => joined(&mine, mine.len().div_ceil(2).max(1)),
+        });
+    }
+    out
+}
+
+/// `n` pieces in a row as one, never over an opening down to the ground.
+fn joined(p: &[Piece], n: usize) -> Vec<Piece> {
+    let mut out: Vec<(Piece, usize)> = Vec::new();
+    for q in p {
+        match out.last_mut() {
+            Some((r, k)) if *k < n && r.a.1 == q.a.0 => {
+                (r.a.1, r.h.1) = (q.a.1, q.h.1);
+                *k += 1;
+            }
+            _ => out.push((*q, 1)),
+        }
+    }
+    out.into_iter().map(|q| q.0).collect()
+}
+
+/// The stumps: every piece a closed block with a slanted top as wide as the wall is thick.
+fn stumps(set: &Setup, lod: Lod) -> Mesh {
+    let w = &set.c.remains.walls;
+    let brick = set.pal.mat("arch_brick");
+    let plastered = ["arch_plaster", "arch_plaster_dark"].map(|n| set.pal.mat(n));
+    let inner = set.pal.mat("arch_plaster_dark");
+    let whole = set.finished();
+    let mut m = Mesh::new();
+    let all = pieces(set, lod);
+    for (i, p) in all.iter().enumerate() {
+        let l = p.line;
+        let o = l.k ^ 2;
+        let thick = whole.frames.iter().find(|f| f.vol == l.vol).map(|f| f.wall);
+        let t = thick.unwrap_or_else(|| set.k.d("wall.thick"));
+        let s = set.seed() ^ (i as u32 * 613 + 41);
+        let tone = hashed_tone(s, w.tone);
+        // `out` 0 on the outer face, 1 on the inner one.
+        let q = |a: i32, y: i32, out: i32| -> P {
+            let mut q = [0, y, 0];
+            q[l.k] = a;
+            q[o] = l.at - l.sign * t * out;
+            q
+        };
+        let dir = |k: usize, d: i32| {
+            let mut n = [0i64; 3];
+            n[k] = i64::from(d);
+            n
+        };
+        let plaster = plastered.contains(&l.mat);
+        // What the wall is of under its plaster.
+        let core = if plaster { brick } else { l.mat };
+        let mut b = Mesh::new();
+        let ((a0, a1), (h0, h1)) = (p.a, p.h);
+        let bare = |salt: u32, h: i32| {
+            if plaster && lod.0 == 0 {
+                (h - span(s ^ salt, w.bare_mm)).max(0)
+            } else {
+                h
+            }
+        };
+        for (side, mat, sign) in [
+            (0, l.mat, l.sign),
+            (1, if plaster { inner } else { core }, -l.sign),
+        ] {
+            let (b0, b1) = (bare(0x61 + side, h0), bare(0x71 + side, h1));
+            let (side, n) = (side as i32, dir(o, sign));
+            b.face(
+                &[
+                    q(a0, 0, side),
+                    q(a1, 0, side),
+                    q(a1, b1, side),
+                    q(a0, b0, side),
+                ],
+                mat,
+                n,
+            );
+            if (b0, b1) != (h0, h1) {
+                b.face(
+                    &[
+                        q(a0, b0, side),
+                        q(a1, b1, side),
+                        q(a1, h1, side),
+                        q(a0, h0, side),
+                    ],
+                    core,
+                    n,
+                );
+            }
+        }
+        b.face(
+            &[q(a0, h0, 0), q(a1, h1, 0), q(a1, h1, 1), q(a0, h0, 1)],
+            core,
+            [0, 1, 0],
+        );
+        // Its ends, down to what the neighbour covers.
+        for (a, h, d) in [(a0, h0, -1), (a1, h1, 1)] {
+            let next = all
+                .iter()
+                .find(|r| r.line == l && if d < 0 { r.a.1 == a } else { r.a.0 == a });
+            let from = next.map_or(0, |r| if d < 0 { r.h.1 } else { r.h.0 });
+            if from < h {
+                b.face(
+                    &[q(a, from, 0), q(a, from, 1), q(a, h, 1), q(a, h, 0)],
+                    core,
+                    dir(l.k, d),
+                );
+            }
+        }
+        m.add(b.toned(tone));
+    }
+    m
+}
+
+/// The charred beams across the shells: from the top of a wall down onto the rubble on the other side.
+fn beams(set: &Setup, bed: &Mesh, lod: Lod) -> Mesh {
+    let r = &set.c.remains;
+    let char = set.pal.mat("ruin_char");
+    let whole = set.finished();
+    let vols = volumes(&whole);
+    let near = pieces(set, Lod(0));
+    let largest = vols.iter().map(|(lo, hi)| hi[0] - lo[0]).max().unwrap_or(1);
+    let count = [r.beams.0, r.beams.1, r.beams.2][usize::from(lod.0)];
+    let mut m = Mesh::new();
+    for (vi, (lo, hi)) in vols.iter().enumerate() {
+        let walls: Vec<&Piece> = near
+            .iter()
+            .filter(|p| p.line.vol == vi && p.a.1 - p.a.0 > 300)
+            .collect();
+        if walls.is_empty() {
+            continue;
+        }
+        for i in 0..(count * (hi[0] - lo[0]) as u32).div_ceil(largest as u32) {
+            let s = set.seed() ^ (vi as u32 * 401 + i * 89 + 3);
+            // One after another round the building.
+            let p = walls[(i as usize * walls.len() / 3 + hash(s) as usize % 3) % walls.len()];
+            let (l, o) = (p.line, p.line.k ^ 2);
+            let mut top = [0; 3];
+            top[l.k] = (p.a.0 + p.a.1) / 2;
+            top[o] = l.at - l.sign * 150;
+            top[1] = (p.h.0 + p.h.1) / 2 + r.beam_half_mm;
+            let mut low = top;
+            let deep = hi[o] - lo[o];
+            low[o] -= l.sign * (deep * span(s ^ 0x5, (450, 820)) / 1000);
+            low[l.k] =
+                (top[l.k] + span(s ^ 0x7, (-1700, 1700))).clamp(lo[l.k] + 600, hi[l.k] - 600);
+            low[1] = surface_at(&bed.tris, low[0], low[2]).unwrap_or(0) + r.beam_half_mm / 2;
+            let half = r.beam_half_mm * span(s ^ 0x9, (850, 1250)) / 1000;
+            m.add(tube(
+                top,
+                low,
+                half,
+                half * 9 / 10,
+                4,
+                char,
+                hashed_tone(s ^ 0xb, (620, 1000)),
+            ));
+        }
+    }
+    m
+}
+
+/// The slab in plates between crooked cracks, some gone; the outer edge broken.
+fn slab(set: &Setup, ((x0, x1), (z0, z1), h): ((i32, i32), (i32, i32), i32), lod: Lod) -> Mesh {
+    let s = &set.c.remains.slab;
+    let (concrete, ash) = (set.pal.mat("st_concrete"), set.pal.mat("ruin_ash"));
+    let up = [0, 1, 0];
+    let (nx, nz) = (
+        ((x1 - x0) / s.plate_mm).max(2),
+        ((z1 - z0) / s.plate_mm).max(2),
+    );
+    let r = |i: i32, k: i32, salt: u32| {
+        hash(set.seed() ^ (i as u32 * 71 + k as u32 * 1013) ^ (salt << 9)) as i32
+    };
+    // The crossings of the cracks: inside they wander, the outer ones are bitten in.
+    let node = |i: i32, k: i32| -> [i32; 2] {
+        let one = |n: i32, of: i32, a: i32, b: i32, salt: u32| {
+            let at = a + (b - a) * n / of;
+            let v = r(i, k, salt);
+            if n == 0 {
+                at + s.ragged_mm * v / 1000
+            } else if n == of {
+                at - s.ragged_mm * v / 1000
+            } else {
+                at + (v - 500) * (b - a) / of / 2600
+            }
+        };
+        [one(i, nx, x0, x1, 1), one(k, nz, z0, z1, 2)]
+    };
+    // The bed under it shows in the cracks and where a plate is gone: out to the same broken edge.
+    let mut m = Mesh::new();
+    let mid = [(x0 + x1) / 2, 12, (z0 + z1) / 2];
+    let rim: Vec<[i32; 2]> = (0..nx)
+        .map(|i| node(i, 0))
+        .chain((0..nz).map(|k| node(nx, k)))
+        .chain((0..nx).map(|i| node(nx - i, nz)))
+        .chain((0..nz).map(|k| node(0, nz - k)))
+        .collect();
+    if lod.0 < 2 {
+        for (a, b) in rim.iter().zip(rim.iter().cycle().skip(1)) {
+            m.face(&[[a[0], 12, a[1]], [b[0], 12, b[1]], mid], ash, up);
+        }
+    }
+    let mut m = m.toned(880);
+    // A coarser level takes the plates two by two (level 1) or all as one.
+    let step = match lod.0 {
+        0 => 1,
+        1 => 2,
+        _ => nx.max(nz),
+    };
+    let (mut i, step) = (0, step);
+    while i < nx {
+        let mut k = 0;
+        while k < nz {
+            let (i1, k1) = ((i + step).min(nx), (k + step).min(nz));
+            if lod.0 == 0 && r(i, k, 3) < s.gone_permille {
+                k = k1;
+                continue;
+            }
+            let c = [node(i, k), node(i1, k), node(i1, k1), node(i, k1)];
+            let mid = [0, 1].map(|a| c.iter().map(|p| p[a]).sum::<i32>() / 4);
+            let top: Vec<P> = c
+                .iter()
+                .enumerate()
+                .map(|(j, p)| {
+                    // Drawn in by half a crack.
+                    let pull = |a: usize| p[a] - (p[a] - mid[a]).signum() * s.crack_mm / 2;
+                    let lift = if lod.0 == 0 {
+                        s.heave_mm * r(i, k, 4 + j as u32) / 1000
+                    } else {
+                        0
+                    };
+                    [pull(0), h + lift, pull(1)]
+                })
+                .collect();
+            let mut plate = Mesh::new();
+            plate.face(&top, concrete, up);
+            if lod.0 < 2 {
+                for j in 0..4 {
+                    let (a, b) = (top[j], top[(j + 1) % 4]);
+                    let out = [
+                        i64::from(a[0] + b[0] - 2 * mid[0]),
+                        0,
+                        i64::from(a[2] + b[2] - 2 * mid[1]),
+                    ];
+                    plate.face(&[a, b, [b[0], 0, b[2]], [a[0], 0, a[2]]], concrete, out);
+                }
+            }
+            m.add(plate.toned(hashed_tone(r(i, k, 9) as u32, (700, 900))));
+            k = k1;
+        }
+        i += step;
+    }
+    m
+}
+
+/// A closed body on eight corners (bit 0 x, 1 y, 2 z of the corner's number), its faces each in two triangles.
+fn hull8(c: [P; 8], mat: Mat) -> Mesh {
+    let mid = [0, 1, 2].map(|k| c.iter().map(|p| i64::from(p[k])).sum::<i64>() / 8);
+    let mut m = Mesh::new();
+    for f in [
+        [0, 1, 3, 2],
+        [4, 5, 7, 6],
+        [0, 1, 5, 4],
+        [2, 3, 7, 6],
+        [0, 2, 6, 4],
+        [1, 3, 7, 5],
+    ] {
+        for t in [[f[0], f[1], f[2]], [f[0], f[2], f[3]]] {
+            let p = t.map(|i| c[i]);
+            let out =
+                [0, 1, 2].map(|k| p.iter().map(|q| i64::from(q[k])).sum::<i64>() / 3 - mid[k]);
+            m.face(&p, mat, out);
+        }
+    }
+    m
+}
+
+/// `(x, z)` turned by `turn` sixty-fourths and moved to `at`.
+fn placed(at: (i32, i32), turn: i32, p: P) -> P {
+    let (s, c) = (sin64(turn), cos64(turn));
+    [
+        at.0 + scale(p[0], c) + scale(p[2], s),
+        p[1],
+        at.1 + scale(p[2], c) - scale(p[0], s),
+    ]
+}
+
+/// One wrecked thing, standing on y = 0.
+fn wrecked(set: &Setup, l: &Litter, seed: u32, lod: Lod) -> Mesh {
+    let [char, rust, olive, dark, ash] = [
+        "ruin_char",
+        "ruin_rust",
+        "st_olive",
+        "arch_dark",
+        "ruin_ash",
+    ]
+    .map(|n| set.pal.mat(n));
+    let r = |salt: u32| hash(seed ^ (salt * 131)) as i32;
+    let mut m = Mesh::new();
+    match *l {
+        Litter::Beam { from, to, half } => {
+            m.add(tube(
+                from,
+                to,
+                half,
+                half * 8 / 10,
+                4,
+                char,
+                hashed_tone(seed, (700, 1000)),
+            ));
+        }
+        Litter::Bar {
+            from,
+            knee,
+            to,
+            half,
+        } => {
+            m.add(tube(from, knee, half, half, 4, rust, PLAIN));
+            m.add(tube(knee, to, half, half, 4, rust, PLAIN));
+        }
+        Litter::Lattice {
+            from,
+            to,
+            half,
+            bays,
+        } => {
+            // Two chords on the ground and two over them, crushed towards the far end.
+            let (dx, dz) = (i64::from(to.0 - from.0), i64::from(to.1 - from.1));
+            let len = crate::paint::charts::isqrt(i128::from(dx * dx + dz * dz)).max(1) as i64;
+            let at = |t: i32, side: i32, up: bool| -> P {
+                let wide = i64::from(half) * i64::from(2 * bays - t) / i64::from(2 * bays)
+                    * i64::from(side);
+                let y = if up {
+                    half * 2 * (3 * bays - 2 * t) / (3 * bays)
+                } else {
+                    40
+                };
+                [
+                    from.0 + (dx * i64::from(t) / i64::from(bays) - dz * wide / len) as i32,
+                    y,
+                    from.1 + (dz * i64::from(t) / i64::from(bays) + dx * wide / len) as i32,
+                ]
+            };
+            let (leg, bar) = ((half / 11).max(25), (half / 18).max(18));
+            for (side, up) in [(-1, false), (1, false), (-1, true), (1, true)] {
+                m.add(tube(
+                    at(0, side, up),
+                    at(bays, side, up),
+                    leg,
+                    leg,
+                    3,
+                    rust,
+                    PLAIN,
+                ));
+            }
+            if lod.0 < 2 {
+                for t in 0..=bays {
+                    m.add(tube(
+                        at(t, -1, true),
+                        at(t, 1, true),
+                        bar,
+                        bar,
+                        3,
+                        rust,
+                        PLAIN,
+                    ));
+                    if lod.0 == 0 {
+                        m.add(tube(
+                            at(t, -1, false),
+                            at(t, -1, true),
+                            bar,
+                            bar,
+                            3,
+                            rust,
+                            PLAIN,
+                        ));
+                        m.add(tube(
+                            at(t, 1, false),
+                            at(t, 1, true),
+                            bar,
+                            bar,
+                            3,
+                            rust,
+                            PLAIN,
+                        ));
+                        if t < bays {
+                            let s = if t % 2 == 0 { 1 } else { -1 };
+                            m.add(tube(
+                                at(t, -s, true),
+                                at(t + 1, s, true),
+                                bar,
+                                bar,
+                                3,
+                                rust,
+                                PLAIN,
+                            ));
+                            m.add(tube(
+                                at(t, 1, t % 2 == 0),
+                                at(t + 1, 1, t % 2 != 0),
+                                bar,
+                                bar,
+                                3,
+                                rust,
+                                PLAIN,
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        Litter::Drum {
+            at,
+            turn,
+            len,
+            radius,
+        } => {
+            let sides = if lod.0 == 0 { 10 } else { 6 };
+            // Rings from the closed end to the torn one: place along it, share of the radius, how far it is sunk in.
+            let rings = [
+                (-len / 2, 860, 0),
+                (-len / 6, 1000, 260),
+                (len / 5, 1000, 420),
+                (len / 2, 900, 120),
+            ];
+            let ring = |(x, share, sunk): (i32, i32, i32), torn: bool| -> Vec<P> {
+                (0..sides)
+                    .map(|j| {
+                        let [z, y] =
+                            on_circle(radius * share / 1000, j as i32 * 64 / sides as i32, 64);
+                        // The top is pressed in.
+                        let y = if y > 0 { y * (1000 - sunk) / 1000 } else { y };
+                        let bite = if torn { len * r(40 + j) / 4500 } else { 0 };
+                        placed(at, turn, [x - bite, (y + radius * 9 / 10).max(0), z])
+                    })
+                    .collect()
+            };
+            let all: Vec<Vec<P>> = rings
+                .iter()
+                .enumerate()
+                .map(|(i, &g)| ring(g, i == 3))
+                .collect();
+            for (i, w) in all.windows(2).enumerate() {
+                let axis = [0, 1, 2].map(|k| {
+                    w.iter().flatten().map(|p| i64::from(p[k])).sum::<i64>() / (2 * sides as i64)
+                });
+                for j in 0..sides as usize {
+                    let n = (j + 1) % sides as usize;
+                    for t in [[w[0][j], w[0][n], w[1][n]], [w[0][j], w[1][n], w[1][j]]] {
+                        let c =
+                            [0, 1, 2].map(|k| t.iter().map(|p| i64::from(p[k])).sum::<i64>() / 3);
+                        let out = [0, 1, 2].map(|k| c[k] - axis[k]);
+                        let burnt = i > 0;
+                        let mut f = Mesh::new();
+                        f.face(&t, if burnt { rust } else { olive }, out);
+                        m.add(f.toned(if burnt { 860 } else { 620 }));
+                        if i == 2 {
+                            // Its inside shows through the torn end.
+                            let mut f = Mesh::new();
+                            f.face(&t, dark, out.map(|v| -v));
+                            m.add(f);
+                        }
+                    }
+                }
+            }
+            let back = placed(at, turn, [-1000, 0, 0]);
+            let out = [i64::from(back[0] - at.0), 0, i64::from(back[2] - at.1)];
+            let mut f = Mesh::new();
+            f.face(&all[0], olive, out);
+            m.add(f.toned(560));
+        }
+        Litter::Engine { at, turn, size } => {
+            let (hx, hy, hz) = (size[0] / 2, size[1], size[2] / 2);
+            let corner = |i: usize, grow: i32| -> P {
+                let sx = if i & 1 == 0 { -1 } else { 1 };
+                let sz = if i & 4 == 0 { -1 } else { 1 };
+                // The top is crushed, each corner its own way, and pushed to one side.
+                let (y, off) = if i & 2 == 0 {
+                    (0, 0)
+                } else {
+                    (
+                        hy * (420 + r(i as u32) * 480 / 1000) / 1000,
+                        hx * (r(9) - 300) / 1800,
+                    )
+                };
+                placed(at, turn, [sx * (hx + grow) + off, y, sz * (hz + grow)])
+            };
+            let c = std::array::from_fn(|i| corner(i, 0));
+            m.add(hull8(c, rust).toned(780));
+            if lod.0 == 0 {
+                // The hole where the lid was: a dark face just over the top, smaller than it.
+                let top = [2usize, 3, 7, 6].map(|i| c[i]);
+                let mid = [0, 1, 2].map(|k| top.iter().map(|p| p[k]).sum::<i32>() / 4);
+                for t in [[0, 1, 2], [0, 2, 3]] {
+                    let p = t.map(|i: usize| {
+                        let q = [0, 1, 2].map(|k| {
+                            mid[k] + (top[i][k] - mid[k]) * (380 + r(20 + i as u32) / 2) / 1000
+                        });
+                        [q[0], q[1] + 60, q[2]]
+                    });
+                    m.face(&p, dark, [0, 1, 0]);
+                }
+                // The lid, bent, leaning on its side.
+                let lid = |x: i32, y: i32, z: i32| placed(at, turn, [x, y, z]);
+                let z = hz + 60;
+                let q = [
+                    [
+                        lid(-hx * 8 / 10, hy / 2, z),
+                        lid(hx * 7 / 10, hy * 4 / 10, z),
+                    ],
+                    [
+                        lid(-hx * 9 / 10, hy / 5, z + 420),
+                        lid(hx * 8 / 10, hy / 4, z + 380),
+                    ],
+                    [
+                        lid(-hx * 9 / 10, 25, z + 900),
+                        lid(hx * 6 / 10, 25, z + 1000),
+                    ],
+                ];
+                for w in q.windows(2) {
+                    for up in [1, -1] {
+                        for t in [[w[0][0], w[0][1], w[1][1]], [w[0][0], w[1][1], w[1][0]]] {
+                            m.face(&t, olive, [0, up, 0]);
+                        }
+                    }
+                }
+            }
+        }
+        Litter::Planks { at, reach, n } => {
+            for i in 0..if lod.0 == 0 { n } else { n / 3 } {
+                let r = |salt: u32| r(salt + i * 17);
+                let (x, z) = (
+                    at.0 + (r(1) - 500) * reach / 500,
+                    at.1 + (r(2) - 500) * reach / 500,
+                );
+                let (long, wide, y) = (500 + r(3) * 7 / 10, 60 + r(4) / 16, 10 + i as i32 * 14);
+                let turn = r(5) * 64 / 1000;
+                let tip = r(6) * 260 / 1000;
+                let c = std::array::from_fn(|i| {
+                    let sx = if i & 1 == 0 { -1 } else { 1 };
+                    let sz = if i & 4 == 0 { -1 } else { 1 };
+                    let up = y + if i & 2 == 0 { 0 } else { 45 } + if sx > 0 { tip } else { 0 };
+                    placed((x, z), turn, [sx * long, up, sz * wide])
+                });
+                m.add(hull8(c, char).toned(hashed_tone(seed ^ i, (700, 1000))));
+            }
+        }
+        Litter::Lumps { at, reach, n } => {
+            let mats = ["ruin_brick", "ruin_concrete", "ruin_brick"].map(|n| set.pal.mat(n));
+            for i in 0..if lod.0 == 0 { n } else { n / 4 } {
+                let r = |salt: u32| r(salt + i * 23);
+                let (x, z) = (
+                    at.0 + (r(1) - 500) * reach / 500,
+                    at.1 + (r(2) - 500) * reach / 500,
+                );
+                let c = brick([x, 0, z], 90 + r(3) * 170 / 1000, seed ^ (i * 23));
+                m.add(hull8(c, mats[i as usize % 3]).toned(hashed_tone(seed ^ i, (650, 950))));
+            }
+        }
+        Litter::Ash { at, radius, height } => {
+            let n = [12, 8, 6][usize::from(lod.0)];
+            let ring = |share: i32, y: i32| -> Vec<P> {
+                (0..n)
+                    .map(|j| {
+                        let k = j * 64 / n;
+                        let [x, z] = on_circle(
+                            radius * share / 1000 * (680 + r(k as u32) * 320 / 1000) / 1000,
+                            k,
+                            64,
+                        );
+                        [at.0 + x, y, at.1 + z]
+                    })
+                    .collect()
+            };
+            let (a, b) = (ring(1000, 0), ring(520, height * 7 / 10));
+            let top = [at.0, height, at.1];
+            for j in 0..n as usize {
+                let k = (j + 1) % n as usize;
+                m.face(&[a[j], a[k], b[k]], ash, [0, 1, 0]);
+                m.face(&[a[j], b[k], b[j]], ash, [0, 1, 0]);
+                m.face(&[b[j], b[k], top], ash, [0, 1, 0]);
+            }
+        }
+    }
+    m
+}
+
+/// The yard of `set`'s structure, when the block has one.
+fn yard_of<'a>(set: &'a Setup) -> Option<&'a Yard> {
+    set.c.remains.yards.iter().find(|y| y.id == set.s.record)
+}
+
+/// The bed of rubble and ash in and round the walls.
+fn bed(set: &Setup, lod: Lod) -> Mesh {
+    let r = &set.c.remains;
+    let whole = set.finished();
+    let mut m = rubble_of(set, &whole, &volumes(&whole), lod, &r.bed, r.spill_mm);
+    let (dust, ash) = (set.pal.mat("ruin_rubble"), set.pal.mat("ruin_ash"));
+    for t in m.tris.iter_mut().filter(|t| t.mat == dust) {
+        t.mat = ash;
+    }
+    m
+}
+
+/// What fell outwards along the foot of the walls ([`Remains::skirt_mm`]).
+fn skirt(set: &Setup, lod: Lod) -> Mesh {
+    let r = &set.c.remains;
+    let ash = set.pal.mat("ruin_ash");
+    let mats = ["ruin_brick", "ruin_concrete", "ruin_brick", "ruin_brick"].map(|n| set.pal.mat(n));
+    let vols = volumes(&set.finished());
+    let lines = wall_lines(set);
+    let foot = set.half();
+    let mut m = Mesh::new();
+    let step = [1, 2, 4][usize::from(lod.0)];
+    for (li, l) in lines.iter().enumerate() {
+        let o = l.k ^ 2;
+        // At an end that is another volume's wall the slope stops against it; at a free one it runs round the corner.
+        let taken = |a: i32| {
+            vols.iter().enumerate().any(|(i, (lo, hi))| {
+                let p = l.at + l.sign * 100;
+                i != l.vol && (lo[l.k]..=hi[l.k]).contains(&a) && (lo[o]..=hi[o]).contains(&p)
+            })
+        };
+        let n = ((l.hi - l.lo) / r.skirt_pitch_mm).max(1);
+        let at = |i: i32| l.lo + (l.hi - l.lo) * i / n;
+        // The foot against the wall and the rim at point `i`; the two walls of a corner share its rim.
+        let point = |i: i32| -> (P, P) {
+            let s = set.seed() ^ (li as u32 * 773 + i as u32 * 59 + 7);
+            let end = if i == 0 {
+                -1
+            } else if i == n {
+                1
+            } else {
+                0
+            };
+            let s = if end == 0 {
+                s
+            } else {
+                let c = [(at(i), l.at), (l.at, at(i))][l.k / 2];
+                set.seed() ^ (c.0 as u32).wrapping_mul(31) ^ (c.1 as u32).wrapping_mul(57)
+            };
+            let (out, high) = (span(s, r.skirt_mm), span(s ^ 0x3, r.skirt_high_mm));
+            let (mut a, mut b) = ([0; 3], [0; 3]);
+            (a[l.k], a[o], a[1]) = (at(i), l.at, high);
+            (b[l.k], b[o]) = (at(i), l.at + l.sign * out);
+            if end != 0 && !taken(at(i) + end * 200) {
+                b[l.k] += end * out;
+            }
+            for (k, f) in [(0, foot.0), (2, foot.1)] {
+                b[k] = b[k].clamp(-f, f);
+            }
+            (a, b)
+        };
+        let mut i = 0;
+        while i < n {
+            let j = (i + step).min(n);
+            let ((a, ra), (b, rb)) = (point(i), point(j));
+            m.face(&[a, b, rb], ash, [0, 1, 0]);
+            m.face(&[a, rb, ra], ash, [0, 1, 0]);
+            i = j;
+        }
+    }
+    let slope = m.clone();
+    let count = [r.skirt_lumps.0, r.skirt_lumps.1, r.skirt_lumps.2][usize::from(lod.0)];
+    let long: i32 = lines.iter().map(|l| l.hi - l.lo).sum();
+    for i in 0..count {
+        let s = set.seed() ^ (i * 211 + 19);
+        // Spread along the foot of all the walls in turn.
+        let mut a = long * (i as i32) / count as i32 + span(s, (0, long / count as i32));
+        let Some(l) = lines.iter().find(|l| {
+            let here = a < l.hi - l.lo;
+            if !here {
+                a -= l.hi - l.lo;
+            }
+            here
+        }) else {
+            continue;
+        };
+        let mut p = [0; 3];
+        p[l.k] = l.lo + a;
+        p[l.k ^ 2] = l.at + l.sign * span(s ^ 0x5, (80, r.skirt_mm.1 * 11 / 10));
+        p[1] = surface_at(&slope.tris, p[0], p[2]).unwrap_or(0) - 30;
+        let half = span(s ^ 0x7, (90, 230));
+        let c = brick(p, half, s);
+        m.add(hull8(c, mats[i as usize % 4]).toned(hashed_tone(s ^ 0x9, (680, 1000))));
+    }
+    m
+}
+
+/// The corners of a broken lump of half length `l` standing at `p`, turned by a hash.
+fn brick(p: P, l: i32, seed: u32) -> [P; 8] {
+    let turn = span(seed ^ 0x15, (0, 63));
+    std::array::from_fn(|i| {
+        let sx = if i & 1 == 0 { -1 } else { 1 };
+        let sz = if i & 4 == 0 { -1 } else { 1 };
+        let up = if i & 2 == 0 {
+            0
+        } else {
+            l * span(seed ^ (i as u32 * 7 + 0x25), (600, 1100)) / 1000
+        };
+        let q = placed((p[0], p[2]), turn, [sx * l, up, sz * l * 6 / 10]);
+        [q[0], p[1] + up, q[2]]
+    })
+}
+
+/// The ruin of `set` at `lod` and its anchors, `fx_fire_<n>` and `fx_smoke_<n>` on the bed of the finest level.
+pub fn ruin(set: &Setup, lod: Lod) -> (Mesh, Vec<(String, P)>) {
+    let r = &set.c.remains;
+    let ground = bed(set, lod);
+    let mut m = stumps(set, lod);
+    m.add(beams(set, &ground, lod));
+    m.add(skirt(set, lod));
+    if let Some(y) = yard_of(set) {
+        let h = y.slab.map_or(0, |s| s.2);
+        if let Some(s) = y.slab {
+            m.add(slab(set, s, lod));
+        }
+        for (i, (upto, l)) in y.litter.iter().enumerate() {
+            if lod.has(*upto) {
+                m.add(wrecked(set, l, set.seed() ^ (i as u32 * 7877 + 77), lod).moved([0, h, 0]));
+            }
+        }
+    }
+    m.add(ground);
+    let (hx, hz) = set.half();
+    for v in m.tris.iter_mut().flat_map(|t| t.v.iter_mut()) {
+        *v = [v[0].clamp(-hx, hx), v[1].max(0), v[2].clamp(-hz, hz)];
+    }
+    m.tris.retain(|t| t.normal() != [0, 0, 0]);
+    if lod.0 >= 2 {
+        // The undersides are never seen from far.
+        m.tris.retain(|t| t.normal()[1] >= 0);
+    }
+    let near = bed(set, Lod(0));
+    let (lo, hi) = volumes(&set.finished())[0];
+    let mut anchors = Vec::new();
+    for (i, f) in r.fires.iter().enumerate() {
+        let at = |k: usize, s: i32| (lo[k] + hi[k]) / 2 + (hi[k] - lo[k]) / 2 * s / 1000;
+        let (x, z) = (at(0, f.0), at(2, f.1));
+        let p = [x, surface_at(&near.tris, x, z).unwrap_or(0), z];
+        anchors.push((format!("fx_fire_{i}"), p));
+        anchors.push((format!("fx_smoke_{i}"), p));
+    }
+    (m, anchors)
+}
+
+/// The scorched ground: round the middle of every volume, and the marks of the yard.
+pub fn scorch(set: &Setup) -> Vec<Spot> {
+    let r = &set.c.remains;
+    let whole = set.finished();
+    let mut v: Vec<Spot> = volumes(&whole)
+        .iter()
+        .map(|(lo, hi)| {
+            let half = (hi[0] - lo[0]).max(hi[2] - lo[2]) / 2;
+            Spot::Ball {
+                c: [(lo[0] + hi[0]) / 2, whole.ground, (lo[2] + hi[2]) / 2],
+                r: half * r.floor_reach_permille / 1000,
+                tone: r.floor_tone,
+            }
+        })
+        .collect();
+    if let Some(y) = yard_of(set) {
+        let h = y.slab.map_or(0, |s| s.2);
+        v.extend(y.scorch.iter().map(|&(x, z, rad)| Spot::Ball {
+            c: [x, h, z],
+            r: rad,
+            tone: r.scorch_tone,
+        }));
+    }
+    v
+}
+
+/// The ruin of `set` as a model and its files: one glTF file and an image of its own, so the files of the other states
+/// do not move.
+pub fn paint_ruin(set: &Setup) -> (crate::kit::Model, super::paint::PaintedSet) {
+    use super::states::{State, derive, spots};
+    let m = derive(set, State::Ruin);
+    let soot = spots(set, State::Ruin);
+    let p = super::paint::paint_set(std::slice::from_ref(&m), &[soot], set.c, set.c.remains.side);
+    (m, p)
+}

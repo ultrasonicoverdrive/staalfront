@@ -72,7 +72,7 @@ fn the_break_slants_and_has_no_steps() {
     let f = fixture();
     for set in f.both() {
         let vols = f.built(&set, 0).volumes;
-        for cells in [break_cells(&set, false), breach_cells(&set, Lod(0))] {
+        for cells in [break_cells(&set), breach_cells(&set, Lod(0))] {
             for c in &cells {
                 let Some(cut) = c.cut else { continue };
                 // At least 5 cm a metre along the wall or across it.
@@ -116,7 +116,7 @@ fn the_wall_tops_of_the_heavy_model_are_not_level() {
         let wall = f.pal.mat(wall);
         let (body, _) = level(&set, State::Heavy, Lod(0));
         let vols = f.built(&set, 0).volumes;
-        let cells = break_cells(&set, false);
+        let cells = break_cells(&set);
         // The caps: faces of the wall's material that lie in the break.
         let caps: Vec<&Tri> = body
             .tris
@@ -166,7 +166,7 @@ fn no_team_boards_lie_on_the_heaps() {
     let team = f.pal.team();
     for set in f.both() {
         let vols = f.built(&set, 0).volumes;
-        let cells = break_cells(&set, false);
+        let cells = break_cells(&set);
         for lod in 0..3 {
             let (body, _) = level(&set, State::Heavy, Lod(lod));
             let teamed: Vec<&Tri> = body.tris.iter().filter(|t| t.mat == team).collect();
@@ -577,7 +577,7 @@ fn broken_walls_have_teeth() {
         let b = f.built(&set, 0);
         let vols = b.volumes;
         let thick = b.frames.iter().map(|f| f.wall).max().unwrap() + 20;
-        let cells = break_cells(&set, false);
+        let cells = break_cells(&set);
         let (body, _) = level(&set, State::Heavy, Lod(0));
         let mut spots = std::collections::BTreeSet::new();
         for t in body.tris.iter().filter(|t| mats.contains(&t.mat)) {

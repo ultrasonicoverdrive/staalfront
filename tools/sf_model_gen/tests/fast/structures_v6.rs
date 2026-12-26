@@ -178,14 +178,11 @@ fn the_shipped_file_has_these_numbers() {
             scaffold_cut_permille: 600,
             heavy_cells: (6, 2),
             heavy_jag_permille: (260, 900),
-            ruin_cut_permille: 250,
             cap_mm: 260,
-            soot_permille: 300,
             char_permille: 500,
             scar_reach_permille: 1500,
             break_band_mm: 900,
             break_soot_permille: 760,
-            debris_heavy: (10, 4, 1),
             wreckage: Wreckage {
                 lean_permille: 260,
                 breach_low_permille: 420,
@@ -302,11 +299,6 @@ fn a_bad_file_is_refused_with_the_field_named() {
             "states.scaffold_cut_permille",
         ),
         (
-            "ruin_cut_permille: 250",
-            "ruin_cut_permille: 700",
-            "states.ruin_cut_permille",
-        ),
-        (
             "purlins_at: (1, 2, 4, 5)",
             "purlins_at: (1, 2, 4, 7)",
             "states.wreckage.purlins_at.3",
@@ -322,11 +314,6 @@ fn a_bad_file_is_refused_with_the_field_named() {
             "char_permille: 500",
             "char_permille: 110",
             "states.char_permille",
-        ),
-        (
-            "debris_heavy: (10, 4, 1)",
-            "debris_heavy: (1, 4, 10)",
-            "states.debris_heavy",
         ),
         ("side: 2048", "side: 3000", "paint.side"),
         ("surface: \"earth\"", "surface: \"lava\"", "surface `lava`"),
@@ -355,7 +342,6 @@ fn the_finished_model_keeps_the_band_and_every_state_the_floor_at_every_level() 
         State::Scaffolding,
         State::Damaged,
         State::Heavy,
-        State::Ruin,
     ] {
         let m = derive(&set, state);
         for lod in 0..3 {
@@ -477,18 +463,10 @@ fn the_scaffolding_and_the_breaks_stand_at_their_heights() {
             .filter(|t| t.mat == plaster)
             .all(|t| t.v.iter().all(|p| p[1] <= cut))
     );
-    let ruin = derive(&set, State::Ruin);
-    let rc = roof * st.ruin_cut_permille / 1000;
-    assert!(
-        tris(&ruin, 0)
-            .iter()
-            .filter(|t| t.mat == plaster)
-            .all(|t| t.v.iter().all(|p| p[1] <= rc))
-    );
     let heavy = derive(&set, State::Heavy);
     // The probe has no volumes of its own: it breaks off level, one cell, at the mean of the jag (the jag itself is
     // tested on the construction center, structures_center.rs).
-    let cells = sf_model_gen::v6::structures::states::break_cells(&set, false);
+    let cells = sf_model_gen::v6::structures::states::break_cells(&set);
     let lvl = set.roof_level();
     assert_eq!(cells.len(), 1);
     let h = cells[0].h.expect("cut");
@@ -501,8 +479,8 @@ fn the_scaffolding_and_the_breaks_stand_at_their_heights() {
             .filter(|t| t.mat == plaster)
             .all(|t| t.v.iter().all(|p| p[1] <= h))
     );
-    // The cut walls are capped in the heavy state and the ruin: plaster faces up at the break.
-    for m in [&sc, &heavy, &ruin] {
+    // The cut walls are capped in the heavy state: plaster faces up at the break.
+    for m in [&sc, &heavy] {
         let caps = tris(m, 0)
             .iter()
             .filter(|t| t.mat == plaster && t.normal()[1] > 0 && t.v.iter().all(|p| p[1] > 1000))

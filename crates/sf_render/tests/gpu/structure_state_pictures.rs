@@ -74,3 +74,41 @@ fn the_heavy_states_together() {
     }
     write_png(&dir.join("all_heavy_030.png"), &sheet).unwrap();
 }
+
+/// The cold ruin (WP11.14l-5): per zoom the heavily damaged model of the set, the neutral heap `SF_HEAP` that stands for
+/// a ruin now and the ruin of `SF_AFTER` side by side (`ruin_<stem>_<zoom>.png`), and the ruin close from two sides
+/// (`ruin_<stem>_turn.png`).
+#[test]
+#[ignore = "writes pictures only; run with SF_SAVE_SHOTS=<dir> and --ignored"]
+fn the_ruin_beside_the_heap() {
+    let dir = out_dir();
+    let after = PathBuf::from(std::env::var_os("SF_AFTER").expect("set SF_AFTER"));
+    let stem = std::env::var("SF_STEMS").expect("set SF_STEMS");
+    let heap = std::env::var("SF_HEAP").expect("set SF_HEAP");
+    let set = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/set_v6");
+    let files = [
+        set.join(format!("{stem}_heavily_damaged.glb")),
+        set.join(format!("{heap}.glb")),
+        after.join(format!("{stem}_ruin.glb")),
+    ];
+    let (w, h) = (640, 540);
+    let mut s = Stage::with(&files, w, h, &GpuOptions::software())
+        .or_else(|| Stage::with(&files, w, h, &GpuOptions::test_hardware()))
+        .expect("NO GPU ADAPTER AVAILABLE");
+    s.light("clear_day");
+    for zoom in [0.12, 0.30] {
+        let mut sheet = Rgba8::new(w * 3, h, vec![0; (w * h * 3 * 4) as usize]);
+        for i in 0..3u32 {
+            let img = s.shot(&[(i as usize, 0.0, 0.0, 0)], zoom, 0.0);
+            blit(&mut sheet, &img, i * w, 0);
+        }
+        let name = format!("ruin_{stem}_{:03}.png", (zoom * 100.0_f64).round() as u32);
+        write_png(&dir.join(name), &sheet).unwrap();
+    }
+    let mut sheet = Rgba8::new(w * 2, h, vec![0; (w * h * 2 * 4) as usize]);
+    for i in 0..2u32 {
+        let img = s.shot(&[(2, 0.0, 0.0, (i * 128 + 16) as u8)], 0.0, 24.0);
+        blit(&mut sheet, &img, i * w, 0);
+    }
+    write_png(&dir.join(format!("ruin_{stem}_turn.png")), &sheet).unwrap();
+}
