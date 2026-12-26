@@ -100,8 +100,12 @@ fn a_model_set_comes_up_over_frames_and_ends_as_one_upload_would() {
     let set = sf_render::glb::model_set(&loaded, &sf_render::glb::DEFAULT_SWITCH_PX).unwrap();
     let meshes = set.extra_meshes().len();
     assert!(meshes > 1);
-    let mut at_once = renderer();
-    at_once.set_model_meshes(set.extra_meshes());
+    // One renderer at a time: a second software device waits until the first is gone.
+    let at_once = {
+        let mut r = renderer();
+        r.set_model_meshes(set.extra_meshes());
+        r.texture_stats()
+    };
     let mut instancer =
         sf_render::Instancer::new(sf_render::style::Style::embedded(), (64.0, 64.0));
     instancer.set_models(set);
@@ -113,8 +117,8 @@ fn a_model_set_comes_up_over_frames_and_ends_as_one_upload_would() {
         );
     }
     assert!(r.upload_models_step(&instancer, std::time::Duration::ZERO));
-    assert_eq!(r.texture_stats(), at_once.texture_stats());
+    assert_eq!(r.texture_stats(), at_once);
     // And it is not made again.
     assert!(r.upload_models_step(&instancer, std::time::Duration::ZERO));
-    assert_eq!(r.texture_stats(), at_once.texture_stats());
+    assert_eq!(r.texture_stats(), at_once);
 }
