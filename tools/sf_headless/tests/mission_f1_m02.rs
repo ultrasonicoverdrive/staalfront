@@ -171,7 +171,7 @@ fn the_layout_is_pinned() {
     assert!(ids[48 * 64..].iter().all(|&id| id == 3));
     assert_eq!(fnv(ids), 0x3cef_362a_677e_e5e8);
     let heights = map.heights().iter().flat_map(|h| h.to_le_bytes());
-    assert_eq!(fnv(heights), 0x5372_1fdd_6765_1301);
+    assert_eq!(fnv(heights), 0x73a1_70a3_ed6d_d065);
 
     let props = props().props;
     let count = |def: &str| props.iter().filter(|p| p.def == def).count();
@@ -383,6 +383,13 @@ fn the_channel_is_out_of_every_sight_and_leads_to_the_exit() {
     assert_eq!(g.ids[(exit.1 * SIDE + exit.0) as usize], 5);
 }
 
+fn cells_of(list: &[sf_data::props::Patch]) -> impl Iterator<Item = At> {
+    list.iter().flat_map(|p| {
+        let (x, y) = (p.cell.0 as i32, p.cell.1 as i32);
+        area(((x, y), (x + p.size.0 as i32 - 1, y + p.size.1 as i32 - 1)))
+    })
+}
+
 /// The patches a scout will hide in (package 7): bushes a man stands in, on the service path.
 #[test]
 fn the_scrub_patches_are_bushes_on_the_service_path() {
@@ -405,6 +412,14 @@ fn the_scrub_patches_are_bushes_on_the_service_path() {
         }
     }
     assert_eq!(patches, hedges);
+    // The picture is told of the same cells (WP12.9-8): scrub in the patches, a ditch in the channel.
+    let file = props();
+    let told = |list: &[sf_data::props::Patch]| -> BTreeSet<At> { cells_of(list).collect() };
+    assert_eq!(told(&file.scrub), patches);
+    assert_eq!(
+        told(&file.ditches),
+        area(f1_m02::zone("z_channel")).collect()
+    );
     // Acceptance test 2 of the design: in the eastern patch a scout is within sight 5 of the patrol at the gate.
     let (gx, gy) = point("p_west_gate");
     let mask = sf_sim::Mask::new(5000);

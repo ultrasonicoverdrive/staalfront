@@ -733,8 +733,39 @@ fn eval_splat(
     out.nxz = det_nxz * (1.0 - detail_fade);
     out.rough = mix(det_rough, 1.0, detail_fade);
     out.height = mix(det_h, fh, detail_fade);
+    // Standing water in a ditch (WP12.9-8): only a ditch writes a wear this high (sf_game::wear_feed STANDING_WATER). It
+    // stays from afar, where the puddles are gone.
+    if (wear > STANDING_FROM) {
+        let torn_edge = 0.10 * (value_noise(world_xz * 1.9 + vec2<f32>(23.0, 67.0)) - 0.5)
+            + 0.05 * (value_noise(world_xz * 5.3 + vec2<f32>(7.0, 13.0)) - 0.5);
+        let stand = smoothstep(STANDING_FROM, STANDING_FULL, wear + torn_edge);
+        // Murky water: a little of the mud shows through, and it mirrors less of the sky than a puddle.
+        // Brown silt and green scum in patches over the darker water, and small ripples that catch the light.
+        let silt = value_noise(world_xz * 0.31 + vec2<f32>(5.0, 41.0));
+        let scum = smoothstep(0.55, 0.80, value_noise(world_xz * 0.83 + vec2<f32>(77.0, 3.0)));
+        let water = mix(mix(STANDING_DEEP, STANDING_SILT, smoothstep(0.25, 0.75, silt)), STANDING_SCUM, 0.7 * scum);
+        out.albedo = mix(out.albedo, water, 0.85 * stand);
+        out.rough = mix(out.rough, params.wet_look.w, stand);
+        let w = world_xz * 2.3;
+        let ripple = vec2<f32>(
+            value_noise(w + vec2<f32>(0.2, 0.0)) - value_noise(w - vec2<f32>(0.2, 0.0)),
+            value_noise(w + vec2<f32>(0.0, 0.2)) - value_noise(w - vec2<f32>(0.0, 0.2)));
+        out.nxz = mix(out.nxz, ripple * STANDING_RIPPLE, stand);
+        out.wet = max(out.wet, STANDING_SHEEN * stand);
+    }
     return out;
 }
+
+// The wear from which a ditch holds water, and from which it is all water: an encoding, not a look; over every wear
+// that use leaves (decal_look.ron `wear.mud.cap` and `wear.ditch.mud`).
+const STANDING_FROM: f32 = 0.84;
+const STANDING_FULL: f32 = 0.92;
+// The colours of standing water (linear) over the mud under it, the slope of its ripples, and the share of a puddle's sky it mirrors.
+const STANDING_DEEP: vec3<f32> = vec3<f32>(0.022, 0.028, 0.012);
+const STANDING_SILT: vec3<f32> = vec3<f32>(0.095, 0.064, 0.020);
+const STANDING_SCUM: vec3<f32> = vec3<f32>(0.060, 0.085, 0.020);
+const STANDING_RIPPLE: f32 = 0.20;
+const STANDING_SHEEN: f32 = 0.35;
 
 // The numbers of the grounds that lie over the grass family: see `grounds` in TerrainParams.
 const GROUND_ROAD: u32 = 1u;

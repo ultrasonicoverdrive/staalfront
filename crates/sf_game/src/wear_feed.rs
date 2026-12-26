@@ -11,22 +11,28 @@
 //! | Mud | against the walls, at the dock of a refinery, on the way of its harvesters | in patches (`WearFeed::heaviest`) use goes on to `mud.cap` |
 //!
 //! What the local player does not see writes nothing, so worn ground gives nothing away; what was written stays, as ground
-//! remembers. Nothing but the places of mud wears further than `cap`, which lies under the wear that makes mud. It is not saved: after a load, and when the
+//! remembers. Of what use writes, nothing but the places of mud wears further than `cap`, which lies under the wear that makes mud. What the map's props file
+//! names goes its own way: the litter of scrub up to `litter.high`, a ditch to its mud (`ditch.mud`) and to [`STANDING_WATER`]. It is not saved: after a load, and when the
 //! viewer of a replay takes another player's sight or goes back in time, the skirts and paths come back, the traffic does not.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use sf_data::decal_look::{Rut, Skirt, Wear};
 use sf_data::map::Map;
-use sf_data::props::Ploughed;
-use sf_data::terrain::TerrainTypes;
+use sf_data::props::{Patch, Ploughed};
+use sf_data::terrain::{TerrainLayer, TerrainTypes};
 use sf_data::units::{BuildingFunction, UnitDefs};
 use sf_math::render_bridge::{METRES_PER_CELL, vec2_cells_to_metres};
 use sf_render::wear::{RUT_M, RUT_REACH_M, hash_cell, puddle_near, value_noise};
 use sf_sim::{EntityId, PlayerId, Visibility};
 
+use crate::matchplay::Dressing;
 use crate::sim_snapshot::SimSnapshot;
 
+/// The wear that stands for standing water: `terrain.wgsl` draws water above what mud is worn to (a test compares).
+/// Only a ditch writes it.
+pub const STANDING_WATER: f32 = 1.0;
 /// Side of the squares the map is uploaded in, metres (one texel each).
 const TILE: u32 = 32;
 /// What a texel costs on its way to the GPU: the wear, the slow noise beside it and the ruts.
@@ -177,6 +183,37 @@ impl Track {
     }
 }
 
+/// The map the ground is drawn from: the road cells of a ditch are grass in it, so that no road is laid there and the
+/// ditch's mud shows. Without the splat tiles (`drawn` false) there is no mud, and the map stays as it is.
+pub fn picture_map<'a>(map: &'a Map, ditches: &[Patch], drawn: bool) -> Cow<'a, Map> {
+    let types = TerrainTypes::embedded();
+    let (Some(layer), Some(road), Some(grass)) =
+        (map.terrain(), types.id_of("road"), types.id_of("grass"))
+    else {
+        return Cow::Borrowed(map);
+    };
+    if !drawn || ditches.is_empty() {
+        return Cow::Borrowed(map);
+    }
+    let width = layer.width();
+    let ids: Vec<u8> = layer
+        .ids()
+        .iter()
+        .enumerate()
+        .map(|(i, &id)| {
+            let (x, y) = (i as u32 % width, i as u32 / width);
+            if id == road && ditches.iter().any(|d| d.holds(x, y)) {
+                grass
+            } else {
+                id
+            }
+        })
+        .collect();
+    let layer = TerrainLayer::new(width, layer.height(), ids).expect("an id per cell");
+    let picture = map.clone().with_terrain(layer, &types);
+    Cow::Owned(picture.expect("a layer of the same size"))
+}
+
 /// The worn ground of one game.
 pub struct WearFeed {
     look: Wear,
@@ -196,6 +233,9 @@ pub struct WearFeed {
     roads: Vec<[f32; 2]>,
     /// The ploughed plots of the map.
     fields: Vec<Ploughed>,
+    /// The drainage channels of the map's props file.
+    ditches: Vec<Patch>,
+    scrub: Vec<Patch>,
     /// The structures that have their skirt and paths, in the order they were seen, and their keys.
     sites: Vec<Site>,
     known: BTreeSet<u64>,
@@ -257,6 +297,8 @@ impl WearFeed {
             ruts: Vec::new(),
             roads: Vec::new(),
             fields: Vec::new(),
+            ditches: Vec::new(),
+            scrub: Vec::new(),
             sites: Vec::new(),
             known: BTreeSet::new(),
             last: Vec::new(),
@@ -267,8 +309,10 @@ impl WearFeed {
     }
 
     /// A new game on `map` with these ploughed plots: fresh ground.
-    pub fn start(&mut self, map: &Map, fields: &[Ploughed]) {
-        self.fields = fields.to_vec();
+    pub fn start(&mut self, map: &Map, dressing: &Dressing) {
+        self.fields = dressing.ploughed.clone();
+        self.ditches = dressing.ditches.clone();
+        self.scrub = dressing.scrub.clone();
         (self.width, self.height) = (map.width(), map.height());
         self.wear = vec![0.0; (self.width * self.height) as usize];
         self.ruts = vec![Track::NONE; self.wear.len()];
@@ -285,11 +329,78 @@ impl WearFeed {
             );
         }
         self.plough();
+        self.dig();
+        self.litter();
     }
 
-    /// The ploughed plots of the map.
-    pub fn fields(&self) -> &[Ploughed] {
-        &self.fields
+    /// The dark litter under every scrub patch: broken into spots, so that tall grass stands between them.
+    fn litter(&mut self) {
+        let l = self.look.litter;
+        for patch in self.scrub.clone() {
+            let lo = [patch.cell.0, patch.cell.1].map(|c| c as f32 * METRES_PER_CELL);
+            let hi = [
+                lo[0] + patch.size.0 as f32 * METRES_PER_CELL,
+                lo[1] + patch.size.1 as f32 * METRES_PER_CELL,
+            ];
+            let reach = [lo[0] - l.over_m, lo[1] - l.over_m];
+            self.each(reach, [hi[0] + l.over_m, hi[1] + l.over_m], |p| {
+                let out = [0, 1]
+                    .map(|k| (lo[k] - p[k]).max(p[k] - hi[k]))
+                    .into_iter()
+                    .fold(f32::MIN, f32::max);
+                let ragged =
+                    (value_noise(p[0] / 3.0 + 3.0, p[1] / 3.0 + 61.0) * 3.0 - 1.0) * l.over_m;
+                let spot = value_noise(p[0] / l.spot_m + 11.0, p[1] / l.spot_m + 5.0);
+                (l.low + (l.high - l.low) * spot) * (ragged - out).clamp(0.0, 1.0)
+            });
+        }
+    }
+
+    /// The drainage channels of the map.
+    pub fn ditches(&self) -> &[Patch] {
+        &self.ditches
+    }
+
+    /// The mud of every channel, and the strip of water in it ([`STANDING_WATER`]). A channel runs along the longer side
+    /// of its rectangle.
+    fn dig(&mut self) {
+        let d = self.look.ditch;
+        for patch in self.ditches.clone() {
+            let lo = [patch.cell.0, patch.cell.1].map(|c| c as f32 * METRES_PER_CELL);
+            let hi = [
+                lo[0] + patch.size.0 as f32 * METRES_PER_CELL,
+                lo[1] + patch.size.1 as f32 * METRES_PER_CELL,
+            ];
+            let along = usize::from(patch.size.1 > patch.size.0);
+            let across = 1 - along;
+            let middle = (lo[across] + hi[across]) * 0.5;
+            self.each(lo, hi, |p| {
+                let edge = (p[across] - lo[across]).min(hi[across] - p[across]);
+                if edge < 0.0 {
+                    return 0.0;
+                }
+                let ragged = value_noise(p[0] / 2.2 + 17.0, p[1] / 2.2 + 43.0) * d.rim_m
+                    + value_noise(p[0] / 0.9 + 71.0, p[1] / 0.9 + 3.0) * d.rim_m * 0.4;
+                let t = p[along] / d.wander_every_m;
+                let at = middle + (value_noise(t + 5.0, 9.0) * 2.0 - 1.0) * d.wander_m;
+                let (thin, wide) = d.water_half_m;
+                let half = thin + (wide - thin) * value_noise(t * 1.7 + 31.0, 2.0).powi(2);
+                // Soft over a metre to each side, so that the water's edge is no staircase of texels.
+                let torn = value_noise(p[0] / 1.7 + 2.0, p[1] / 1.7 + 91.0) - 0.5;
+                let water = (half - (p[across] - at).abs() + torn + 0.5).clamp(0.0, 1.0);
+                let mud = d.mud * (edge - ragged + 0.5).clamp(0.0, 1.0);
+                mud + (STANDING_WATER - mud) * water
+            });
+        }
+    }
+
+    /// What the map's props file says of the picture, as the game started with it.
+    pub fn dressing(&self) -> Dressing {
+        Dressing {
+            ploughed: self.fields.clone(),
+            ditches: self.ditches.clone(),
+            scrub: self.scrub.clone(),
+        }
     }
 
     /// The furrows of every ploughed plot.
@@ -376,6 +487,8 @@ impl WearFeed {
                 self.ruts.fill(Track::NONE);
                 self.forget();
                 self.plough();
+                self.dig();
+                self.litter();
             }
             self.seen = Some(now);
             self.structures(snap);

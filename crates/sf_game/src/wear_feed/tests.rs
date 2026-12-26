@@ -36,7 +36,7 @@ fn map(road: impl Fn(u32, u32) -> bool) -> Map {
 
 fn feed(map: &Map) -> WearFeed {
     let mut f = WearFeed::new(&look(), &UnitDefs::embedded());
-    f.start(map, &[]);
+    f.start(map, &Dressing::default());
     f
 }
 
@@ -495,7 +495,7 @@ fn a_frame_uploads_little_and_only_what_changed() {
     f.frame(&snap, &mut |_, _, _| again += 1);
     assert!(again > 0);
     // A new game starts on fresh ground.
-    f.start(&map, &[]);
+    f.start(&map, &Dressing::default());
     assert_eq!(worn(&f), 0);
 }
 
@@ -511,8 +511,14 @@ fn a_ploughed_plot_has_furrows_from_the_start_and_keeps_them() {
     let map = map(|_, _| false);
     for along_x in [true, false] {
         let mut f = WearFeed::new(&look(), &UnitDefs::embedded());
-        f.start(&map, &[plot(along_x)]);
-        assert_eq!(f.fields(), [plot(along_x)]);
+        f.start(
+            &map,
+            &Dressing {
+                ploughed: vec![plot(along_x)],
+                ..Dressing::default()
+            },
+        );
+        assert_eq!(f.dressing().ploughed, [plot(along_x)]);
         let outside = |f: &WearFeed| {
             (0..192u32)
                 .flat_map(|z| (0..192u32).map(move |x| (x, z)))
@@ -548,4 +554,75 @@ fn a_ploughed_plot_has_furrows_from_the_start_and_keeps_them() {
 fn step_to_and_back(f: &mut WearFeed) {
     step(f, &snapshot(10, &[("rifleman", 0, 4, 4, (0, 0))]));
     step(f, &snapshot(5, &[("rifleman", 0, 4, 4, (0, 0))]));
+}
+
+/// WP12.9-8: a ditch is mud with a strip of water inside its cells from the start, its road cells are grass to the picture,
+/// and only a ditch wears as high as the shader reads as water.
+#[test]
+fn a_ditch_has_mud_and_water_and_its_road_is_grass_to_the_picture() {
+    let map = map(|_, y| y == 20 || y == 21 || y == 30);
+    let ditch = Patch {
+        cell: (0, 20),
+        size: (CELLS, 2),
+    };
+    let mut f = WearFeed::new(&look(), &UnitDefs::embedded());
+    f.start(
+        &map,
+        &Dressing {
+            ditches: vec![ditch],
+            ..Dressing::default()
+        },
+    );
+    let side = CELLS * 4;
+    let count = |over: f32, z: std::ops::Range<u32>| {
+        z.flat_map(|z| (0..side).map(move |x| (x, z)))
+            .filter(|&(x, z)| f.at(x, z) > over)
+            .count()
+    };
+    let shader = include_str!("../../../../assets/shaders/terrain.wgsl");
+    let from: f32 = shader
+        .split("const STANDING_FROM: f32 = ")
+        .nth(1)
+        .and_then(|s| s.split(';').next())
+        .and_then(|s| s.parse().ok())
+        .expect("the shader says from where it is water");
+    let w = look();
+    assert!(w.cap < from && w.mud.cap < from && w.ditch.mud < from && from < STANDING_WATER);
+    assert!(count(from, 80..88) > 200, "water");
+    assert!(count(mud_start(), 80..88) > 800, "mud");
+    assert_eq!(count(0.0, 0..79) + count(0.0, 89..side), 0);
+    let types = TerrainTypes::embedded();
+    let road = types.id_of("road").unwrap();
+    let cell = |m: &Map, x, y| m.terrain().unwrap().get(x, y);
+    let picture = picture_map(&map, &[ditch], true);
+    assert_eq!(cell(&picture, 5, 20), types.id_of("grass"));
+    assert_eq!(cell(&picture, 5, 30), Some(road), "a road elsewhere stays");
+    assert_eq!(cell(&map, 5, 20), Some(road), "the game's map stays");
+    assert_eq!(cell(&picture_map(&map, &[ditch], false), 5, 20), Some(road));
+}
+
+/// WP12.9-8: under a scrub patch lies spotted dark litter from the start, up to `litter.high`, and none away from it.
+#[test]
+fn a_scrub_patch_has_litter_under_it() {
+    let map = map(|_, _| false);
+    let mut f = WearFeed::new(&look(), &UnitDefs::embedded());
+    f.start(
+        &map,
+        &Dressing {
+            scrub: vec![Patch {
+                cell: (20, 20),
+                size: (4, 3),
+            }],
+            ..Dressing::default()
+        },
+    );
+    let l = look().litter;
+    let patch: Vec<f32> = (80..92)
+        .flat_map(|z| (80..96).map(move |x| (x, z)))
+        .map(|(x, z)| f.at(x, z))
+        .collect();
+    assert!(patch.iter().all(|&v| v <= l.high));
+    assert!(patch.iter().filter(|&&v| v >= l.low).count() > patch.len() / 2);
+    let away = (0..64).flat_map(|z| (0..192).map(move |x| (x, z)));
+    assert!(away.into_iter().all(|(x, z)| f.at(x, z) == 0.0));
 }
