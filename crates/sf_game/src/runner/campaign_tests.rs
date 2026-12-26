@@ -56,6 +56,8 @@ fn short_mission(end: &str) -> String {
 fn set_missions(r: &mut Runner, files: &[&str], dir: &Path) {
     for (i, m) in r.campaign.campaign.missions.iter_mut().enumerate() {
         m.mission = files.get(i).map(|f| (*f).to_owned());
+        // The briefing has a test of its own.
+        m.scene = None;
     }
     r.campaign.progress = ProgressStore::new(Some(progress_file(dir)));
 }
@@ -197,6 +199,14 @@ fn the_first_mission_of_the_shipped_campaign_starts_from_the_list() {
     assert_ne!(r.light.name(), "low_dusk", "the light before it");
     assert_eq!(click(&mut r, Item::StartMission), []);
     assert!(!r.menu.is_open());
+    // The briefing plays first (WP12.8-7): the mission is not loaded, so none of its ticks run.
+    assert!(r.briefing.playing.is_some());
+    assert_eq!(r.save_identity.as_ref().map(|i| i.name.as_str()), None);
+    assert_eq!((r.snap.tick(), r.pristine), (Tick(0), true));
+    let skip = &mut r.briefing.playing.as_mut().unwrap().player;
+    skip.skip_to_end();
+    r.end_briefing();
+    assert!(r.briefing.playing.is_none() && !r.pristine);
     assert_eq!(
         r.options.match_file,
         Some(Some(
@@ -472,4 +482,18 @@ fn a_run_without_menus_writes_no_progress() {
     assert_eq!(r.mission_end, EndStage::Other);
     assert!(!r.menu.is_open());
     assert_eq!(progress_text(&dir), None);
+}
+
+/// A scene that is not there is skipped with a warning: the mission starts at once.
+#[test]
+fn a_missing_briefing_scene_starts_the_mission_at_once() {
+    let dir = scratch("campaign_no_scene");
+    let [won, _] = short_missions(&dir);
+    let mut r = runner("--menu start");
+    r.menu.open_start();
+    set_missions(&mut r, &[&won], &dir);
+    r.campaign.campaign.missions[0].scene = Some("assets/scenes/briefing/none.ron".into());
+    r.apply_to_game(vec![Outcome::StartMission { mission: 0 }]);
+    assert!(r.briefing.playing.is_none() && !r.pristine);
+    assert_eq!(r.options.match_file, Some(Some(PathBuf::from(&won))));
 }

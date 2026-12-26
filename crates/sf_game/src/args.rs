@@ -117,6 +117,9 @@ pub struct Options {
     /// `--shots-tick N`: the screenshots of `--shots` begin only once the simulation has reached tick N
     /// (so that a fight started with `--fight` has happened); 0 = at once.
     pub shots_tick: u64,
+    /// `--briefing ID`: start that campaign mission (`F1-M01`) with its briefing at once; with `--shots` the
+    /// pictures of the briefing are written and the game exits.
+    pub briefing: Option<String>,
     /// `--shots-zooms 0.1,0.45,1`: take the screenshots of `--shots` at these camera zooms (0 = closest,
     /// 1 = farthest) instead of the three standard ones; the files are named `zoom_<z>.png`.
     pub shots_zooms: Option<Vec<f64>>,
@@ -319,6 +322,7 @@ impl Options {
             bench: None,
             shots: None,
             shots_tick: 0,
+            briefing: None,
             shots_zooms: None,
             grade: None,
             light: None,
@@ -636,6 +640,7 @@ impl Options {
                     Some(v) => o.warnings.push(format!("--msaa {v}: expected 1 or 4")),
                     None => {}
                 },
+                "--briefing" => o.briefing = value(&mut o.warnings),
                 "--shots-tick" => {
                     if let Some(v) = value(&mut o.warnings) {
                         match v.parse() {

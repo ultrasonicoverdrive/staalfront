@@ -58,11 +58,10 @@ Sizes (bytes, WP12.7-0 / now): p1 bg 1,624,361 / 1,140,299, chars 1,051,343 (sam
 1,693,411 / 1,146,858, chars 880,443, fg 105,951; p3 bg 1,912,003 / 1,164,921, chars 487,039, fg 105,979. Together 7.6
 MiB, now 5.90 MiB (6,188,618 bytes, budget 6 MiB); the three originals add 6.9 MiB and stay in `assets/source/`.
 
-## Image budget (decision orchestrator 12-12-2026)
+## Image size (no budget since 15-12-2026)
 
-One briefing is **at most 6 MiB** (6 x 1024 x 1024 bytes) of files under `assets/art/motion_comic/<briefing>/`; a test
-(`every_briefing_stays_within_the_image_budget`) names the briefing and its size when it is over. There is no Git LFS; the
-engine reads PNG only (`png` 0.18, no WebP decoder), so the budget is reached with PNG:
+The limit of 6 MiB per briefing and its test are gone (the owner's decision of 15-12-2026, carried out in WP12.8-7).
+The measurements behind the quantisation of F1-M01's sets stay useful:
 
 * **Quantise the sets** (`bg`), not the figures: pngquant `--quality 70-90 --floyd=0.3 256` (`BG_PNGQUANT`), then back to
   8-bit RGB. A palette PNG straight from pngquant does not load in the game. Measured on F1-M01, against the
@@ -76,10 +75,6 @@ engine reads PNG only (`png` 0.18, no WebP decoder), so the budget is reached wi
   42.9 dB (too big); `--quality 60-85 --floyd=0.3` 0.88 / 0.93 / 0.94 MB, 36.7 / 36.8 / 37.6 dB (smaller, visibly softer
   grain); `--quality 75-95 --floyd=0.3` 1.37 / 1.44 / 1.58 MB, 41.5 / 41.1 / 42.0 dB. The shipped choice is the largest
   quality that fits all three panels with a margin.
-* The budget is per briefing and the test enforces it (all files, subfolders included). F1-M01 fits with sets of about
-  1.1 MB each, but sets of that size plus figures of up to 1 MB per panel would not (about 6.6 MB). A new briefing
-  gets under 6 MiB with a tighter `BG_PNGQUANT` and/or fewer layers (for example no vignette on every panel); the
-  size of a real new briefing is not measured yet.
 
 ## New briefings: the pipeline (decisions 12-12-2026)
 

@@ -618,6 +618,35 @@ impl AudioSystem {
         self.record(outcome);
     }
 
+    /// Speaks the line in `file` (under the asset root) from `offset` on, at the voice volume (WP12.8-7).
+    pub fn play_line(&mut self, file: &str, offset: Duration) {
+        let path = self.root.join(file);
+        let gain = self.effective_volume(Category::Voice);
+        let outcome = self
+            .player
+            .as_mut()
+            .map(|p| p.play_line(&path, gain, offset));
+        self.record(outcome);
+    }
+
+    pub fn pause_line(&mut self) {
+        if let Some(p) = &mut self.player {
+            p.pause_line();
+        }
+    }
+
+    pub fn resume_line(&mut self) {
+        if let Some(p) = &mut self.player {
+            p.resume_line();
+        }
+    }
+
+    pub fn stop_line(&mut self) {
+        if let Some(p) = &mut self.player {
+            p.stop_line();
+        }
+    }
+
     /// Fade the music out over [`crossfade`](Self::crossfade) and stop it.
     pub fn stop_music(&mut self) {
         let fade = self.crossfade;
@@ -2373,6 +2402,12 @@ mod tests {
     }
 
     impl Player for Fake {
+        fn play_line(&mut self, _: &Path, _: f32, _: Duration) -> Outcome {
+            Outcome::Played
+        }
+        fn pause_line(&mut self) {}
+        fn resume_line(&mut self) {}
+        fn stop_line(&mut self) {}
         fn play(&mut self, _: &Play) -> Outcome {
             Outcome::Played
         }
