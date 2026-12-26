@@ -512,7 +512,8 @@ recipe without `volumes` takes the hull of its body; the rim of the rubble and t
 
 ## The Veyran shells (WP11.14v0)
 
-Shared pieces for the seven Veyran structures; none of them is in the set or the game yet. Numbers: `veyran` of
+Shared pieces for the seven Veyran structures. The structures built on them are in the set one by one; the
+probes themselves are in neither the set nor the game. Numbers: `veyran` of
 `structures_v6.ron`. Code: `v6/structures/veyran.rs`; the two probes that show them: `veyran_probe.rs`.
 
 - **Concrete hall** (`concrete_hall`): chamfered corners, board-form lift lines and tie holes, water stains, plinth,
