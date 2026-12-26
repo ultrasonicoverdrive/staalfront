@@ -1308,7 +1308,7 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
     }
 }
 
-const PINS: [&str; 18] = [
+const PINS: [&str; 24] = [
     "meridian_power_plant.glb 981444 0xd5fac7f4829eac35",
     "meridian_power_plant_foundation.glb 109156 0x2dd73ca32e1384b6",
     "meridian_power_plant_scaffolding.glb 633900 0xaee5c081e6c22f42",
@@ -1327,6 +1327,12 @@ const PINS: [&str; 18] = [
     "meridian_ore_silo_damaged.glb 731852 0x69bbf95f19e496f8",
     "meridian_ore_silo_heavily_damaged.glb 831360 0x53cf1010591b5a4e",
     "meridian_ore_silo_basecolor.png 3142661 0xf32211391c35c5a5",
+    "veyran_power_plant.glb 1393176 0x76223098efcb13cf",
+    "veyran_power_plant_foundation.glb 108996 0xf1c37c34745c00d6",
+    "veyran_power_plant_scaffolding.glb 549652 0xde1ddcc236a4b617",
+    "veyran_power_plant_damaged.glb 1437808 0x34f55290d3348f12",
+    "veyran_power_plant_heavily_damaged.glb 1450896 0xf9a6973069ef8395",
+    "veyran_power_plant_basecolor.png 3341375 0x2052e0e494f57bb0",
 ];
 
 /// The small numbers that moved out of the factory's, barracks' and refinery's Rust into RON (sweep #252 D4, sweep #255):
@@ -1648,7 +1654,7 @@ fn the_l6_numbers_are_these_and_checked() {
 /// The fourteen ruin files (WP11.14l-5) are what a fresh run writes, pinned by length and hash.
 #[test]
 fn the_committed_ruin_files_are_what_a_fresh_run_writes_and_are_pinned() {
-    const PINS: [(&str, usize, u64); 14] = [
+    const PINS: [(&str, usize, u64); 16] = [
         ("meridian_barracks_ruin.glb", 716_404, 0x55b8_d4b1_d59d_666e),
         (
             "meridian_barracks_ruin_basecolor.png",
@@ -1702,6 +1708,12 @@ fn the_committed_ruin_files_are_what_a_fresh_run_writes_and_are_pinned() {
             "meridian_vehicle_factory_ruin_basecolor.png",
             1_027_836,
             0x69c7_a182_9fee_0c8e,
+        ),
+        ("veyran_power_plant_ruin.glb", 669592, 0x5e3268f3afa6c80f),
+        (
+            "veyran_power_plant_ruin_basecolor.png",
+            864003,
+            0x625173bee88719ec,
         ),
     ];
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/set_v6");
