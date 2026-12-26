@@ -318,7 +318,7 @@
             cost: 700, build_seconds: 20, hp: 60, armor: "infantry",
             movement: "foot", speed: 0.7, turn_rate: 16, size: 0.5, sight: 5,
             weapons: ["satchel_charge"],
-            flags: (consumed_on_use: true),
+            flags: (consumed_on_use: false),
             model: Glb("set_v3/veyran_demolition_team.glb"), strategic_icon: Circle,
             icon: "demolition_team",
             build_picture: (color: (190, 100, 70), label: "DEMO", order: 70),
