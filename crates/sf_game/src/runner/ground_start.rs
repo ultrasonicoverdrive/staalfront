@@ -27,6 +27,8 @@ pub(super) enum Step {
     Bloom,
     /// The models, a part each frame ([`MODEL_UPLOAD_PER_FRAME`]).
     Models,
+    /// The build pictures of the HUD, read before the first frame that shows them.
+    Pictures,
     /// The scene, its light and the minimap.
     Scene,
     /// Everything is made but the pipelines of the ground.
@@ -53,7 +55,8 @@ impl Step {
             S::Occlusion => S::Haze,
             S::Haze => S::Bloom,
             S::Bloom => S::Models,
-            S::Models => S::Scene,
+            S::Models => S::Pictures,
+            S::Pictures => S::Scene,
             S::Scene => S::Pipelines,
             S::Pipelines | S::Done => self,
         }
