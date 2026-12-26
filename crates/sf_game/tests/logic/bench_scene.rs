@@ -72,22 +72,27 @@ const PLAIN: [u64; 15] = [
 /// bodies that cover their v6 hulls (`body` in unit_defs.ron; the armed units are tanks and artillery); measured: without the
 /// `body` values the old list (last 0x0f215774d484c93a) returns. The first checkpoint did not move: the bodies are no part of the
 /// unit-table digest.
+/// WP12.9-1 re-pin, all 15 (last 0x85a8c4745daa6b01 before): the weapon table is in the checksum, and it got the
+/// `transmitter_charge`, the demolition_engineer's loadout and the armor table's new row and column; the unit and
+/// building tables are in it too and got the guarded_transmitter. Measured: with `unit_classes.ron`,
+/// `weapon_defs.ron` and `unit_defs.ron` from before the old list returns, and the shots, hits and deaths of every
+/// hundred ticks are the same with and without the guarded_transmitter.
 const FIGHT: [u64; 15] = [
-    0x29d8c41de00ce519,
-    0xdde02536aee50d5a,
-    0x5af982d2fd2d728e,
-    0x026e2cc546377111,
-    0x516785439ff91f71,
-    0x2353ae14c23b7d00,
-    0xf95d4780a9fd6620,
-    0x913c548148265310,
-    0xdfa2126f85c4faa6,
-    0x12429e4647ad5354,
-    0x1c8f8a965f80670d,
-    0x3874f8a521056f9f,
-    0xf2af041941413538,
-    0xb0ab60f563036ff4,
-    0x85a8c4745daa6b01,
+    0x34a61af689f9bfb0,
+    0x266688d13e219b65,
+    0x32ca41407fac7eeb,
+    0x1b25eec275012ed4,
+    0xb7e8f6ddd808e994,
+    0x2a30b435e141eba9,
+    0x7ffd2edffef834fd,
+    0xe9099ca1719a16f7,
+    0x7d673975a3c7769f,
+    0x9eceba9764959e51,
+    0x628d1fd530d62920,
+    0x91716e64d8f72bd8,
+    0x923fada6a30f4c6d,
+    0xda1c633c7fe7b653,
+    0xdaaa7752e51fe288,
 ];
 
 /// What the demo's scene is made of, as `Runner::new` makes it: 256 x 256 cells, the test pack, 5,000 units.

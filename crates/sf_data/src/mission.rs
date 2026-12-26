@@ -912,7 +912,8 @@ impl MissionDef {
 
     /// Checks the mission against the unit definitions and the size of its map (in cells): what
     /// the match file of WP7.6 checked of the objects (the role exists, is a structure, infantry or a
-    /// vehicle, is open to the faction, lies on the map, structures do not overlap), the roles of
+    /// vehicle, is open to the faction (a structure open to Neutral is open to every
+    /// player, WP12.9-1), lies on the map, structures do not overlap), the roles of
     /// goals, team members and `Built` events, the zones lie on the map, and every player starts with
     /// what its own defeat goals ask for: a player whose defeat goal is `NoStanding` of a function or of
     /// roles must start with a structure of it (it would be defeated before it began); with the default
@@ -927,7 +928,11 @@ impl MissionDef {
                 let Some(def) = defs.unit(&o.role) else {
                     return err(format!("{at}: no such role in unit_defs.ron"));
                 };
-                if !def.factions.contains(&p.faction) {
+                // WP12.9-1: a neutral STRUCTURE (a transmitter) may be the property of any player, so
+                // that the other side can destroy it. Neutral units stay refused.
+                let neutral_structure =
+                    def.category == Category::Structure && def.factions.contains(&Faction::Neutral);
+                if !def.factions.contains(&p.faction) && !neutral_structure {
                     return err(format!(
                         "{at}: the role is not open to the faction {:?}",
                         p.faction

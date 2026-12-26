@@ -1757,7 +1757,7 @@ mod tests {
                 "ore_silo"
             ]
         );
-        assert_eq!(defs.units().len() - without.len(), 39);
+        assert_eq!(defs.units().len() - without.len(), 41);
         for d in defs.units() {
             if let Some(name) = &d.icon {
                 assert!(atlas.lookup(name).is_some(), "{}: no icon {name}", d.id);
@@ -2355,8 +2355,9 @@ mod tests {
         // And the pinned numbers: ten structures with a model per faction (damaged and heavy; WP11.6c
         // added the ore silo, 45 -> 49), the decoy and the bunker with one generic model (damaged and
         // heavy), and four mission objects (the archive both stages, the relay transmitter, the fuel
-        // depot and the bridge segment damaged only).
-        assert_eq!(got.len(), 10 * 2 * 2 + 2 * 2 + 2 + 1 + 1 + 1);
+        // depot and the bridge segment damaged only). WP12.9-1: the guarded_transmitter, with the relay's
+        // damaged file, is one more.
+        assert_eq!(got.len(), 10 * 2 * 2 + 2 * 2 + 2 + 1 + 1 + 1 + 1);
         assert!(has_silo(&got));
         let has = |id: &str, f: Option<Faction>, s: DamageStage| {
             got.iter().any(|g| g.0 == id && g.1 == f && g.2 == s)
@@ -2672,15 +2673,15 @@ mod tests {
         assert!(roster.wreck_way(&heavy).is_some());
     }
 
-    /// WP11.12n-3 and WP11.12n-5: every entry of the shipped `by_unit` table loads without a warning, and the heavy and
-    /// the light tank of each faction leave their own model (four different shapes, all apart from the size classes);
-    /// the other vehicles and the rubble are as before.
+    /// WP11.12n-3, -5 and -5b: every entry of the shipped `by_unit` table loads without a warning, and the heavy and
+    /// light tank, siege artillery and harvester of each faction leave their own model (eight different shapes, all apart
+    /// from the size classes); the other vehicles and the rubble are as before.
     #[test]
     fn the_shipped_by_unit_entries_load_and_each_faction_has_its_own() {
         let (defs, roster) = built(true);
         assert!(roster.warnings.is_empty(), "{:?}", roster.warnings);
         let table = &WreckLooks::shipped().by_unit;
-        assert_eq!(table.len(), 4);
+        assert_eq!(table.len(), 8);
         let at = |unit: &str, owner: u8| {
             let mut w = wreck_view(&defs, unit, false);
             w.owner = sf_sim::PlayerId(owner);
@@ -2693,6 +2694,10 @@ mod tests {
             ("heavy_tank", sandbox::VEYRAN),
             ("light_tank", sandbox::MERIDIAN),
             ("light_tank", sandbox::VEYRAN),
+            ("siege_artillery", sandbox::MERIDIAN),
+            ("siege_artillery", sandbox::VEYRAN),
+            ("harvester", sandbox::MERIDIAN),
+            ("harvester", sandbox::VEYRAN),
         ]
         .into_iter()
         .enumerate()
@@ -2706,7 +2711,7 @@ mod tests {
             shapes.insert(shape);
             assert!(roster.wreck_way(&w).is_some());
         }
-        assert_eq!(shapes.len(), 4);
+        assert_eq!(shapes.len(), 8);
         let truck = at("repair_truck", sandbox::MERIDIAN);
         assert_eq!(roster.wreck_kind(&truck), vehicle_wreck_kind(2));
         assert_eq!(roster.wreck_way(&truck), None);

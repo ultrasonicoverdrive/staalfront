@@ -146,6 +146,105 @@ fn the_shipped_table_says_what_its_comments_say() {
     assert!(satchel.damage * u32::from(p("demolition", "structure")) / 100 > most);
 }
 
+/// WP12.9-1: the whole row of the "charge" damage type and the whole column of the "transmitter" armor, and the
+/// records that use them.
+#[test]
+fn only_explosives_made_for_it_hurt_a_transmitter() {
+    let defs = shipped();
+    let c = defs.classes();
+    let p = |damage: &str, armor: &str| {
+        c.armor_percent(c.damage_kind(damage).unwrap(), c.armor_kind(armor).unwrap())
+            .unwrap()
+    };
+    for armor in ["none", "infantry", "light", "heavy", "structure"] {
+        assert_eq!(p("charge", armor), 0, "charge against {armor}");
+    }
+    for (damage, percent) in [
+        ("bullet", 0),
+        ("precision", 0),
+        ("rocket", 0),
+        ("cannon", 0),
+        ("shell", 0),
+        ("demolition", 100),
+        ("charge", 100),
+    ] {
+        assert_eq!(p(damage, "transmitter"), percent, "{damage}");
+    }
+    let mast = defs.unit("guarded_transmitter").unwrap();
+    assert_eq!((mast.armor.as_str(), mast.hp), ("transmitter", 400));
+    // The plain relay_transmitter stays a structure that ordinary fire destroys.
+    let relay = defs.unit("relay_transmitter").unwrap();
+    assert_eq!((relay.armor.as_str(), relay.hp), ("structure", 400));
+    assert_eq!(defs.kind_of("guarded_transmitter"), Some(45));
+    assert_eq!(mast.factions, relay.factions);
+    assert_eq!(mast.category, relay.category);
+    assert_eq!(mast.cost, None);
+    assert_eq!(
+        (mast.footprint, mast.sight, &mast.model, &mast.icon),
+        (relay.footprint, relay.sight, &relay.model, &relay.icon)
+    );
+    assert_eq!(mast.strategic_icon, relay.strategic_icon);
+    let w = defs.weapon("transmitter_charge").unwrap();
+    let sim = defs.sim_weapon(w.kind).unwrap();
+    assert_eq!(
+        (
+            w.damage,
+            w.damage_type.as_str(),
+            sim.range,
+            sim.reload_ticks
+        ),
+        (5000, "charge", Fx::HALF, 20)
+    );
+    assert_eq!(sim.projectile, sf_data::units::Projectile::Instant);
+    assert!(sim.splash_radius == Fx::ZERO);
+}
+
+/// WP12.9-1: the demolition_engineer is the Meridian engineer with a weapon and without a price; the engineer
+/// itself stays unarmed.
+#[test]
+fn the_demolition_engineer_is_an_engineer_with_a_charge() {
+    let defs = shipped();
+    let man = defs.unit("engineer").unwrap();
+    let charged = defs.unit("demolition_engineer").unwrap();
+    assert!(man.weapons.is_empty());
+    assert_eq!(charged.weapons, ["transmitter_charge"]);
+    assert_eq!(
+        (charged.cost, charged.build_picture.is_none()),
+        (None, true)
+    );
+    assert_eq!(charged.factions, [sf_data::units::Faction::Meridian]);
+    let a = defs.sim_unit(man.kind).unwrap();
+    let b = defs.sim_unit(charged.kind).unwrap();
+    assert_eq!(
+        (
+            b.hp,
+            b.speed,
+            b.sight,
+            b.size,
+            b.movement_class,
+            b.armor_type
+        ),
+        (
+            a.hp,
+            a.speed,
+            a.sight,
+            a.size,
+            a.movement_class,
+            a.armor_type
+        )
+    );
+    assert_eq!(charged.turn_rate, man.turn_rate);
+    assert_eq!(b.flags, a.flags);
+    assert_eq!(b.cost, None);
+    assert_eq!(b.build_ticks, 0);
+    assert_eq!(
+        (&charged.icon, charged.strategic_icon),
+        (&man.icon, man.strategic_icon)
+    );
+    let meridian = Some(sf_data::units::Faction::Meridian);
+    assert_eq!(charged.model_for(meridian), man.model_for(meridian));
+}
+
 #[test]
 fn every_shipped_role_has_an_armor_type_and_every_weapon_a_damage_type_in_the_table() {
     let defs = shipped();

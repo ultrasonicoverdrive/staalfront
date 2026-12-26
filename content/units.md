@@ -44,6 +44,7 @@ Canonical role names. Mission documents, team tables and triggers must only use 
 | rifleman | 100 | 50 | 0.7 (2.8) | rifle, range 4 | Baseline infantry. |
 | rocket_trooper | 300 | 45 | 0.7 (2.8) | rocket, range 5, anti-armour | Unlocked from M03 both factions. |
 | engineer | 500 | 25 | 0.7 (2.8) | — | Captures/repairs structures; places demolition_charge on marked objects. Unlocked M02. |
+| demolition_engineer | — | 25 | 0.7 (2.8) | transmitter charge, range 0.5 | Meridian. Mission unit (F1-M02): an engineer with a charge that only hurts a transmitter. Not buildable. |
 | scout | 400 | 25 | 1.3 (5.2) | pistol, range 3 | Sight 8, invisible to enemies while stationary in forest/ruin cells. Unlocked M02. |
 | sniper | 600 | 40 | 0.7 (2.8) | long rifle, range 8, infantry only | Meridian. Unlocked F1-M07. |
 | medic | 400 | 40 | 0.7 (2.8) | — | Heals infantry in radius 2. Veyran. Unlocked F2-M07. |
@@ -67,6 +68,7 @@ Canonical role names. Mission documents, team tables and triggers must only use 
 | Role | HP | Notes |
 |---|---:|---|
 | relay_transmitter | 400 | Structure. |
+| guarded_transmitter | 400 | Structure. Mission only (F1-M02, F1-M07): a relay_transmitter that only explosives made for it (a demolition_charge or a transmitter charge) hurt. |
 | fuel_depot | 500 | Explodes, damages radius 3. |
 | archive_building | 800 | Must survive in evidence missions. |
 | evidence_crate | 100 | Picked up by infantry walking onto it. |

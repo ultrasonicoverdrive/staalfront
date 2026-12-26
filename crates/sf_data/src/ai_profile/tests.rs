@@ -501,6 +501,11 @@ fn the_roles_are_checked_against_the_definitions() {
         "only infantry and vehicles",
     );
     refused_check(&meridian(&BASE, &[("harvester", 1)]), "harvesters");
+    // WP12.9-1: a mission-only role has no price, so no computer can have it in its mix.
+    refused_check(
+        &meridian(&BASE, &[("demolition_engineer", 1)]),
+        "cannot be built",
+    );
 }
 
 #[test]

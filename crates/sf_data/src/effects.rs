@@ -1021,6 +1021,11 @@ mod tests {
                     vec!["blast_cannon"]
                 ),
                 (
+                    "charge",
+                    vec!["flash_demolition"],
+                    vec!["blast_demolition", "smoke_blast"]
+                ),
+                (
                     "demolition",
                     vec!["flash_demolition"],
                     vec!["blast_demolition", "smoke_blast"]

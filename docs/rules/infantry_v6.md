@@ -12,6 +12,9 @@ Every infantry role stands, jogs, fires (if armed) and falls on a skeleton (owne
 |---|---|
 | `rifleman` (WP11.13c); `rocket_trooper`, `engineer`, `scout` (WP11.13b-1); `sniper`, `medic`, `combat_engineer`, `demolition_team`, `heavy_gun_team`, `civilian`, `technician` (WP11.13b-2) | none |
 
+The mission-only `demolition_engineer` (WP12.9-1, `units.md`) is drawn with the Meridian engineer's file, so it moves
+as he does.
+
 ## A role is data
 
 There is one man; a role says what he wears and holds. `roles` of `infantry_v6.ron` gives per role: the groups of parts he

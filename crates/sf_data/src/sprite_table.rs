@@ -1081,7 +1081,9 @@ mod tests {
             ("rocket", rocket),
             ("cannon", cannon),
             ("shell", shell),
-            ("demolition", demolition),
+            ("demolition", demolition.clone()),
+            // WP12.9-1: the transmitter charge, a copy of the satchel's.
+            ("charge", demolition),
         ];
         assert_eq!(t.fire.by_damage_type.len(), by_type.len());
         for (name, b) in &by_type {
@@ -1147,7 +1149,8 @@ mod tests {
             ("rocket", gun.clone()),
             ("cannon", gun),
             ("shell", shell.clone()),
-            ("demolition", shell),
+            ("demolition", shell.clone()),
+            ("charge", shell),
         ];
         assert_eq!(t.impact.len(), hits.len());
         for (name, i) in &hits {
@@ -1861,7 +1864,8 @@ mod tests {
                 "rocket",
                 "cannon",
                 "shell",
-                "demolition"
+                "demolition",
+                "charge"
             ]
         );
         for n in &names {

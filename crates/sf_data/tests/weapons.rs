@@ -234,11 +234,11 @@ fn a_projectile_speed_per_tick_is_rounded_once_from_the_exact_decimal() {
 
 #[test]
 fn every_weapon_of_every_kind_is_data_only() {
-    let extra = "        (kind: 15, id: \"a_instant\", range: 6, reload: 1, damage: 5, damage_type: \"bullet\", projectile: Instant),\n\
-        (kind: 16, id: \"b_straight\", range: 6, reload: 1, damage: 5, damage_type: \"bullet\", projectile: Straight, projectile_speed: 20),\n\
-        (kind: 17, id: \"c_arc\", range: 6, reload: 1, damage: 5, damage_type: \"shell\", projectile: Arc, projectile_speed: 8, flight_height: 4),\n\
-        (kind: 18, id: \"d_guided\", range: 6, reload: 1, damage: 5, damage_type: \"rocket\", projectile: Guided, projectile_speed: 8, guide_turn: 6, burst: 3, burst_delay: 0.2),\n\
-        (kind: 19, id: \"e_falling\", range: 6, reload: 1, damage: 5, damage_type: \"shell\", projectile: Falling, projectile_speed: 12, flight_height: 8, mount: Hull, fire_arc: 0),\n";
+    let extra = "        (kind: 60, id: \"a_instant\", range: 6, reload: 1, damage: 5, damage_type: \"bullet\", projectile: Instant),\n\
+        (kind: 61, id: \"b_straight\", range: 6, reload: 1, damage: 5, damage_type: \"bullet\", projectile: Straight, projectile_speed: 20),\n\
+        (kind: 62, id: \"c_arc\", range: 6, reload: 1, damage: 5, damage_type: \"shell\", projectile: Arc, projectile_speed: 8, flight_height: 4),\n\
+        (kind: 63, id: \"d_guided\", range: 6, reload: 1, damage: 5, damage_type: \"rocket\", projectile: Guided, projectile_speed: 8, guide_turn: 6, burst: 3, burst_delay: 0.2),\n\
+        (kind: 64, id: \"e_falling\", range: 6, reload: 1, damage: 5, damage_type: \"shell\", projectile: Falling, projectile_speed: 12, flight_height: 8, mount: Hull, fire_arc: 0),\n";
     let defs = load(
         |t| {
             t.replacen(
@@ -251,11 +251,11 @@ fn every_weapon_of_every_kind_is_data_only() {
     )
     .expect("five more weapons load");
     assert_eq!(defs.weapons().len(), shipped().weapons().len() + 5);
-    let guided = defs.sim_weapon(18).unwrap();
+    let guided = defs.sim_weapon(63).unwrap();
     assert_eq!((guided.burst, guided.burst_delay_ticks), (3, 4));
     assert_eq!(guided.guide_turn_per_tick, 6);
-    assert_eq!(defs.sim_weapon(19).unwrap().fire_arc, 0);
-    assert_eq!(defs.sim_weapon(15).unwrap().projectile, Projectile::Instant);
+    assert_eq!(defs.sim_weapon(64).unwrap().fire_arc, 0);
+    assert_eq!(defs.sim_weapon(60).unwrap().projectile, Projectile::Instant);
 }
 
 #[test]
