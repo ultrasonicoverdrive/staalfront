@@ -1288,7 +1288,7 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
         .into_iter()
         .filter(|(n, _)| !n.contains("_ruin"))
         .collect();
-    assert_eq!(written.len(), 48);
+    assert_eq!(written.len(), 54);
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/set_v6");
     for (name, bytes) in &written[24..] {
         let committed = std::fs::read(dir.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -1308,7 +1308,7 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
     }
 }
 
-const PINS: [&str; 24] = [
+const PINS: [&str; 30] = [
     "meridian_power_plant.glb 981444 0xd5fac7f4829eac35",
     "meridian_power_plant_foundation.glb 109156 0x2dd73ca32e1384b6",
     "meridian_power_plant_scaffolding.glb 633900 0xaee5c081e6c22f42",
@@ -1333,6 +1333,12 @@ const PINS: [&str; 24] = [
     "veyran_power_plant_damaged.glb 1435708 0x373eb09a0a15e17f",
     "veyran_power_plant_heavily_damaged.glb 1451496 0xf2d9bc9897bd70d5",
     "veyran_power_plant_basecolor.png 3344813 0x297fa1e8ef4d06ac",
+    "veyran_barracks.glb 1311092 0xfaad2a1ed2542517",
+    "veyran_barracks_foundation.glb 103244 0xc0a8d17401a1ee12",
+    "veyran_barracks_scaffolding.glb 366632 0xbcca90e09a3ef49b",
+    "veyran_barracks_damaged.glb 1339372 0x3ac2c6b20eb381a3",
+    "veyran_barracks_heavily_damaged.glb 1331772 0xff596b8e338ebf6a",
+    "veyran_barracks_basecolor.png 3379077 0xa97067cde6d4e304",
 ];
 
 /// The small numbers that moved out of the factory's, barracks' and refinery's Rust into RON (sweep #252 D4, sweep #255):
@@ -1654,7 +1660,7 @@ fn the_l6_numbers_are_these_and_checked() {
 /// The fourteen ruin files (WP11.14l-5) are what a fresh run writes, pinned by length and hash.
 #[test]
 fn the_committed_ruin_files_are_what_a_fresh_run_writes_and_are_pinned() {
-    const PINS: [(&str, usize, u64); 16] = [
+    const PINS: [(&str, usize, u64); 18] = [
         ("meridian_barracks_ruin.glb", 716_404, 0x55b8_d4b1_d59d_666e),
         (
             "meridian_barracks_ruin_basecolor.png",
@@ -1708,6 +1714,12 @@ fn the_committed_ruin_files_are_what_a_fresh_run_writes_and_are_pinned() {
             "meridian_vehicle_factory_ruin_basecolor.png",
             1_027_836,
             0x69c7_a182_9fee_0c8e,
+        ),
+        ("veyran_barracks_ruin.glb", 688780, 0xc16ebb486c33e747),
+        (
+            "veyran_barracks_ruin_basecolor.png",
+            865626,
+            0x6c085b94a5bcddfa,
         ),
         ("veyran_power_plant_ruin.glb", 669592, 0x5e3268f3afa6c80f),
         (

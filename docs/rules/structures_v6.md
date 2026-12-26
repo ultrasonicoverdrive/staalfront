@@ -512,7 +512,8 @@ recipe without `volumes` takes the hull of its body; the rim of the rubble and t
 
 ## The Veyran shells (WP11.14v0)
 
-Shared pieces for the seven Veyran structures; none of them is in the set or the game yet. Numbers: `veyran` of
+Shared pieces for the seven Veyran structures. The structures built on them are in the set one by one; the
+probes themselves are in neither the set nor the game. Numbers: `veyran` of
 `structures_v6.ron`. Code: `v6/structures/veyran.rs`; the two probes that show them: `veyran_probe.rs`.
 
 - **Concrete hall** (`concrete_hall`): chamfered corners, board-form lift lines and tie holes, water stains, plinth,
@@ -533,3 +534,14 @@ Shared pieces for the seven Veyran structures; none of them is in the set or the
 - Anchors: `fx_steam_<i>` over a whole tower, `fx_fire_tank_<i>` on the floor of a broken one, `fx_chimney_0`, `light_door`, `light_flood_0`.
 - Damaged breaks a tower lip and holes the hall roof; heavily damaged breaks both towers low and tears the stack.
 - **Rule:** in the damaged, heavy and ruin states of a Veyran structure brick, plaster, stone, timber, char and rust of the shared pieces become concrete and plate (`states.rs::veyran_rubble`).
+
+## The Veyran barracks (WP11.14v2)
+
+- Kind 3, 2 x 3. `unit_defs.ron` names `set_v6/veyran_barracks.glb`; `wrecks.ron` `ruins` names its cold ruin (last entry).
+- A two-storey concrete dormitory with two rows of windows, a saw-tooth plate mess wing, a steel watch tower and a drill yard. Numbers `veyran_barracks` of `structures_v6.ron`.
+- Anchors: `fx_chimney_0`, `light_door`, `light_flood_0` on the tower.
+- Damaged holes both roofs and breaks windows; heavily damaged opens them wide and takes the tower cabin.
+- Team colour: slanted stencil bands on the walls and the tower cabin, warning stripes on the parapet cap and one painted bay in the yard.
+- The portrait (225 x 303) cuts the rear of every wide structure (`structure_wider_pct`): the tower stands far enough forward to stay whole, the back end of the dormitory is cut.
+- Gap: window, tower and yard offsets are literals in the recipe, not RON.
+
