@@ -504,10 +504,10 @@ fn the_pack_set_v6_lists_exactly_the_folder_and_loads() {
     // and the seven roles of one side (WP11.13b-2).
     // and the nine parts of the pontoon bridge (WP11.19b).
     // and the six pieces of the rock outcrop kit (WP11.20d-1) and its second cap, `cap_b` (WP11.20d-2).
-    // and the rubble of three footprints (WP11.14l-1).
+    // and the rubble of three footprints (WP11.14l-1) and of three more (WP11.14l-2).
     assert_eq!(
         pack.set.models().len(),
-        16 + 40 + 5 + 5 + 5 + 5 + 15 + 2 + 6 + 7 + 9 + 6 + 1 + 3
+        16 + 40 + 5 + 5 + 5 + 5 + 15 + 2 + 6 + 7 + 9 + 6 + 1 + 6
     );
 }
 
@@ -525,7 +525,7 @@ fn the_vehicle_roles_name_the_set_v6_files() {
     // (and the Meridian construction center of WP11.12l-2, the 17th name, the vehicle factory and barracks of
     // WP11.12l-3)
     // and the rifleman of both factions (WP11.13a).
-    assert_eq!(defs.matches("set_v6/").count(), 25 + 6 + 7);
+    assert_eq!(defs.matches("set_v6/").count(), 25 + 6 + 7 + 1); // + 1: the demolition engineer wears the engineer's model (WP12.9-1)
     // and the rocket trooper, engineer and scout of both factions (WP11.13b-1).
     for f in ["meridian", "veyran"] {
         for r in SOLDIERS {

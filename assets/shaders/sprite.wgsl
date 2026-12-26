@@ -202,7 +202,11 @@ fn frame_offset(e: Entry, i: f32) -> vec2<f32> {
 fn vs_sprite(in: SpriteIn) -> SpriteOut {
     var out: SpriteOut;
     let e = fx.table[u32(in.anim.x)];
-    let share = corner_of(in.vertex);
+    var share = corner_of(in.vertex);
+    if (in.axis_mode.w == ALONG) {
+        // Only the middle part of the picture's height, when the rest of it is empty (`SpriteInstance::puff`).
+        share.y = 0.5 + (share.y - 0.5) * abs(in.anim.z);
+    }
     let pivot = in.pos_scale.xyz;
     let size = e.size.xy * in.pos_scale.w;
     // From the pivot, metres in the picture: right and up.
@@ -276,7 +280,9 @@ fn fs_sprite(in: SpriteOut) -> @location(0) vec4<f32> {
     if (in.blend > 0.0) {
         tex = mix(tex, textureSampleGrad(atlas, atlas_sampler, in.uv + in.frames.zw, dx, dy), in.blend);
     }
-    let c = tex * in.colour * vec4<f32>(vec3<f32>(max(in.shade, 0.0)), 1.0) * (gap * gap * (3.0 - 2.0 * gap));
+    var c = tex * in.colour * vec4<f32>(vec3<f32>(max(in.shade, 0.0)), 1.0) * (gap * gap * (3.0 - 2.0 * gap));
+    // A thick cloud (cover over 1) hides all that is behind it and no more.
+    c = c / max(c.a, 1.0);
     // The haze hides the light of the sprite and gives its own where the sprite hides what is behind it.
     return vec4<f32>(mix(c.rgb, in.hazed.rgb * c.a, in.hazed.a), c.a);
 }

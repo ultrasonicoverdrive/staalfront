@@ -1971,7 +1971,8 @@ pub fn view_motion(looks: &Looks, snap: &SimSnapshot, index: usize) -> Motion {
     motion_of(looks, snap, &snap.views()[index]).with_structure(snap.is_structure_at(index))
 }
 
-/// Everything the instancer draws for a snapshot: the entities, then the wrecks and the rubble (WP5.5),
+/// Everything the instancer draws for a snapshot: the entities, then the wrecks and the rubble (WP5.5) and the
+/// structures coming down (WP11.14l-3),
 /// which are numbered from the first slot no entity has. In a world with vision rules (WP8.3, WP8.4) an
 /// entity the local player does not see is left out, and so is a wreck on a cell it does not see: the
 /// instancer then neither draws, iconises nor picks it. In a world without them nothing is left out.
@@ -1992,9 +1993,22 @@ pub fn motions_of<'a>(
                 .filter(move |&(_, w)| snap.wreck_shown(w))
                 .filter_map(move |(n, w)| looks.wreck_motion(w, first + n as u32)),
         )
+        .chain(shells_of(looks, snap))
 }
 
-/// [`motions_of`] and then the ghosts of structures last seen (WP8.3), numbered after the wrecks.
+/// The structures the player sees coming down (WP11.14l-3), numbered after the wrecks.
+fn shells_of<'a>(looks: &'a Looks, snap: &'a SimSnapshot) -> impl Iterator<Item = Motion> + 'a {
+    let mut next = crate::looks::first_wreck_slot(snap) + snap.wrecks().len() as u32;
+    let seen = snap.wrecks().iter().filter(|w| snap.wreck_shown(w));
+    seen.filter_map(move |w| {
+        let shell = looks.shell_motion(w, next)?;
+        next += 1;
+        Some(shell)
+    })
+}
+
+/// [`motions_of`] and then the ghosts of structures last seen (WP8.3), numbered after the wrecks and
+/// the structures coming down.
 pub fn scene_motions<'a>(
     looks: &'a Looks,
     snap: &'a SimSnapshot,
@@ -2020,7 +2034,9 @@ fn scene_motions_plain<'a>(
     snap: &'a SimSnapshot,
     ghosts: &'a crate::fog_view::GhostBook,
 ) -> impl Iterator<Item = Motion> + 'a {
-    let first = crate::looks::first_wreck_slot(snap) + snap.wrecks().len() as u32;
+    let first = crate::looks::first_wreck_slot(snap)
+        + snap.wrecks().len() as u32
+        + shells_of(looks, snap).count() as u32;
     motions_of(looks, snap).chain(ghosts.motions(snap, first))
 }
 

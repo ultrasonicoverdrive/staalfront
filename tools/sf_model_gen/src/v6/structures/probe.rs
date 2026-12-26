@@ -141,6 +141,7 @@ pub fn build(cx: &Ctx) -> Built {
         .map(|h| scar(&roof, h, k.d("roof.rows")))
         .collect();
     Built {
+        fixtures: Vec::new(),
         body,
         team: cands,
         anchors: vec![
@@ -159,5 +160,6 @@ pub fn build(cx: &Ctx) -> Built {
         ground: 0,
         standing: Mesh::new(),
         rubble: Vec::new(),
+        frames: Vec::new(),
     }
 }

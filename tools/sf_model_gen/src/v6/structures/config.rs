@@ -31,6 +31,16 @@ pub struct TeamRules {
     pub paint: crate::v6::props::paint::TeamPaint,
 }
 
+/// What a broken building leaves inside its walls.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+pub enum Wreck {
+    /// Brick, plaster and concrete: `Wreckage::heavy`.
+    #[default]
+    Masonry,
+    /// Planks, beams and roof sheets: `Wreckage::timber`.
+    Timber,
+}
+
 /// How a foundation is laid.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 pub enum Foundation {
@@ -52,6 +62,9 @@ pub struct Record {
     pub foundation: Foundation,
     /// Triangle aim per level.
     pub tris: (usize, usize, usize),
+    /// What it falls to when it is heavily damaged (WP11.14l-4).
+    #[serde(default)]
+    pub wreck: Wreck,
 }
 
 /// The rules of the states.
@@ -74,12 +87,95 @@ pub struct States {
     pub break_band_mm: i32,
     /// The soot under a break, per mille (lighter than the char round a scar).
     pub break_soot_permille: u16,
-    pub debris_damaged: (u32, u32, u32),
     pub debris_heavy: (u32, u32, u32),
+    /// How the damaged and the heavily damaged state break and what lies round them (WP11.14l-4).
+    pub wreckage: Wreckage,
     /// The building going up or broken down carries the record's aim divided by this (WP11.12l-4: was `/ 4` in code).
     pub build_aim_div: i32,
     /// The foundation's site furniture and the corner marks (WP11.12l-4: moved out of `states.rs`, files unchanged).
     pub site: Site,
+}
+
+/// The break of the two damaged states and the rubble in and round them (WP11.14l-4). Shares are per mille.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Wreckage {
+    /// The heavy break falls this share of the wall's height from the back to the front (from -x to +x for a volume
+    /// that lies along z), half of it either side of the middle.
+    pub lean_permille: i32,
+    /// The corner blown out of the damaged state: the height left at the corner (share of the volume's height), how far
+    /// it runs along the volume (share of its length) in how many cells, how far a tooth stands out or is bitten in.
+    pub breach_low_permille: i32,
+    pub breach_len_permille: i32,
+    pub breach_cells: i32,
+    pub breach_jag_mm: i32,
+    /// No soot of a scar reaches further than this.
+    pub soot_max_mm: i32,
+    /// Rafters: pitch per level (0: none), half thickness, how far they stand out over the break at most.
+    pub rafter_pitch_mm: (i32, i32, i32),
+    pub rafter_half_mm: i32,
+    pub rafter_proud_mm: i32,
+    /// How far the rubble of the heavily damaged state spills past the walls, and its heap in every volume.
+    pub spill_mm: i32,
+    /// Towards another volume at least so far away it spills only this share of the gap.
+    pub spill_gap_mm: i32,
+    pub spill_gap_permille: i32,
+    /// A volume's part of the pieces: its share of the ground times this, 1000 at most.
+    pub share_permille: i32,
+    /// How far over the surface under it the smoke or fire of a hole in a building stands.
+    /// An anchor covered from nearer than `anchor_far_mm`, or a hole's so far over the ground, is set down that way.
+    pub anchor_mm: i32,
+    pub anchor_far_mm: i32,
+    pub heavy: Loose,
+    /// The same of a timber building, and the roof sheets hanging from or leaning on the walls of each of its volumes
+    /// (per level), their size (width, length).
+    pub timber: Loose,
+    pub sheets: (u32, u32, u32),
+    pub sheet_mm: (i32, i32),
+    /// How a sheet lies: how far over the floor a leaning one ends, how much of its length it falls at most, how far it
+    /// runs out over the wall (hanging) and into the shell (leaning), how far it sags in its middle and one side of it
+    /// lies lower.
+    pub sheet_lift_mm: i32,
+    pub sheet_drop_permille: i32,
+    pub sheet_run_permille: (i32, i32),
+    pub sheet_sag_mm: (i32, i32),
+    /// The tone (per mille) of the earth its rubble lies in.
+    pub dust_tone: u16,
+    /// The steel ribs of a vault: pitch per level (0: none), half thickness.
+    pub rib_pitch_mm: (i32, i32, i32),
+    pub rib_half_mm: i32,
+    /// The purlins between two ribs: at these sixths of the arc, their thickness against a rib's.
+    pub purlins_at: (usize, usize, usize, usize),
+    pub purlin_permille: i32,
+    /// A fallen rib: how far over the span its knee and its end lie (at least, up to so much more), how far the knee
+    /// stands over the wall and the end over the floor.
+    pub rib_knee_permille: (i32, i32),
+    pub rib_end_permille: (i32, i32),
+    pub rib_rise_mm: (i32, i32),
+    /// The teeth on the broken wall tops (level 0): pitch, and width and height at most, of masonry and of planks.
+    pub tooth_pitch_mm: i32,
+    pub tooth_mm: (i32, i32),
+    pub splinter_mm: (i32, i32),
+    /// A tooth's share of that width and height (at least, up to so much more), the share its low side stands at, how
+    /// deep it sits in the wall.
+    pub tooth_wide_permille: (i32, i32),
+    pub tooth_high_permille: (i32, i32),
+    pub tooth_low_permille: i32,
+    pub tooth_sink_mm: i32,
+    /// The half side of the heap under the blown-out corner, and its pieces.
+    pub breach_heap_mm: i32,
+    pub damaged: Loose,
+}
+
+/// A heap's height and its pieces per level.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Loose {
+    pub peak_mm: i32,
+    pub shards: (u32, u32, u32),
+    pub lumps: (u32, u32, u32),
+    pub steel: (u32, u32, u32),
+    pub timber: (u32, u32, u32),
 }
 
 /// The foundation's site furniture and the corner marks. Millimetres.
@@ -452,6 +548,22 @@ pub struct Silo {
     pub staves_permille: i32,
     pub teeth: i32,
     pub tooth_mm: i32,
+    pub rim: Rim,
+}
+
+/// The torn rim of a silo (WP11.14l-4): the shares of `tooth_mm` a gap (at most) and a tip (between) stand at, the least
+/// width of a tooth against the up to 1000 it varies by, the side torn deepest (0..64 round from +x to +z), how far to
+/// either side the tear runs (half of that at its full depth) and how deep it is, how thick the wall is and how far under the tear the dark floor lies.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Rim {
+    pub tooth_permille: (i32, i32),
+    pub narrow_permille: i32,
+    pub dip_at: i32,
+    pub dip_half: i32,
+    pub dip_mm: i32,
+    pub thick_mm: i32,
+    pub inner_mm: i32,
 }
 
 /// An inclined belt conveyor in a box truss (WP11.12l-4): truss width and depth, chord radius, panel length (a
@@ -676,6 +788,8 @@ pub struct Factory {
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct FactoryDetail {
+    /// The cloth over the generator at wear 2: width, length, how far back from its middle (WP11.14l-4).
+    pub machine_cloth_mm: (i32, i32, i32),
     pub hull_mm: (i32, i32, i32, i32),
     pub pilaster_in_mm: i32,
     pub band_mm: (i32, i32),
@@ -900,6 +1014,8 @@ pub struct PowerPlant {
     pub band_patches: Vec<(i32, i32)>,
     pub team_band_mm: i32,
     pub tank_band: (i32, i32, i32),
+    /// The cloth over the first barrier at wear 2: how far from its front end, how long (WP11.14l-4).
+    pub barrier_cloth_mm: (i32, i32),
     pub stripes_mm: (i32, i32, i32, i32),
     pub cloth_mm: (i32, i32, i32),
     /// The vault holes of wear 1 and 2 (hall 0, z range, arc range per mille).
@@ -918,7 +1034,9 @@ pub struct Radar {
     pub round_sides: [u32; 3],
     /// Where the torn flag lies at wear 2 (x0, z0, x1, z1 on the apron; WP11.12l-6: the flag falls with the roof).
     pub fallen_flag_mm: (i32, i32, i32, i32),
-    /// The fire anchor over the fallen dish: height over the apron, offset along z.
+    /// Its height over the apron: it hangs over a sandbag wall (WP11.14l-4).
+    pub fallen_flag_up_mm: i32,
+    /// The fire anchor behind the fallen dish: height over the apron, offset along z.
     pub fire_dish_mm: (i32, i32),
     pub radome_tip_permille: i32,
     pub pedestal_tip_permille: i32,
@@ -1298,23 +1416,79 @@ impl Config {
         );
         within("states.cap_mm", s.cap_mm.into(), 50, 1000);
         within("states.soot_permille", s.soot_permille.into(), 100, 1000);
-        within(
-            "states.char_permille",
-            s.char_permille.into(),
-            50,
-            s.soot_permille.into(),
-        );
+        within("states.char_permille", s.char_permille.into(), 350, 900);
         within(
             "states.scar_reach_permille",
             s.scar_reach_permille.into(),
             1000,
             4000,
         );
+        let w = &s.wreckage;
+        for (name, v, lo, hi) in [
+            ("lean_permille", w.lean_permille, 0, 600),
+            ("breach_low_permille", w.breach_low_permille, 50, 900),
+            ("breach_len_permille", w.breach_len_permille, 100, 900),
+            ("breach_cells", w.breach_cells, 1, 6),
+            ("breach_jag_mm", w.breach_jag_mm, 0, 1500),
+            ("soot_max_mm", w.soot_max_mm, 100, 10_000),
+            ("rafter_pitch_mm.0", w.rafter_pitch_mm.0, 0, 5000),
+            ("rafter_pitch_mm.1", w.rafter_pitch_mm.1, 0, 5000),
+            ("rafter_pitch_mm.2", w.rafter_pitch_mm.2, 0, 5000),
+            ("rafter_half_mm", w.rafter_half_mm, 20, 200),
+            ("rafter_proud_mm", w.rafter_proud_mm, 0, 2000),
+            ("spill_mm", w.spill_mm, 0, 2000),
+            ("spill_gap_mm", w.spill_gap_mm, 100, 5000),
+            ("spill_gap_permille", w.spill_gap_permille, 0, 500),
+            ("share_permille", w.share_permille, 1000, 5000),
+            ("anchor_mm", w.anchor_mm, 50, 600),
+            ("anchor_far_mm", w.anchor_far_mm, 600, 1900),
+            ("sheet_lift_mm", w.sheet_lift_mm, 0, 2000),
+            ("sheet_drop_permille", w.sheet_drop_permille, 100, 1000),
+            ("sheet_run_permille.0", w.sheet_run_permille.0, 0, 1000),
+            ("sheet_run_permille.1", w.sheet_run_permille.1, 0, 1000),
+            ("sheet_sag_mm.0", w.sheet_sag_mm.0, 0, 500),
+            ("sheet_sag_mm.1", w.sheet_sag_mm.1, 0, 200),
+            ("purlins_at.0", w.purlins_at.0 as i32, 0, 6),
+            ("purlins_at.1", w.purlins_at.1 as i32, 0, 6),
+            ("purlins_at.2", w.purlins_at.2 as i32, 0, 6),
+            ("purlins_at.3", w.purlins_at.3 as i32, 0, 6),
+            ("purlin_permille", w.purlin_permille, 200, 1000),
+            ("rib_knee_permille.0", w.rib_knee_permille.0, 0, 500),
+            ("rib_knee_permille.1", w.rib_knee_permille.1, 0, 500),
+            ("rib_end_permille.0", w.rib_end_permille.0, 0, 500),
+            ("rib_end_permille.1", w.rib_end_permille.1, 0, 500),
+            ("rib_rise_mm.0", w.rib_rise_mm.0, 0, 2000),
+            ("rib_rise_mm.1", w.rib_rise_mm.1, 0, 2000),
+            ("tooth_wide_permille.0", w.tooth_wide_permille.0, 100, 1000),
+            ("tooth_wide_permille.1", w.tooth_wide_permille.1, 0, 1000),
+            ("tooth_high_permille.0", w.tooth_high_permille.0, 100, 1000),
+            ("tooth_high_permille.1", w.tooth_high_permille.1, 0, 1000),
+            ("tooth_low_permille", w.tooth_low_permille, 0, 1000),
+            ("tooth_sink_mm", w.tooth_sink_mm, 20, 1000),
+            ("heavy.peak_mm", w.heavy.peak_mm, 100, 3000),
+            ("timber.peak_mm", w.timber.peak_mm, 100, 3000),
+            ("dust_tone", w.dust_tone.into(), 600, 1000),
+            ("sheet_mm.0", w.sheet_mm.0, 200, 3000),
+            ("sheet_mm.1", w.sheet_mm.1, 200, 4000),
+            ("rib_pitch_mm.0", w.rib_pitch_mm.0, 0, 5000),
+            ("rib_pitch_mm.1", w.rib_pitch_mm.1, 0, 5000),
+            ("rib_pitch_mm.2", w.rib_pitch_mm.2, 0, 5000),
+            ("rib_half_mm", w.rib_half_mm, 20, 200),
+            ("tooth_pitch_mm", w.tooth_pitch_mm, 300, 10_000),
+            ("tooth_mm.0", w.tooth_mm.0, 50, 1000),
+            ("tooth_mm.1", w.tooth_mm.1, 50, 1000),
+            ("splinter_mm.0", w.splinter_mm.0, 50, 1000),
+            ("splinter_mm.1", w.splinter_mm.1, 50, 1500),
+            ("breach_heap_mm", w.breach_heap_mm, 600, 4000),
+            ("damaged.peak_mm", w.damaged.peak_mm, 100, 3000),
+        ] {
+            within(&format!("states.wreckage.{name}"), v.into(), lo, hi);
+        }
         within("states.break_band_mm", s.break_band_mm.into(), 0, 3000);
         within(
             "states.break_soot_permille",
             s.break_soot_permille.into(),
-            s.char_permille.into(),
+            500,
             1000,
         );
         let (pc, cc) = (&c.pieces, &c.construction_center);
@@ -1592,15 +1766,11 @@ impl Config {
         within("cloth.flap.thick_mm", fl.thick_mm.into(), 5, 60);
         within("cloth.flap.cells.0", fl.cells.0.into(), 2, 12);
         within("cloth.flap.cells.1", fl.cells.1.into(), 2, 12);
-        for (name, d) in [
-            ("states.debris_damaged", s.debris_damaged),
-            ("states.debris_heavy", s.debris_heavy),
-        ] {
-            if d.1 > d.0 || d.2 > d.1 || d.0 > 40 {
-                e.push(format!(
-                    "{name} = {d:?}: falls from level to level, at most 40"
-                ));
-            }
+        let d = s.debris_heavy;
+        if d.1 > d.0 || d.2 > d.1 || d.0 > 40 {
+            e.push(format!(
+                "states.debris_heavy = {d:?}: falls from level to level, at most 40"
+            ));
         }
         if !(256..=2048).contains(&c.paint.side) || !c.paint.side.is_power_of_two() {
             e.push(format!(
@@ -1963,7 +2133,26 @@ fn check_l4(c: &Config) -> Vec<String> {
         200,
         900,
     );
-    within("yard.silo.teeth", y.silo.teeth.into(), 0, 16);
+    let rim = &y.silo.rim;
+    for (name, v, lo, hi) in [
+        ("teeth", y.silo.teeth, 3, 24),
+        ("tooth_mm", y.silo.tooth_mm, 50, 2000),
+        ("rim.tooth_permille.0", rim.tooth_permille.0, 0, 900),
+        (
+            "rim.tooth_permille.1",
+            rim.tooth_permille.1,
+            rim.tooth_permille.0,
+            1000,
+        ),
+        ("rim.narrow_permille", rim.narrow_permille, 50, 5000),
+        ("rim.dip_at", rim.dip_at, 0, 63),
+        ("rim.dip_half", rim.dip_half, 1, 32),
+        ("rim.dip_mm", rim.dip_mm, 0, 3000),
+        ("rim.thick_mm", rim.thick_mm, 10, 200),
+        ("rim.inner_mm", rim.inner_mm, 100, 2000),
+    ] {
+        within(&format!("yard.silo.{name}"), v.into(), lo.into(), hi.into());
+    }
     within("yard.conveyor.w_mm", y.conveyor.w_mm.into(), 300, 3000);
     within(
         "yard.conveyor.panel_mm",
@@ -2317,6 +2506,28 @@ fn check_l5(c: &Config) -> Vec<String> {
     for (i, &n) in r.round_sides.iter().enumerate() {
         within(&format!("radar.round_sides[{i}]"), n.into(), 3, 32);
     }
+    let (cw, cl, cb) = c.vehicle_factory.detail.machine_cloth_mm;
+    within(
+        "vehicle_factory.detail.machine_cloth_mm.0",
+        cw.into(),
+        100,
+        cap,
+    );
+    within(
+        "vehicle_factory.detail.machine_cloth_mm.1",
+        cl.into(),
+        100,
+        1900,
+    );
+    within(
+        "vehicle_factory.detail.machine_cloth_mm.2",
+        cb.into(),
+        0,
+        1000,
+    );
+    let (pb, pl) = c.power_plant.barrier_cloth_mm;
+    within("power_plant.barrier_cloth_mm.0", pb.into(), 0, 5000);
+    within("power_plant.barrier_cloth_mm.1", pl.into(), 100, 5000);
     let (fx0, fz0, fx1, fz1) = r.fallen_flag_mm;
     within(
         "radar.fallen_flag_mm.2",

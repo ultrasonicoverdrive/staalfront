@@ -22,6 +22,7 @@ mod paint_detail;
 mod ruin;
 mod structures_cloth;
 mod structures_v6;
+mod structures_wreckage;
 mod tracked;
 mod vehicle_kit;
 mod wheeled;

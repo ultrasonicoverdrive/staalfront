@@ -41,10 +41,15 @@ pub use dust::{DustInput, terrain_under};
 mod props;
 mod sprites;
 pub use sprites::SpriteBook;
-use sprites::{Burn, On, Place, SpriteView, event_seed, own_seed};
+use sprites::{Burn, Falling, On, Place, SpriteView, event_seed, own_seed};
 
 /// The longest frame time the particles are moved by, seconds (a stall does not fling them across the map).
 const MAX_DT: f32 = 0.1;
+
+/// How a structure comes down (`wrecks.ron`).
+fn collapse_looks() -> &'static crate::collapse::CollapseLooks {
+    &crate::wreck_looks::WreckLooks::shipped().collapse
+}
 
 /// Where the anchors of the drawn models are (WP5.6b): the one question the effects ask the picture, so
 /// that a flash starts at the barrel the model has, not at a guess from its length. The runner answers it
@@ -689,6 +694,7 @@ impl FxPlayer {
         }
         self.release(snap, ground, anchors, scene, f.alpha, band);
         if self.sprites.is_some() {
+            self.collapse_dust(snap, ground, scene, band, f);
             self.wreck_fires(snap, ground, anchors, band, f);
         } else {
             self.wreck_smoke(snap, ground, band, dt);
@@ -975,6 +981,57 @@ impl FxPlayer {
         0.0
     }
 
+    /// The dust of the structures the player sees coming down (WP11.14l-3), from the age of their rubble.
+    fn collapse_dust(
+        &mut self,
+        snap: &SimSnapshot,
+        ground: &dyn Ground,
+        scene: &FxScene<'_>,
+        band: ZoomBand,
+        f: &FxFrame,
+    ) {
+        let Some(book) = &mut self.sprites else {
+            return;
+        };
+        book.begin_clouds();
+        if band == ZoomBand::Strategic {
+            return;
+        }
+        // First they are counted, so that all give up as much when there is no room for all.
+        for (counting, w) in [true, false]
+            .into_iter()
+            .flat_map(|c| snap.wrecks().iter().map(move |w| (c, w)))
+        {
+            let Some(fp) = w.footprint else {
+                continue;
+            };
+            let age = crate::collapse::age_at(w, f.alpha) / sf_math::TICKS_PER_SECOND as f32;
+            if !book.has_cloud(age) || !snap.wreck_shown(w) {
+                continue;
+            }
+            let at = vec2_cells_to_metres(w.pos);
+            let half = [fp.width, fp.height].map(|n| 0.5 * f32::from(n) * METRES_PER_CELL);
+            let y = ground.height(f64::from(at[0]), f64::from(at[1])) as f32;
+            let reach_m = half[0].hypot(half[1]) + CLOUD_REACH_M;
+            if !reaches_the_screen(Vec3::new(at[0], y, at[1]), reach_m, f) {
+                continue;
+            }
+            if counting {
+                book.want_cloud(half);
+                continue;
+            }
+            let tint = book.ground_colour((scene.terrain_at)(at[0], at[1]));
+            book.cloud(&Falling {
+                seed: own_seed(w.born.0, crate::wreck_looks::hash_of(w)),
+                at,
+                half,
+                age,
+                tint,
+                height: &|x, z| ground.height(f64::from(x), f64::from(z)) as f32,
+            });
+        }
+    }
+
     /// Wrecks and rubble burn down as sprites (WP11.11q1c-2): the same wrecks the player sees that would smoke.
     fn wreck_fires(
         &mut self,
@@ -1012,9 +1069,22 @@ impl FxPlayer {
                 f32::from(fp.width.min(fp.height)) * METRES_PER_CELL / 4.0
             });
             let lain = wreck.lifetime.saturating_sub(wreck.ticks_left);
+            // Rubble burns when the dust of the collapse has thinned, and from small: before that nothing of it is seen.
+            let after = match on {
+                On::Rubble => u64::from(collapse_looks().fire_from_ticks).min(wreck.lifetime),
+                _ => 0,
+            };
+            let age = crate::collapse::age_at(wreck, f.alpha);
+            if age < after as f32 {
+                continue;
+            }
+            let share = match on {
+                On::Rubble => collapse_looks().fire_share(age),
+                _ => 1.0,
+            };
             let life = (
-                (snap.tick().0 as f64 - lain as f64) / per_s,
-                wreck.lifetime as f64 / per_s,
+                (snap.tick().0 as f64 - lain as f64 + after as f64) / per_s,
+                (wreck.lifetime - after) as f64 / per_s,
             );
             if book.fires.cold(on, life) {
                 continue;
@@ -1038,8 +1108,8 @@ impl FxPlayer {
                 fire_at,
                 smoke_at: anchor(&e.smoke_anchor, 0),
                 reach_m,
-                fire: 1.0,
-                smoke: 1.0,
+                fire: share,
+                smoke: share,
                 life: Some(life),
             });
         }
@@ -1448,6 +1518,16 @@ fn near_the_screen(at: Vec3, margin: f32, f: &FxFrame) -> bool {
             && p[1] >= -margin * h
             && p[1] <= h * (1.0 + margin)
     })
+}
+
+/// So far past the footprint the dust of a collapse comes, up and to the side, metres.
+const CLOUD_REACH_M: f32 = 16.0;
+
+/// Whether something that reaches `reach_m` metres round `at` may be seen.
+fn reaches_the_screen(at: Vec3, reach_m: f32, f: &FxFrame) -> bool {
+    let far = (f.view_proj * at.extend(1.0)).w.max(0.05);
+    let margin = reach_m * f.focal_px / (far * f.viewport[0].min(f.viewport[1]));
+    near_the_screen(at, margin, f)
 }
 
 #[cfg(test)]
@@ -3008,6 +3088,8 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+mod collapse_tests;
 #[cfg(test)]
 mod dust_tests;
 #[cfg(test)]

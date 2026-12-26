@@ -108,7 +108,7 @@ type Key = ([P; 3], u8, u8);
 pub fn configs(c: &super::Config, side: u32) -> (PaintCfg, paint::Config) {
     let mut cfg = PaintCfg::shipped();
     cfg.team_paint = Some(c.team.paint);
-    for m in &c.materials {
+    for m in c.materials.iter().chain(&c.ruin.materials) {
         cfg.kinds.push((m.name.clone(), m.surface.clone()));
     }
     let mut pc = paint::Config::shipped();

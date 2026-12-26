@@ -114,6 +114,29 @@ pub fn vault_roof(
     m
 }
 
+/// The inner faces of a vault's brick gables (`vault_roof` draws them from outside only): a building broken open shows
+/// them.
+pub fn gable_backs(
+    v: &Vault,
+    lod: Lod,
+    (x0, x1): (i32, i32),
+    (z0, z1): (i32, i32),
+    (y, rise): (i32, i32),
+    gable: Mat,
+) -> Mesh {
+    let mut m = Mesh::new();
+    let n = per_level(v.segs, lod);
+    for (z, o) in [(z0, 1i64), (z1, -1)] {
+        let arc = |i: i32| {
+            let u = 1000 * i / n;
+            [x0 + (x1 - x0) * u / 1000, y + arc_y(rise, u), z]
+        };
+        let pts: Vec<P> = (0..=n).map(arc).collect();
+        m.face(&pts, gable, [0, 0, o]);
+    }
+    m
+}
+
 /// The bare steel portal frames of a vault going up (the scaffolding): `count` frames along `z0..z1`, each two columns
 /// from the ground to the springing `y` and the arc over `x0..x1`.
 pub fn vault_ribs(
@@ -852,29 +875,7 @@ pub fn silo(
         ));
         m.add(tube([0, b1, 0], [0, top, 0], r, r, sides, paint, PLAIN));
     } else if let SiloForm::Torn(_) = form {
-        // Open at the top (the tube's open end), closed below; dark inside under the rim.
-        m.add(tube([0, top, 0], [0, legs, 0], r, r, sides, paint, PLAIN));
-        let inner: Vec<P> = (0..16)
-            .map(|i| {
-                let p = crate::kit::on_circle(r - 30, i * 4, 64);
-                [p[0], top - 600, p[1]]
-            })
-            .collect();
-        m.face(&inner, dark, [0, 1, 0]);
-        if lod.0 < 2 {
-            for i in 0..s.teeth {
-                let a = i * 64 / s.teeth.max(1);
-                let hh =
-                    s.tooth_mm * (300 + crate::stages::hash(97 + i as u32) as i32 * 7 / 10) / 1000;
-                let p = crate::kit::on_circle(r - 40, a, 64);
-                m.add(block(
-                    [p[0] - 160, top - 20, p[1] - 160],
-                    [p[0] + 160, top + hh, p[1] + 160],
-                    paint,
-                    PLAIN,
-                ));
-            }
-        }
+        m.add(torn_rim(s, lod, r, legs, top, (paint, dark)));
     } else {
         m.add(tube([0, legs, 0], [0, top, 0], r, r, sides, paint, PLAIN));
     }
@@ -910,19 +911,141 @@ pub fn silo(
     }
     if ladder && lod.0 == 0 {
         let lw = s.ladder_mm / 2;
+        // At +z, where the rim's line starts: a torn silo's ladder ends where its wall does.
+        let end = if matches!(form, SiloForm::Torn(_)) {
+            rim_line(s, lod, r, top, torn_depth(s, legs, top).0)[0].1
+        } else {
+            top + 300
+        };
         for sx in [-1, 1] {
             m.add(block(
                 [sx * lw - 25, 300, r + 60],
-                [sx * lw + 25, top + 300, r + 110],
+                [sx * lw + 25, end, r + 110],
                 steel,
                 PLAIN,
             ));
         }
         let mut y = 600;
-        while y < top {
+        while y < top.min(end - 40) {
             m.add(block([-lw, y, r + 60], [lw, y + 40, r + 110], steel, PLAIN));
             y += 450;
         }
+    }
+    m
+}
+
+/// How deep the rim of a torn silo dips under its kept top, and how far under that its dark floor lies.
+fn torn_depth(s: &Silo, legs: i32, top: i32) -> (i32, i32) {
+    let dip = s.rim.dip_mm.min((top - legs) / 2);
+    (dip, s.rim.inner_mm.min((top - dip - legs) / 2))
+}
+
+/// The height of the floor inside a silo of height `h` on legs of `legs` torn off at the share `keep` of its height.
+pub fn torn_floor(s: &Silo, h: i32, legs: i32, keep: i32) -> i32 {
+    let top = legs + h * keep / 1000;
+    let (dip, inner) = torn_depth(s, legs, top);
+    top - dip - inner
+}
+
+/// The rim of a torn silo from corner to corner round it: how far along (1000 a side of the cylinder) and how high.
+/// `teeth` uneven teeth (half as many from far) stand up to `tooth_mm` over the kept `top`, and on one side the rim
+/// falls by up to `dip`.
+fn rim_line(s: &Silo, lod: Lod, r: i32, top: i32, dip: i32) -> Vec<(i32, i32)> {
+    let rim = &s.rim;
+    let sides = per_level(s.sides, lod) as i32;
+    let round = 1000 * sides;
+    let teeth = (if lod.0 == 0 { s.teeth } else { s.teeth / 2 }).max(3);
+    let rnd = |i: i32, salt: u32| crate::stages::hash(r as u32 * 31 + i as u32 * 7 + salt) as i32;
+    // Every tooth has its own width; its tip stands off its middle.
+    let widths: Vec<i32> = (0..teeth)
+        .map(|i| rim.narrow_permille + rnd(i, 1))
+        .collect();
+    let all: i32 = widths.iter().sum();
+    let fall = |at: i32| {
+        let far = (at * 64 / round + 16 - rim.dip_at).rem_euclid(64);
+        let far = far.min(64 - far);
+        // Its full depth over the inner half, up to nothing at the ends.
+        dip * (2 * (rim.dip_half - far)).clamp(0, rim.dip_half) / rim.dip_half
+    };
+    let (lo, hi) = rim.tooth_permille;
+    let mut line: Vec<(i32, i32)> = Vec::new();
+    let mut from = 0;
+    for (i, w) in (0..).zip(&widths) {
+        let w = w * round / all;
+        let tip = from + w * (200 + rnd(i, 2) * 6 / 10) / 1000;
+        line.push((
+            from,
+            top - fall(from) + s.tooth_mm * rnd(i, 3) / 1000 * lo / 1000,
+        ));
+        let high = lo + (hi - lo) * rnd(i, 4) / 1000;
+        line.push((tip, top - fall(tip) + s.tooth_mm * high / 1000));
+        from += w;
+    }
+    // The corners of the cylinder lie on the line too, so the rim follows its sides.
+    let teeth = line.clone();
+    let height = |at: i32| {
+        let next = teeth.iter().position(|p| p.0 > at).unwrap_or(teeth.len());
+        let (a, b) = (teeth[next - 1], teeth[next % teeth.len()]);
+        let to = if next == teeth.len() { round } else { b.0 };
+        a.1 + (b.1 - a.1) * (at - a.0) / (to - a.0).max(1)
+    };
+    for corner in (0..round).step_by(1000) {
+        if teeth.iter().all(|p| p.0 != corner) {
+            line.push((corner, height(corner)));
+        }
+    }
+    line.sort_unstable();
+    line
+}
+
+/// What stands of a torn silo between `legs` and its rim: the wall outside and, over its dark floor, inside. From far
+/// (level 2) it ends level.
+fn torn_rim(s: &Silo, lod: Lod, r: i32, legs: i32, top: i32, (paint, dark): (Mat, Mat)) -> Mesh {
+    let mut m = Mesh::new();
+    let (dip, inner) = torn_depth(s, legs, top);
+    let sides = per_level(s.sides, lod) as i32;
+    let foot = if lod.0 < 2 { top - dip } else { top };
+    // Open at the top (the tube's open end), closed below.
+    m.add(tube(
+        [0, foot, 0],
+        [0, legs, 0],
+        r,
+        r,
+        sides as u32,
+        paint,
+        PLAIN,
+    ));
+    let corner = |i: i32, r: i32| crate::kit::on_circle(r, (i % sides) * 64 / sides + 16, 64);
+    let thin = s.rim.thick_mm;
+    let floor = foot - inner;
+    let ring: Vec<P> = (0..sides)
+        .map(|i| {
+            let p = corner(i, r - thin);
+            [p[0], floor, p[1]]
+        })
+        .collect();
+    m.face(&ring, dark, [0, 1, 0]);
+    if lod.0 >= 2 {
+        return m;
+    }
+    // A point of the wall, `at` along it.
+    let on = |at: i32, r: i32, y: i32| {
+        let (a, b) = (corner(at / 1000, r), corner(at / 1000 + 1, r));
+        let t = at % 1000;
+        let k = |i: usize| a[i] + (b[i] - a[i]) * t / 1000;
+        [k(0), y, k(1)]
+    };
+    let line = rim_line(s, lod, r, top, dip);
+    for (i, &(a, ya)) in line.iter().enumerate() {
+        let (b, yb) = line
+            .get(i + 1)
+            .copied()
+            .unwrap_or((1000 * sides, line[0].1));
+        let (p, q) = (on(a, r, ya), on(b, r, yb));
+        let out = [i64::from(p[0] + q[0]), 0, i64::from(p[2] + q[2])];
+        m.face(&[p, q, on(b, r, foot), on(a, r, foot)], paint, out);
+        let low = [on(b, r - thin, floor), on(a, r - thin, floor)];
+        m.face(&[p, q, low[0], low[1]], paint, out.map(|v| -v));
     }
     m
 }

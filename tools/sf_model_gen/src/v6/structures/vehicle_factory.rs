@@ -17,10 +17,10 @@ use crate::v6::props::geo::{block, tri, turned};
 
 use super::pieces::{machine, tank};
 use super::yard::{
-    StackForm, arc_y, dirt, flag_pole, flat, hoist_beam, pipe_run, roller_door, stack, stain,
-    upright_tank, vault_ribs, vault_roof,
+    StackForm, arc_y, dirt, flag_pole, flat, gable_backs, hoist_beam, pipe_run, roller_door, stack,
+    stain, upright_tank, vault_ribs, vault_roof,
 };
-use super::{Built, Ctx, Faction, Structure};
+use super::{Built, Ctx, Faction, Frame, Structure};
 
 /// The vehicle factory on its record.
 pub const VEHICLE_FACTORY: Structure = Structure {
@@ -136,6 +136,7 @@ pub fn build(cx: &Ctx) -> Built {
     let mut scars: Vec<(P, i32)> = Vec::new();
     let mut volumes = Vec::new();
     let mut hearts = Vec::new();
+    let mut frames = Vec::new();
     let segs = match lod.0 {
         0 => y.vault.segs.0,
         1 => y.vault.segs.1,
@@ -146,6 +147,16 @@ pub fn build(cx: &Ctx) -> Built {
         let xm = (x0 + x1) / 2;
         volumes.push(([x0, 0, z0], [x1, c.eave_mm, z1]));
         hearts.push([xm, 0, zmid]);
+        frames.push(Frame {
+            vol: hi,
+            axis: 2,
+            eave: c.eave_mm,
+            ridge: c.eave_mm + c.rise_mm,
+            floor: 0,
+            wall: t,
+            vault: true,
+            loft: false,
+        });
         // ---- Walls: the front gable with its roller door, the back gable, the two sides (windows on the outer one).
         let outer_x = if hi == 0 { x0 } else { x1 };
         let inner_x = if hi == 0 { x1 } else { x0 };
@@ -269,7 +280,7 @@ pub fn build(cx: &Ctx) -> Built {
                 steel,
             ));
         } else {
-            body.add(vault_roof(
+            let mut vault = vault_roof(
                 &y.vault,
                 lod,
                 vx,
@@ -277,7 +288,23 @@ pub fn build(cx: &Ctx) -> Built {
                 (c.eave_mm, c.rise_mm),
                 &mine,
                 (corr, dark, Some(brick), steel),
-            ));
+            );
+            if cx.wear > 0 {
+                // The harness shows the ribs where the vault is open (`Built::frames`); the rest are never seen.
+                vault.tris.retain(|t| t.mat != steel);
+            }
+            body.add(vault);
+            if cx.wear > 0 && lod.0 < 2 {
+                let arch = (c.eave_mm, c.rise_mm);
+                body.add(gable_backs(
+                    &y.vault,
+                    lod,
+                    (x0, x1),
+                    (z0 + t / 2, z1 - t / 2),
+                    arch,
+                    brick,
+                ));
+            }
             for &(hz0, hz1, hu0, hu1) in &mine {
                 let u = (hu0 + hu1) / 2;
                 scars.push((
@@ -506,7 +533,7 @@ pub fn build(cx: &Ctx) -> Built {
         let (mx, mz) = c.machine_mm;
         // A broken yard keeps its generator, crates and barrels near only (the jagged halls cost the triangles).
         let far_broken = cx.wear >= 2 && lod.0 >= 1;
-        if !(far_broken && lod.0 >= 2) {
+        {
             body.add(
                 machine(k, &cx.c.pieces.machine, lod, olive)
                     .turned_y(1)
@@ -552,7 +579,9 @@ pub fn build(cx: &Ctx) -> Built {
     // ---- Team, muted and small: the flag first, then the vault tarps and edge bands, the crate cloth.
     let (fx, fz) = c.flag_mm;
     let (pole, cloth) = flag_pole(&y.flag, lod, cx.wear >= 2, (k.mat("arch_timber"), team));
+    let from = body.tris.len();
     body.add(pole.moved([fx, apron_h, fz]));
+    let fixtures = vec![([fx, apron_h, fz], from..body.tris.len())];
     let mut cands = vec![cloth.moved([fx, apron_h, fz])];
     if !cx.bare {
         for &(hi, tz, u0, u1) in &c.tarps {
@@ -588,7 +617,20 @@ pub fn build(cx: &Ctx) -> Built {
             ));
         }
     }
+    if cx.wear >= 2 {
+        // A cloth over the generator: what a broken factory still shows its owner by, at every level.
+        let ((mx, mz), p) = (c.machine_mm, &cx.c.pieces.machine);
+        let (w, l, back) = d.machine_cloth_mm;
+        let y = apron_h + p.skid_mm + p.size_mm.1;
+        cands.push(flat(
+            (mx - w / 2, mz - back - l / 2, mx + w / 2, mz - back + l / 2),
+            y + d.lifts_mm.0,
+            team,
+            PLAIN,
+        ));
+    }
     Built {
+        fixtures,
         body,
         team: cands,
         anchors,
@@ -599,5 +641,6 @@ pub fn build(cx: &Ctx) -> Built {
         ground: apron_h,
         standing,
         rubble: vec![brick, corr, k.mat("arch_stone")],
+        frames,
     }
 }

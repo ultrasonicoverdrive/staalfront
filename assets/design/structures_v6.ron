@@ -57,7 +57,7 @@
     records: [
         (kind: 0, id: "construction_center", cells: (4, 4), team_aim_permille: 90, foundation: Slab, tris: (7000, 2400, 500)),
         (kind: 2, id: "refinery", cells: (3, 4), team_aim_permille: 90, foundation: Earthwork, tris: (6700, 2400, 450)),
-        (kind: 3, id: "barracks", cells: (2, 3), team_aim_permille: 90, foundation: Earthwork, tris: (6100, 2400, 500)),
+        (kind: 3, id: "barracks", cells: (2, 3), team_aim_permille: 90, foundation: Earthwork, tris: (6100, 2400, 500), wreck: Timber),
         (kind: 4, id: "vehicle_factory", cells: (3, 4), team_aim_permille: 85, foundation: Slab, tris: (7000, 2400, 500)),
         // 11.12l-5: the power plant, the radar and the ore silo (aims and triangles set from the measured models).
         (kind: 1, id: "power_plant", cells: (2, 3), team_aim_permille: 90, foundation: Slab, tris: (8000, 2400, 500)),
@@ -74,22 +74,66 @@
         // The heavily damaged state breaks off jagged: every volume is cut in cells (along x, along z), each at its own
         // height between these shares of the roof level (hashed), the first cell of the first volume keeps its roof;
         // the ruin (API only, 11.14l) breaks off level at its own share.
-        heavy_cells: (4, 2),
-        heavy_jag_permille: (350, 900),
+        heavy_cells: (6, 2),
+        heavy_jag_permille: (260, 900),
         ruin_cut_permille: 250,
         // A cut wall gets a top this wide (towards the inside), so a broken wall is never paper thin.
         cap_mm: 260,
         // Soot is painted per texel into the state's own charts (debris and rubble chunks carry it as COLOR_0 = tone/1000): round a scar of the recipe out to `scar_reach_permille` of its
         // radius, and in a band of `break_band_mm` under a break; the darkest char right at the edge.
         soot_permille: 300,
-        char_permille: 110,
-        scar_reach_permille: 2200,
+        char_permille: 500,
+        scar_reach_permille: 1500,
         break_band_mm: 900,
         // The soot under a break: lighter than the char round a scar, and only inside the volumes.
-        break_soot_permille: 520,
-        // Debris chunks round a damaged and a heavily damaged state, per level.
-        debris_damaged: (6, 2, 0),
+        break_soot_permille: 760,
+        // Debris chunks round the ruin state, per level.
         debris_heavy: (10, 4, 1),
+        // How the damaged states break and the rubble in and round them (WP11.14l-4), pieces of `ruin` below.
+        wreckage: (
+            lean_permille: 260,
+            breach_low_permille: 420,
+            breach_len_permille: 380,
+            breach_cells: 4,
+            breach_jag_mm: 420,
+            soot_max_mm: 2400,
+            rafter_pitch_mm: (900, 3000, 0),
+            rafter_half_mm: 65,
+            rafter_proud_mm: 700,
+            spill_mm: 1600,
+            // An alley of this width or wider gets only a share of its width from either side.
+            spill_gap_mm: 800,
+            spill_gap_permille: 250,
+            share_permille: 1500,
+            anchor_mm: 300,
+            anchor_far_mm: 1500,
+            heavy: (peak_mm: 900, shards: (4, 1, 0), lumps: (56, 3, 0), steel: (0, 0, 0), timber: (6, 1, 0)),
+            // A timber building (records: wreck) leaves planks, beams and rusty roof sheets, not brick.
+            timber: (peak_mm: 420, shards: (0, 0, 0), lumps: (14, 2, 0), steel: (0, 0, 0), timber: (16, 3, 0)),
+            sheets: (5, 2, 1),
+            sheet_mm: (1300, 2100),
+            sheet_lift_mm: 700,
+            sheet_drop_permille: 900,
+            sheet_run_permille: (250, 750),
+            sheet_sag_mm: (150, 45),
+            dust_tone: 700,
+            rib_pitch_mm: (1700, 0, 0),
+            rib_half_mm: 60,
+            purlins_at: (1, 2, 4, 5),
+            purlin_permille: 667,
+            rib_knee_permille: (180, 125),
+            rib_end_permille: (420, 200),
+            rib_rise_mm: (300, 350),
+            tooth_pitch_mm: 1500,
+            tooth_mm: (520, 380),
+            splinter_mm: (190, 620),
+            tooth_wide_permille: (400, 600),
+            tooth_high_permille: (300, 700),
+            tooth_low_permille: 250,
+            tooth_sink_mm: 260,
+            breach_heap_mm: 1800,
+            damaged: (peak_mm: 650, shards: (2, 0, 0), lumps: (14, 0, 0), steel: (0, 0, 0), timber: (3, 0, 0)),
+        ),
         // A building going up or broken down carries the aim divided by this (the yard's edge lines or a marker).
         build_aim_div: 4,
         // The foundation's site furniture and every state's corner marks (11.12l-4: moved out of states.rs).
@@ -242,12 +286,13 @@
         duck: (slat_mm: 260, w_mm: 700),
         wire: (sag_mm: 600, w_mm: 18, segs: 6),
         // The refinery's pieces (11.12l-4): a silo (sides per level, legs, leg size, ring beam, ladder and walkway
-        // width, the staves going up: count and share of the height, the torn rim: teeth and their height), a belt
+        // width, the staves going up: count and share of the height, the torn rim: teeth, their height, the tear on one side), a belt
         // conveyor in a box truss (width, depth, chord radius, panel, roller pitch, a torn belt's sag), a crusher (frame
         // w/d/h, post, drum radius and length, flywheel radius and thickness, motor w/h/d) and a dumping hopper (wall,
         // the lip over the ramp, ramp rail height, rib pitch, ore chunks spilt on the ramp and their size).
         silo: (sides: (16, 8, 6), legs: 6, leg_mm: 220, ring_mm: 300, ladder_mm: 420, walkway_mm: 900, staves: 12,
-               staves_permille: 600, teeth: 7, tooth_mm: 1400),
+               staves_permille: 600, teeth: 14, tooth_mm: 520,
+               rim: (tooth_permille: (550, 1000), narrow_permille: 200, dip_at: 11, dip_half: 16, dip_mm: 1200, thick_mm: 30, inner_mm: 600)),
         conveyor: (w_mm: 900, depth_mm: 700, chord_mm: 45, panel_mm: 1400, roller_mm: 600, sag_mm: 900),
         crusher: (frame_mm: (2600, 2400, 3000), post_mm: 220, drum_mm: (1100, 1800), wheel_mm: (900, 160), motor_mm: (900, 900, 1300)),
         hopper: (wall_mm: 300, lip_mm: 250, rail_mm: 700, rib_mm: 450, spill: 6, chunk_mm: 260),
@@ -321,6 +366,7 @@
         // bare stack share, anchors (door light up/out, smoke, steam, flood lamp), lifts, seeds, track links, cloth.
         detail: (
             hull_mm: (1300, 4200, 900, 1700),
+            machine_cloth_mm: (900, 1000, 250),
             pilaster_in_mm: 10,
             band_mm: (60, 25),
             vent_sink_mm: 60,
@@ -361,7 +407,7 @@
         stove_mm: (100, 900),
         holes_0: [(0, 1, 1200, 2200, 0, 3), (1, -1, -2600, -1600, 0, 3)],
         holes_1: [(0, 1, 800, 2600, 0, 6), (0, -1, -3000, -1600, 0, 6), (1, 1, -1000, 800, 0, 6)],
-        holes_2: [(0, 1, -3600, 3600, 0, 9), (0, -1, -1000, 3600, 0, 9), (1, -1, -3800, 0, 0, 9)],
+        holes_2: [(0, 1, -3600, 2700, 0, 9), (0, -1, -1000, 2300, 0, 9), (1, -1, -3800, 0, 0, 9)],
         tarp_x_mm: (-430, 430),
         tarp_z_mm: (-3600, 2700),
         tarp_y_mm: 2810,
@@ -565,6 +611,7 @@
         band_patches: [(60, 260), (400, 600), (740, 940)],
         team_band_mm: 250,
         tank_band: (720, 300, 8),
+        barrier_cloth_mm: (900, 2200),
         stripes_mm: (180, 650, 900, 400),
         cloth_mm: (1100, 1000, 1250),
         holes_1: [(0, 800, 2200, 250, 450)],
@@ -576,9 +623,10 @@
     // reads only `muzzle` and `fx_` anchors of a structure): its pose is fixed here. Footprint 8 x 8 m.
     radar: (
         round_sides: (12, 8, 6),
-        fallen_flag_mm: (900, 2500, 1600, 3100),
-        // The fire anchor over the fallen dish: up, toward +z (WP11.12l-6, literals to RON).
-        fire_dish_mm: (300, 600),
+        fallen_flag_mm: (900, 3300, 1900, 3750),
+        fallen_flag_up_mm: 700,
+        // The fire anchor behind the fallen dish, over the rubble between it and the bunker: up, toward +z.
+        fire_dish_mm: (300, -350),
         radome_tip_permille: 200,
         pedestal_tip_permille: 800,
         bunker_x_mm: (-3600, 900),
@@ -605,7 +653,7 @@
         // Where the fallen dish lies: x of its middle, its nearest z (past the bunker's break reach of 700).
         fallen_dish_mm: (-1300, 2500),
         fallen_tilt: 12,
-        fallen_turn: 48,
+        fallen_turn: 16,
         hut_x_mm: (1700, 3400),
         hut_z_mm: (-1300, 2300),
         hut_wall_mm: 1800,
@@ -693,7 +741,7 @@
         bend_permille: 450,
     ),
     // What a destroyed building leaves (WP11.14l-1, src/v6/structures/ruin.rs, docs/rules/ruin_models.md): the mound, the
-    // walls still standing, slab shards, lumps, beams, and the three neutral heaps by footprint. Places per mille of the
+    // walls still standing, slab shards, lumps, beams, and the six neutral heaps by footprint. Places per mille of the
     // footprint's half side, counts per level.
     ruin: (
         materials: [
@@ -736,6 +784,35 @@
                      (740, 260, 1300, 0, 2200, true)],
              shards: (9, 4, 1), lumps: (38, 8, 0), steel: (4, 1, 0), timber: (5, 1, 0),
              fires: [(-200, -360), (450, 0), (-300, 360)]),
+            // The large heaps (WP11.14l-2): longer walls, one corner of two that stands tall, bigger slabs and girders
+            // (`grow_permille`), two or three hills with a hollow between them and a hill at the foot of each corner
+            // (`humps`: x, z, radius mm, height mm), one more ring at the finest level, three to five fires.
+            (cells: (3, 4), seed: 34, peak_mm: 800, grow_permille: 1500,
+             walls: [(-560, -600, 2600, 4800, 4000, true), (580, -580, 1800, 2400, 4600, true),
+                     (560, 560, 1100, 2000, 2600, false), (-600, 540, 2200, 3600, 1800, true)],
+             humps: [(-300, -200, 3000, 700), (320, 250, 3200, 800), (0, 40, 1600, -400),
+                     (-560, -600, 1800, 600), (-600, 540, 1800, 500)],
+             rings: [820, 620, 420, 220],
+             shards: (9, 3, 1), lumps: (30, 10, 0), steel: (3, 1, 0), timber: (4, 1, 0),
+             fires: [(-100, 100), (210, -190), (100, 440)]),
+            (cells: (4, 4), seed: 44, peak_mm: 850, grow_permille: 1700,
+             walls: [(-570, -570, 3000, 6000, 4800, true), (580, -600, 2000, 3000, 6200, true),
+                     (570, 580, 1200, 2600, 3400, false), (-600, 560, 2200, 5200, 2400, true),
+                     (80, -100, 1700, 3800, 0, false)],
+             humps: [(-300, -250, 3800, 800), (330, 280, 4200, 900), (40, -20, 2000, -450),
+                     (-570, -570, 2200, 650), (580, -600, 2200, 550)],
+             rings: [820, 620, 420, 220],
+             shards: (10, 3, 1), lumps: (22, 10, 0), steel: (4, 1, 0), timber: (5, 1, 0),
+             fires: [(-300, 200), (270, 380), (-320, -320), (220, -290)]),
+            (cells: (4, 5), seed: 47, peak_mm: 900, grow_permille: 1900,
+             walls: [(-560, -620, 3000, 6500, 5200, true), (580, -600, 2200, 3200, 6000, true),
+                     (560, 600, 1200, 2400, 3600, false), (-580, 540, 2000, 5200, 2600, true),
+                     (60, 40, 1500, 4600, 0, false)],
+             humps: [(-300, -300, 4000, 900), (330, 300, 4400, 1000), (30, -20, 2200, -500),
+                     (-560, -620, 2400, 650), (580, -600, 2400, 550), (-580, 540, 2200, 500)],
+             rings: [840, 660, 480, 250],
+             shards: (10, 3, 1), lumps: (20, 10, 0), steel: (3, 1, 0), timber: (3, 1, 0),
+             fires: [(200, 100), (-250, -320), (-100, 200), (300, 400), (-440, 120)]),
         ],
     ),
     paint: (

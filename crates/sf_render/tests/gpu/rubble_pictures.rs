@@ -1,5 +1,6 @@
-//! Pictures of the rubble of set v6 (WP11.14l-1) in the ground, the light and the shadows of the game: a turntable of
-//! each, and all three beside the heaps of set v5 they replace at three zooms.
+//! Pictures of the rubble of set v6 (WP11.14l-1, WP11.14l-2) in the ground, the light and the shadows of the game: a
+//! turntable of each of the six, the three small ones beside the heaps of set v5 they replace, and the three large ones
+//! beside the 2 x 3, at three zooms.
 //!
 //! `the_rubble_draws_and_is_not_the_old_heap` is an ordinary test. The others are `#[ignore]`d: they write PNGs. Run them
 //! one at a time:
@@ -27,14 +28,20 @@ use sf_render::{
     Camera, CameraConfig, Frustum, GpuOptions, Instancer, Motion, Renderer, Style, UnitId,
 };
 
-/// Each heap of set v6 after the one of set v5 it replaces.
-const FILES: [&str; 6] = [
+/// Each heap of set v6 after the one of set v5 it replaces (WP11.14l-2: the three large ones too).
+const FILES: [&str; 12] = [
     "set_v5/neutral_rubble_1x1.glb",
     "set_v6/neutral_rubble_1x1.glb",
     "set_v5/neutral_rubble_2x2.glb",
     "set_v6/neutral_rubble_2x2.glb",
     "set_v5/neutral_rubble_2x3.glb",
     "set_v6/neutral_rubble_2x3.glb",
+    "set_v5/neutral_rubble_3x4.glb",
+    "set_v6/neutral_rubble_3x4.glb",
+    "set_v5/neutral_rubble_4x4.glb",
+    "set_v6/neutral_rubble_4x4.glb",
+    "set_v5/neutral_rubble_4x5.glb",
+    "set_v6/neutral_rubble_4x5.glb",
 ];
 
 /// Which model, where in metres from [`LAWN`] (x east, z south), facing.
@@ -47,7 +54,7 @@ fn assets() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets")
 }
 
-struct Stage {
+pub(super) struct Stage {
     r: Renderer,
     inst: Instancer,
     map: Map,
@@ -55,6 +62,11 @@ struct Stage {
 
 impl Stage {
     fn on(w: u32, h: u32, options: &GpuOptions) -> Option<Stage> {
+        Stage::with(&FILES.map(|s| assets().join(s)), w, h, options)
+    }
+
+    /// With the models of `files`.
+    pub(super) fn with(files: &[PathBuf], w: u32, h: u32, options: &GpuOptions) -> Option<Stage> {
         let map = Map::load(&assets().join("maps/m2")).unwrap();
         let mut r = Renderer::headless(w, h, options).ok()?;
         r.set_scene(&[]);
@@ -67,11 +79,13 @@ impl Stage {
         r.set_ao(Some(AoLook::embedded())).unwrap();
         r.set_haze(Some(HazeLook::embedded())).unwrap();
         r.set_bloom(Some(BloomLook::embedded())).unwrap();
-        let models = FILES.map(|s| {
-            let path = assets().join(s);
-            glb::load_glb_file(&path, &AxisConvention::ENGINE)
-                .unwrap_or_else(|e| panic!("{s}: {e}"))
-        });
+        let models: Vec<_> = files
+            .iter()
+            .map(|path| {
+                glb::load_glb_file(path, &AxisConvention::ENGINE)
+                    .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+            })
+            .collect();
         let size = (map.width() as f32, map.height() as f32);
         let mut inst = Instancer::new(Style::embedded(), size);
         inst.set_models(glb::model_set(&models, &[60.0, 30.0]).unwrap());
@@ -85,7 +99,7 @@ impl Stage {
             .expect("NO GPU ADAPTER AVAILABLE")
     }
 
-    fn light(&mut self, name: &str) {
+    pub(super) fn light(&mut self, name: &str) {
         let (lights, grades) = (LightLook::embedded(), GradeLook::embedded());
         let p = lights.preset(name).unwrap();
         self.r.set_lighting(Lighting::from_params(&p.light));
@@ -97,7 +111,7 @@ impl Stage {
     }
 
     /// Draw `puts`; `near` is the closest eye distance (0: the game's).
-    fn shot(&mut self, puts: &[Put], zoom: f64, near: f64) -> Rgba8 {
+    pub(super) fn shot(&mut self, puts: &[Put], zoom: f64, near: f64) -> Rgba8 {
         let units = puts.iter().enumerate().map(|(i, &(shape, x, z, f))| {
             let p = Vec2::new(metres_to_cells(LAWN.0 + x), metres_to_cells(LAWN.1 + z));
             Motion::from_fixed(shape as u16, 0, p, p, Facing::new(f), Facing::new(f))
@@ -124,14 +138,14 @@ impl Stage {
     }
 }
 
-fn out_dir() -> PathBuf {
+pub(super) fn out_dir() -> PathBuf {
     let dir = std::env::var_os("SF_SAVE_SHOTS").expect("set SF_SAVE_SHOTS to the output folder");
     let dir = PathBuf::from(dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
 
-fn blit(dst: &mut Rgba8, src: &Rgba8, ox: u32, oy: u32) {
+pub(super) fn blit(dst: &mut Rgba8, src: &Rgba8, ox: u32, oy: u32) {
     for y in 0..src.height {
         let d = ((oy + y) * dst.width + ox) as usize * 4;
         let s = (y * src.width) as usize * 4;
@@ -147,7 +161,14 @@ fn turntable_of_the_rubble() {
     let dir = out_dir();
     let mut s = Stage::any(960, 540);
     s.light("clear_day");
-    for (i, near) in [(1, 11.0), (3, 18.0), (5, 22.0)] {
+    for (i, near) in [
+        (1, 11.0),
+        (3, 18.0),
+        (5, 22.0),
+        (7, 30.0),
+        (9, 36.0),
+        (11, 42.0),
+    ] {
         let mut sheet = Rgba8::new(1920, 1080, vec![0; 1920 * 1080 * 4]);
         for k in 0..4u32 {
             let img = s.shot(&[(i, 0.0, 0.0, (k * 64 + 24) as u8)], 0.0, near);
@@ -181,6 +202,27 @@ fn the_new_rubble_beside_the_old() {
     }
 }
 
+/// The 2 x 3 heap and the three large ones in a row, at three zooms: `large_<zoom>.png` (WP11.14l-2). Zoom 0.12 beside
+/// the 2 x 3 is where a large heap's picture is judged for blur.
+#[test]
+#[ignore = "writes pictures only; run with SF_SAVE_SHOTS=<dir> and --ignored"]
+fn the_large_rubble_beside_the_2x3() {
+    let dir = out_dir();
+    let mut s = Stage::any(1920, 1080);
+    s.light("clear_day");
+    let puts = [
+        (5, -27.0, 0.0, 0),
+        (7, -13.0, 0.0, 0),
+        (9, 5.0, 0.0, 0),
+        (11, 25.0, 0.0, 0),
+    ];
+    for zoom in [0.12, 0.17, 0.30] {
+        let name = format!("large_{:03}.png", (zoom * 100.0_f64).round() as u32);
+        let img = s.shot(&puts, zoom, 0.0);
+        sf_render::image::write_png(&dir.join(name), &img).unwrap();
+    }
+}
+
 /// Every heap draws at every level (a level that is empty or under the ground draws nothing), and otherwise than the
 /// heap it replaces (the old file copied over the new name).
 #[test]
@@ -195,7 +237,7 @@ fn the_rubble_draws_and_is_not_the_old_heap() {
     };
     for zoom in [0.0, 0.3, 0.6] {
         let bare = s.shot(&[], zoom, 0.0);
-        for heap in [1, 3, 5] {
+        for heap in [1, 3, 5, 7, 9, 11] {
             let img = s.shot(&[(heap, 0.0, 0.0, 0)], zoom, 0.0);
             let old = s.shot(&[(heap - 1, 0.0, 0.0, 0)], zoom, 0.0);
             let (a, b) = (differing(&img, &bare), differing(&img, &old));
