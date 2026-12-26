@@ -1059,7 +1059,7 @@ fn player_sets() -> Vec<Vec<[u8; 3]>> {
 /// cases, `low_dusk` in shadow only (upright 4.23 against 4.53). Without the grade `grey_day` reaches its floors (13.16 / 11.98 /
 /// 8.57), `clear_day` misses the one in shadow by 0.03 (12.86 / 10.47 / 6.78) and `low_dusk` all three (11.60 / 10.43 / 5.82).
 const TEAM_DE: [[f64; 3]; 7] = [
-    [14.41, 11.79, 8.57],
+    [14.36, 11.79, 8.57],
     [10.67, 8.66, 5.81],
     [11.68, 10.28, 6.53],
     [10.94, 8.57, 4.53],

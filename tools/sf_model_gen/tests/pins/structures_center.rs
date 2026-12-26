@@ -10,7 +10,7 @@
 use std::sync::OnceLock;
 
 use sf_model_gen::kit::{Lod, Model, Tri};
-use sf_model_gen::v6::kit::arch_config::ArchConfig;
+use sf_model_gen::v6::kit::arch_config::{ArchConfig, BUILDING_BUDGET};
 use sf_model_gen::v6::structures::config::{
     Annex, Awning, Center, Dish, Foundation, Gantry, House, Machine, Mast, Pieces, Tank,
 };
@@ -296,8 +296,10 @@ fn the_triangles_follow_the_records_aim() {
             [6907, 2388, 475],
             [826, 202, 82],
             [1922, 1060, 248],
-            [6441, 2236, 471],
-            [6226, 2273, 416], // WP11.12l-6: fallen team boards on two heaps a shell (was every heap), 2 triangles fewer
+            // WP11.14l-4: the damaged and the heavily damaged state break in the new look (more rubble and
+            // rafters): the damaged state passes the finished one at level 0 (7940 against 6907), as the plan's budget allows.
+            [7940, 2346, 473],
+            [6941, 2304, 447],
         ]
     );
     for (l, a) in [aim.0, aim.1, aim.2].into_iter().enumerate() {
@@ -306,12 +308,14 @@ fn the_triangles_follow_the_records_aim() {
             n <= a && n * 100 >= a * 95,
             "LOD{l}: {n} against the aim {a}"
         );
+        // WP11.14l-4: every state fits the kit's building budget (8000/2400/500); the aim is the finished model's.
         for (i, c) in counts.iter().enumerate() {
             assert!(
-                c[l] <= n,
-                "{}: LOD{l} {} > finished {n}",
+                c[l] <= BUILDING_BUDGET[l],
+                "{}: LOD{l} {} > budget {}",
                 models[i].stem,
-                c[l]
+                c[l],
+                BUILDING_BUDGET[l]
             );
         }
     }
@@ -464,9 +468,9 @@ fn every_state_keeps_the_team_share_and_panels_of_the_rules() {
             [67, 70, 62],
             [2, 2, 2],
             [18, 24, 25],
-            [52, 54, 46],
-            // WP11.12l-6: 24 -> 22 at level 0: fallen team boards on two heaps a shell, not every heap.
-            [22, 20, 25],
+            // WP11.14l-4: the damaged state keeps tarps and cloths in the new break (52/54/46 before).
+            [52, 55, 54],
+            [19, 22, 22],
         ]
     );
     // Every candidate is on and the finished model stays under the aim (muted: 6.2 to 7.0 % of the top-down view).
@@ -607,27 +611,21 @@ fn rubble_lies_inside_the_shells_on_the_apron() {
         .into_iter()
         .filter(|t| !fin.contains(&t.v))
         .collect();
-    let rubble_mat = [
-        f.k.mat("arch_plaster_dark"),
-        f.k.mat("arch_stone"),
-        f.k.mat("arch_roof_tile_dark"),
-    ];
+    // WP11.14l-4: the rubble of `ruin::rubble_bed` (slabs, lumps, shards) is toned under the plain tone, the body is not.
     let chunks: Vec<&Tri> = new
         .iter()
-        .filter(|t| {
-            rubble_mat.contains(&t.mat)
-                && t.tone == f.c.states.soot_permille
-                && t.v.iter().all(|p| p[1] >= 100 && p[1] < 3500)
-        })
+        .filter(|t| t.tone < sf_model_gen::kit::PLAIN && t.v.iter().all(|p| p[1] < 3500))
         .collect();
     assert!(!chunks.is_empty());
     // Every chunk triangle rests on the apron (100) at its lowest and lies inside the house or the annex ground box.
+    // The heap spills `spill_mm` past the walls (WP11.14l-4), so the boxes of the shells grow by that.
+    let sp = f.c.states.wreckage.spill_mm;
     let inside = |p: &[i32; 3]| {
-        (p[0] >= -7400 && p[0] <= 1800 && p[2] >= -7500 && p[2] <= -2100)
-            || (p[0] >= 1800 && p[0] <= 5400 && p[2] >= -7500 && p[2] <= -3500)
+        (p[0] >= -7400 - sp && p[0] <= 1800 && p[2] >= -7500 - sp && p[2] <= -2100)
+            || (p[0] >= 1800 && p[0] <= 5400 + sp && p[2] >= -7500 - sp && p[2] <= -3500)
     };
     let (lo, _) = bounds(&chunks.iter().map(|t| **t).collect::<Vec<_>>());
-    assert_eq!(lo[1], 100);
+    assert_eq!(lo[1], 0, "the rubble rests on the ground, none below it");
     let in_shell = chunks.iter().filter(|t| t.v.iter().all(inside)).count();
     assert!(
         in_shell * 10 >= chunks.len() * 7,
@@ -678,20 +676,20 @@ fn the_set_writes_five_files_that_share_one_2048_image() {
 #[test]
 fn the_joined_levels_and_the_texel_density_at_2048() {
     let (models, p) = painted();
-    assert_eq!(p.joined, [14250, 5572, 1145]);
+    assert_eq!(p.joined, [15643, 5650, 1169]);
     for lod in 0..3 {
         let sum: usize = models.iter().map(|m| m.triangles()[lod]).sum();
         assert!(p.joined[lod] < sum, "LOD{lod}");
     }
     assert_eq!(
         p.density.map(|d| (d.p10, d.median, d.p90)),
-        [(20, 22, 22), (21, 22, 22), (19, 22, 22)]
+        [(18, 21, 21), (19, 21, 21), (18, 21, 21)]
     );
     // WP11.12l-6: 2 fewer charted (the heavy state's fallen boards).
-    assert_eq!(p.density.map(|d| d.charted), [12031, 4743, 1047]);
+    assert_eq!(p.density.map(|d| d.charted), [13494, 4921, 1085]);
     assert!(p.density[0].hidden < p.density[0].charted / 4);
     // The charts cover 90.2 % of the image: no room to grow without a coarser texel.
-    assert_eq!(p.used_permille, 902);
+    assert_eq!(p.used_permille, 903);
 }
 
 #[test]
@@ -723,6 +721,8 @@ fn the_engine_loads_the_files_and_the_checker_lists_its_warnings() {
     assert_eq!(
         rules,
         [
+            // WP11.14l-4: the finished model's third level now falls under the checker's 5 % too (repacked image).
+            "meridian_construction_center team-mask-top",
             "meridian_construction_center team-mask",
             "meridian_construction_center ground",
             "meridian_construction_center ground",
@@ -765,12 +765,18 @@ fn the_heavy_break_is_jagged_inside_the_shells_and_leaves_the_yard() {
     let st = &f.c.states;
     let cells = sf_model_gen::v6::structures::states::break_cells(&set, false);
     let lvl = set.roof_level();
-    assert_eq!(cells.len(), 16);
+    assert_eq!(cells.len(), 24);
     assert_eq!(cells.iter().filter(|c| c.h.is_none()).count(), 2);
     let mut hs: Vec<i32> = cells.iter().filter_map(|c| c.h).collect();
-    assert!(hs.iter().all(|&h| {
-        (lvl * st.heavy_jag_permille.0 / 1000..=lvl * st.heavy_jag_permille.1 / 1000).contains(&h)
-    }));
+    // WP11.14l-4: a cell is slanted across the wall by `lean_permille` of the height, so its height is the line's up or
+    // down by half that; the two cells next to the kept roof stand on its top plus the fall (6004, 5432 measured).
+    let fall = lvl * st.wreckage.lean_permille / 1000;
+    let (lo, hi) = (
+        lvl * st.heavy_jag_permille.0 / 1000 - fall / 2,
+        lvl * st.heavy_jag_permille.1 / 1000 + fall / 2,
+    );
+    assert_eq!(hs.iter().filter(|&&h| h > hi).count(), 2, "{hs:?}");
+    assert!(hs.iter().all(|&h| h >= lo), "{hs:?}");
     hs.sort_unstable();
     hs.dedup();
     assert!(hs.len() >= 8, "{hs:?}");
@@ -778,12 +784,28 @@ fn the_heavy_break_is_jagged_inside_the_shells_and_leaves_the_yard() {
     let heavy = world(&models[4], 0);
     let plaster = f.k.mat("arch_plaster");
     let vols = (CONSTRUCTION_CENTER.build)(&ctx(&f, 0, 0, false)).volumes;
+    let mut checked = 0;
     for t in heavy.iter().filter(|t| t.mat == plaster) {
+        // WP11.14l-4: the cut planes are slanted, so a triangle is held to the plane at its centroid (its corners lie on
+        // other cells' planes when a cell line runs through it): the centroid is under the plane, no corner is more than
+        // the whole fall above it.
         let c = centroid(t);
+        // Only what stands inside a volume's box is cut (the porch and the gable ends beside it stand whole).
+        let inside = vols
+            .iter()
+            .any(|(lo, hi)| c[0] >= lo[0] && c[0] <= hi[0] && c[2] >= lo[2] && c[2] <= hi[2]);
+        if !inside {
+            continue;
+        }
         if let Some(h) = sf_model_gen::v6::structures::states::break_height(&cells, &vols, c) {
-            assert!(t.v.iter().all(|p| p[1] <= h + 1), "{t:?} over {h}");
+            checked += 1;
+            let fall = lvl * st.wreckage.lean_permille / 1000;
+            // The end face of the kept cell stands on its neighbour's line: half the lean above that plane at most.
+            assert!(c[1] <= h + fall / 2, "{t:?} over {h}");
+            assert!(t.v.iter().all(|p| p[1] <= h + fall), "{t:?} over {h}");
         }
     }
+    assert!(checked > 300, "{checked} corners checked");
     // The yard on the shipped file: east of the house nothing is cut (the standing leg of the fallen crane).
     let crane_high = heavy
         .iter()
@@ -828,32 +850,32 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
         (
             "meridian_construction_center.glb",
             1_469_772,
-            0x46ce_a0cf_b73d_afb5,
+            0xbfa9_c4fd_a253_75b7,
         ),
         (
             "meridian_construction_center_foundation.glb",
             170_104,
-            0xbfe8_86d5_28ca_0a7d,
+            0x6301_2be6_bbbe_17b8,
         ),
         (
             "meridian_construction_center_scaffolding.glb",
             487_972,
-            0x63b5_857a_ef82_77c0,
+            0x07d9_4895_3779_7b8d,
         ),
         (
             "meridian_construction_center_damaged.glb",
-            1_376_696,
-            0x99b8_34f1_5e75_1890,
+            1_618_344,
+            0x5762_d412_c1c9_5982,
         ),
         (
             "meridian_construction_center_heavily_damaged.glb",
-            1_341_316,
-            0xe741_1e55_e1ec_288f,
+            1_457_876,
+            0xabc8_6a76_e44e_5dc1,
         ),
         (
             "meridian_construction_center_basecolor.png",
-            3_674_746,
-            0x6a42_215f_281e_ebc9,
+            3_943_738,
+            0xe23e_6133_2b2a_5858,
         ),
     ];
     let (_, p) = painted();
@@ -872,7 +894,7 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
         assert_eq!((bytes.len(), fnv1a(bytes)), (len, hash), "{name}");
         total += bytes.len();
     }
-    assert!(total < 9_000_000, "{total}");
+    assert!(total < 9_500_000, "{total}");
 }
 
 /// The roof tarps are team colour only where there is a roof: the finished model has team triangles up on the front
