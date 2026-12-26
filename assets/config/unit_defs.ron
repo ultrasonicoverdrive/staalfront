@@ -489,7 +489,7 @@
         (
             kind: 32, id: "relay_transmitter", factions: [Neutral], category: Structure,
             building: (),
-            hp: 400, armor: "transmitter", footprint: (width: 2, height: 2), sight: 5,
+            hp: 400, armor: "structure", footprint: (width: 2, height: 2), sight: 5,
             model: Glb("set_v5/neutral_relay_transmitter.glb"), strategic_icon: Square,
             icon: "relay_transmitter",
             // placeholder: footprint, sight, model.
@@ -584,6 +584,14 @@
             icon: "engineer",
             // Mission only (F1-M02): the engineer with a charge for a transmitter. No cost, so nobody
             // builds it; the model, icon and numbers are the Meridian engineer's. Reusable.
+        ),
+        (
+            kind: 45, id: "guarded_transmitter", factions: [Neutral], category: Structure,
+            building: (),
+            hp: 400, armor: "transmitter", footprint: (width: 2, height: 2), sight: 5,
+            model: Glb("set_v5/neutral_relay_transmitter.glb"), strategic_icon: Square,
+            icon: "relay_transmitter",
+            // Mission only (F1-M02, F1-M07): a relay_transmitter that only explosives made for it hurt.
         ),
     ],
     // Tombstones of removed roles, as (kind: <number>, name: "<old id>"). A number

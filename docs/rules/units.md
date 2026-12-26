@@ -177,6 +177,12 @@ it, and it is not consumed. It is a role of its own so that the `engineer` stays
 demolition_engineer is not "nothing left"; one left with only an engineer is. The player reads it as "demolition
 engineer".
 
+### The guarded_transmitter (WP12.9-1)
+
+The transmitter of F1-M02 and F1-M07 (kind 45, Neutral): the `relay_transmitter` (hit points, footprint, sight, model,
+icon) with armor `transmitter`, so only a satchel or a transmitter charge hurts it. No cost. The `relay_transmitter`
+keeps armor `structure`: the other missions destroy it with ordinary fire.
+
 ## Numbers are permanent
 
 The simulation, scenario files, saves and replays name a unit, a weapon, a movement
@@ -344,7 +350,7 @@ What is wired (the structures from art set v4, `assets/set_v4`, which replaced s
 * **One file in `model`** (roles of one faction, and neutral ones): decoy_emplacement
   (Meridian), fortified_bunker (Veyran), sniper (Meridian), medic and combat_engineer (Veyran),
   transport_truck (Veyran), light_transport and amphibious_transport (Meridian), gunboat
-  (Veyran), civilian, technician, relay_transmitter, fuel_depot, archive_building,
+  (Veyran), civilian, technician, relay_transmitter, guarded_transmitter, fuel_depot, archive_building,
   evidence_crate, ferry, bridge_segment, rail_spur, automated_gun and unmanned_artillery (the
   files of these two are `network_*.glb`), generator and ore_field.
 * **Set v5 (WP11.6a/b, our own generator `tools/sf_model_gen`, `docs/art-style.md`):** the

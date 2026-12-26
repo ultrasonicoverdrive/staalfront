@@ -849,6 +849,7 @@ fn a_neutral_structure_may_be_given_to_any_player_and_nothing_else_of_another_fa
     // Meridian (player 0) and Veyran (player 1) alike.
     for player in [0, 1] {
         check("relay_transmitter", player).unwrap();
+        check("guarded_transmitter", player).unwrap();
     }
     for (role, player) in [
         ("civilian", 1),

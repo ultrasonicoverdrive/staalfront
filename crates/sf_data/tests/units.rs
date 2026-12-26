@@ -945,6 +945,7 @@ fn every_role_is_wired_to_its_art_set() {
     // WP11.13b-1: and the rocket trooper, engineer and scout of both factions (6 more, likewise).
     // WP11.13b-2: and the seven roles of one side (six out of the v3 count, the heavy gun team out of the v5 count).
     // WP12.9-1: and the demolition_engineer, which is drawn with the Meridian engineer's file (1 more).
+    // WP12.9-1: the guarded_transmitter names the relay_transmitter's set v5 file (1 more in the v5 count).
     assert_eq!(
         counted[3],
         10 + 6 + 1 + 2 + 1 + 3 + 2 + 6 + 7 + 1,
@@ -952,7 +953,7 @@ fn every_role_is_wired_to_its_art_set() {
     );
     assert_eq!(
         counted[2],
-        v5_pairs.len() + 7 + 15 + 2 + 11 + 1 - 16 - 1 - 2 - 1 - 3 - 1,
+        v5_pairs.len() + 7 + 15 + 2 + 11 + 1 - 16 - 1 - 2 - 1 - 3 - 1 + 1,
         "the set v5 files"
     );
 }
@@ -1382,7 +1383,7 @@ fn shuffle_unit_records(text: &str) -> String {
             }
         }
     }
-    assert_eq!(records.len(), 45);
+    assert_eq!(records.len(), 46);
     records.reverse();
     records.rotate_left(7);
     let mut out: Vec<&str> = lines[..first.unwrap()].to_vec();

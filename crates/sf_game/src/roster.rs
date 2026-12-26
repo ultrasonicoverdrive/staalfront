@@ -1757,7 +1757,7 @@ mod tests {
                 "ore_silo"
             ]
         );
-        assert_eq!(defs.units().len() - without.len(), 40);
+        assert_eq!(defs.units().len() - without.len(), 41);
         for d in defs.units() {
             if let Some(name) = &d.icon {
                 assert!(atlas.lookup(name).is_some(), "{}: no icon {name}", d.id);
@@ -2355,8 +2355,9 @@ mod tests {
         // And the pinned numbers: ten structures with a model per faction (damaged and heavy; WP11.6c
         // added the ore silo, 45 -> 49), the decoy and the bunker with one generic model (damaged and
         // heavy), and four mission objects (the archive both stages, the relay transmitter, the fuel
-        // depot and the bridge segment damaged only).
-        assert_eq!(got.len(), 10 * 2 * 2 + 2 * 2 + 2 + 1 + 1 + 1);
+        // depot and the bridge segment damaged only). WP12.9-1: the guarded_transmitter, with the relay's
+        // damaged file, is one more.
+        assert_eq!(got.len(), 10 * 2 * 2 + 2 * 2 + 2 + 1 + 1 + 1 + 1);
         assert!(has_silo(&got));
         let has = |id: &str, f: Option<Faction>, s: DamageStage| {
             got.iter().any(|g| g.0 == id && g.1 == f && g.2 == s)
