@@ -1,7 +1,7 @@
-# The burnt-out models of set v6 (WP11.12n-2, WP11.12n-5)
+# The burnt-out models of set v6 (WP11.12n-2, WP11.12n-5, WP11.12n-5b)
 
-Not a game rule: how the wreck of a vehicle is built and painted. Nothing here reaches `sf_sim`, and since WP11.12n-3 the game draws them for the heavy tank (`by_unit` of `wrecks.ron`, `destruction.md`), since WP11.12n-4 broken in one of four ways. WP11.12n-5 added the light tank. Four files:
-`<faction>_wreck_heavy_tank.glb` and `<faction>_wreck_light_tank.glb` for `meridian` and `veyran`, from
+Not a game rule: how the wreck of a vehicle is built and painted. Nothing here reaches `sf_sim`, and since WP11.12n-3 the game draws them for the heavy tank (`by_unit` of `wrecks.ron`, `destruction.md`), since WP11.12n-4 broken in one of four ways. WP11.12n-5 added the light tank, WP11.12n-5b the siege artillery and the harvester. Eight files:
+`<faction>_wreck_{heavy_tank,light_tank,siege_artillery,harvester}.glb` for `meridian` and `veyran`, from
 `cargo run -p sf_model_gen -- --set v6 --only wrecks`.
 
 ## What is broken
@@ -20,6 +20,22 @@ the right side; the light one is torn behind the turret, its cover thrown over t
 * skirt panels are gone, one a side hangs; crates, aerials, machine gun and dish are gone, one drum is left;
 * the hull leans to the side without a track, the turret a little more, and the guns hang (`hull_list`, `turret_list`,
   `gun_droop` in `assets/design/wreck_v6.ron`). These are baked into the meshes: a pose of the nodes comes on top of them.
+
+## The siege artillery and the harvester (WP11.12n-5b)
+
+Their bodies are the living recipes' own (`tracked::siege_hull`, `tracked::harvester_hull` with `dead`: no team colour,
+stowage or antennas, windows black), the rest is `v6/wreck/other.rs`; plans `SIEGE`, `HARVESTER_ROUND`,
+`HARVESTER_ANGULAR`.
+
+* Siege artillery: torn at the front of the left side, the corner of the casemate and its hatches blown, the engine deck
+  behind the gun mount blown, left track thrown. The barrel is broken: a stub hangs from the open breech on the mount
+  (the `turret`), the front with the brake lies on the bow and the ground ahead on the right. It keeps the earth spade.
+* Harvester: the bin's left wall torn down from the rim, the bin burnt and empty (no `load` node, no ore material), the
+  bonnet blown, a hole in the cab's roof, the scoop dropped askew, one track thrown; Meridian's front tyres burnt off.
+  Nodes: `hull` only, with `fx_fire_engine`, `fx_fire_turret` (in the cab) and `fx_smoke_0`: it never had a turret.
+* The drooped stub of the siege artillery can dip some 10 cm into the casemate's roof. The harvester's bent rib and
+  the plates of its bin are placed by hand, not cut from the wall.
+* Ways: the siege artillery `turret_twisted` (the gun mount), `barrel_droop`, `side_torn`; the harvester `side_torn`.
 
 ## The ring under the turret (WP11.12n-5)
 
@@ -79,6 +95,10 @@ model. This holds for every `*_wreck_*` file, the older hulks too.
 | Veyran heavy | 3843 | 1096 | 212 |
 | Meridian light | 3435 | 1012 | 154 |
 | Veyran light | 3313 | 958 | 182 |
+| Meridian siege | 3730 | 1173 | 284 |
+| Veyran siege | 3664 | 1121 | 300 |
+| Meridian harvester | 3065 | 986 | 269 |
+| Veyran harvester | 3080 | 888 | 223 |
 
 ## What is pinned
 

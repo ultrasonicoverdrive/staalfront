@@ -16,6 +16,12 @@ const STEMS: [&str; 4] = [
     "veyran_wreck_light_tank",
 ];
 
+/// The siege artillery's wrecks (WP11.12n-5b): their gun mount turns, but is never thrown off.
+const SIEGE: [&str; 2] = [
+    "meridian_wreck_siege_artillery",
+    "veyran_wreck_siege_artillery",
+];
+
 fn model(file: &str) -> LoadedModel {
     let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
     glb::load_glb_file(&assets.join(file), &AxisConvention::ENGINE).unwrap()
@@ -275,5 +281,46 @@ fn a_pose_out_of_bounds_is_refused_by_name() {
         assert_ne!(text, ok, "{from} is not in the file");
         let e = WreckLooks::from_ron(&text).expect_err(want);
         assert!(e.contains(&format!("poses.{want}")), "{want} in {e}");
+    }
+}
+
+/// WP11.12n-5b: the gun mount of a siege wreck turns over the whole range, and drooped or turned its broken barrel
+/// stays clear of the casemate's roof. The harvester has no turret: every way leaves it at rest.
+/// Caught: the barrel not a pitch part of the siege wreck, a turret node left on the harvester, the stub too long.
+#[test]
+fn the_siege_mount_turns_and_the_harvester_lies_as_modelled() {
+    for side in SIEGE {
+        let m = tank(side);
+        let p = poses(&m);
+        within(
+            "yaw",
+            (0..VARIANTS).map(|v| tilt_and_yaw(p.get(WreckWay::TurretTwisted, v)).1.abs()),
+            (20, 160),
+        );
+        for way in [WreckWay::TurretTwisted, WreckWay::BarrelDroop] {
+            for v in 0..VARIANTS {
+                let pose = p.get(way, v);
+                assert_ne!(pose, WreckPose::REST, "{side} {way:?} {v}");
+                let (_, turret) = posed(&m, 0, pose);
+                // Ahead of the mount's own ring of 0.9 m, where the casemate is.
+                let low = turret
+                    .iter()
+                    .filter(|v| v.x > 0.1 && v.z.abs() < 1.0)
+                    .map(|v| v.y)
+                    .fold(f32::MAX, f32::min);
+                assert!(low > 1.6, "{side} {way:?} {v}: {low}");
+            }
+        }
+    }
+    // The roster drops every way that needs a turret or guns.
+    for side in ["meridian_wreck_harvester", "veyran_wreck_harvester"] {
+        let mut ways = vec![
+            WreckWay::TurretOff,
+            WreckWay::TurretTwisted,
+            WreckWay::BarrelDroop,
+            WreckWay::SideTorn,
+        ];
+        keep_fitting(&mut ways, &tank(side));
+        assert_eq!(ways, [WreckWay::SideTorn], "{side}");
     }
 }
