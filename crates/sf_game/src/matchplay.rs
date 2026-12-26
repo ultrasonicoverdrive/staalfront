@@ -209,16 +209,28 @@ pub fn prop_rules(
     Ok(Some((path, rules)))
 }
 
+/// What the map's props file says of the picture alone: the simulation is not told of it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Dressing {
+    pub ploughed: Vec<sf_data::props::Ploughed>,
+    pub ditches: Vec<sf_data::props::Patch>,
+    pub scrub: Vec<sf_data::props::Patch>,
+}
+
 /// The ploughed plots of the match's props file (WP11.14g), for the picture; none without a file. A file that is wrong has
 /// already stopped the match in [`with_props`].
-pub fn ploughed(def: &MissionDef, assets: &Path) -> Vec<sf_data::props::Ploughed> {
+pub fn dressing(def: &MissionDef, assets: &Path) -> Dressing {
     let Some(name) = &def.props else {
-        return Vec::new();
+        return Dressing::default();
     };
     std::fs::read_to_string(map_dir(def, assets).join(name))
         .ok()
         .and_then(|text| sf_data::props::PropsFile::from_ron(&text).ok())
-        .map_or_else(Vec::new, |file| file.ploughed)
+        .map_or_else(Dressing::default, |file| Dressing {
+            ploughed: file.ploughed,
+            ditches: file.ditches,
+            scrub: file.scrub,
+        })
 }
 
 /// The computer opponents of the match (WP9.1d), ascending by player id: one `sf_ai::Ai` for every player

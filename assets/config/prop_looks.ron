@@ -34,6 +34,15 @@
         ("rubble", (96, 90, 84)),
         ("steel", (90, 92, 96)),
     ],
+    // Scrub (WP12.9-8, docs/rules/props_view.md): a standing hedge inside a `scrub` patch of its map's props file is drawn
+    // as these small bushes, scattered over its cell and a little past it, so that a patch has a ragged outline and no rows.
+    // The rules of the prop are the hedge's; fallen it looks like a broken hedge.
+    scrub: (of: "hedge", spread: 520, bushes: [
+        ("broadleaf", (260, 390)), ("broadleaf", (190, 300)), ("broadleaf", (160, 260)), ("broadleaf", (140, 230)),
+        ("broadleaf", (110, 180)), ("sapling", (500, 800)), ("sapling", (350, 600)),
+    ]),
+    // The growth along the banks of a `ditches` patch: small clumps of the oak, low bushes and tufts of growth. Picture only, no cover.
+    reeds: (of: "broadleaf", size: (80, 180), step: 230, gaps: 380, wander: 220),
     looks: [
         (id: "sapling", standing: (model: Some("set_v6/neutral_prop_sapling.glb"), height_tenths: 30, colour: "foliage", natural_size: true),
             fallen: Some((model: Some("set_v6/neutral_prop_sapling_fallen.glb"), height_tenths: 3, colour: "wood", natural_size: true)), loose: Some((offset: 350, size: (750, 1150)))),

@@ -733,8 +733,28 @@ fn eval_splat(
     out.nxz = det_nxz * (1.0 - detail_fade);
     out.rough = mix(det_rough, 1.0, detail_fade);
     out.height = mix(det_h, fh, detail_fade);
+    // Standing water in a ditch (WP12.9-8): only a ditch writes a wear this high (sf_game::wear_feed STANDING_WATER). It
+    // stays from afar, where the puddles are gone.
+    if (wear > STANDING_FROM) {
+        let torn_edge = 0.10 * (value_noise(world_xz * 1.9 + vec2<f32>(23.0, 67.0)) - 0.5)
+            + 0.05 * (value_noise(world_xz * 5.3 + vec2<f32>(7.0, 13.0)) - 0.5);
+        let stand = smoothstep(STANDING_FROM, STANDING_FULL, wear + torn_edge);
+        // Murky water: a little of the mud shows through, and it mirrors less of the sky than a puddle.
+        out.albedo = mix(out.albedo, STANDING_COLOR, 0.85 * stand);
+        out.rough = mix(out.rough, params.wet_look.w, stand);
+        out.nxz = out.nxz * (1.0 - stand);
+        out.wet = max(out.wet, STANDING_SHEEN * stand);
+    }
     return out;
 }
+
+// The wear from which a ditch holds water, and from which it is all water: an encoding, not a look; over every wear
+// that use leaves (decal_look.ron `wear.mud.cap` and `wear.ditch.mud`).
+const STANDING_FROM: f32 = 0.84;
+const STANDING_FULL: f32 = 0.92;
+// The colour of standing water (linear), over the mud under it, and the share of a puddle's sky it mirrors.
+const STANDING_COLOR: vec3<f32> = vec3<f32>(0.058, 0.064, 0.040);
+const STANDING_SHEEN: f32 = 0.6;
 
 // The numbers of the grounds that lie over the grass family: see `grounds` in TerrainParams.
 const GROUND_ROAD: u32 = 1u;

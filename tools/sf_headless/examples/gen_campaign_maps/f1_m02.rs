@@ -271,13 +271,18 @@ pub fn terrain() -> Vec<&'static str> {
         .collect()
 }
 
-/// The height of the ground in millimetres at a vertex `z` metres from the north edge: the channel (rows 46
-/// and 47, metres 184 to 192) lies lower than everything else.
-fn height(z: i64) -> i64 {
+/// The height of the ground in millimetres at the vertex `x` metres from the west and `z` from the north edge: the
+/// channel (rows 46 and 47, metres 184 to 192) lies lower than everything else, with a sloping bank whose brow
+/// wanders along it.
+fn height(x: i64, z: i64) -> i64 {
+    // The brow of the north bank stands 2 to 4 m north of the flat bed.
+    let brow = 182 + lattice(SEED + 8, x.div_euclid(5), 0) % 3 - 1;
     match z {
-        185..=191 => 0,
-        184 | 192 => GROUND / 2,
-        _ => GROUND,
+        186..=190 => 0,
+        191 => GROUND / 4,
+        192 => GROUND / 2,
+        _ if z > 192 || z <= brow => GROUND,
+        _ => GROUND * (186 - z) / (186 - brow),
     }
 }
 
@@ -292,8 +297,10 @@ pub fn map(names: Vec<&'static str>) -> Map {
     let metres = SIDE as u32 * 4;
     let scale = HEIGHT_SCALE as i64 * 1000;
     let heights = (0..=i64::from(metres))
-        .flat_map(|z| (0..=i64::from(metres)).map(move |_| z))
-        .map(|z| u16::try_from((height(z) * 65535).div_euclid(scale)).expect("below the scale"))
+        .flat_map(|z| (0..=i64::from(metres)).map(move |x| (x, z)))
+        .map(|(x, z)| {
+            u16::try_from((height(x, z) * 65535).div_euclid(scale)).expect("below the scale")
+        })
         .collect();
     let layer = TerrainLayer::new(SIDE as u32, SIDE as u32, ids).expect("an id per cell");
     Map::from_parts(
@@ -487,6 +494,22 @@ pub fn render(props: &[Placed]) -> String {
         )
         .expect("a string takes text");
     }
+    // For the picture alone (WP12.9-8): the channel is drawn as a ditch and the hedges of the patches as scrub.
+    let patch = |((x0, y0), (x1, y1)): Area| {
+        format!(
+            "(cell: ({x0}, {y0}), size: ({}, {}))",
+            x1 - x0 + 1,
+            y1 - y0 + 1
+        )
+    };
+    let list = |out: &mut String, name: &str, wanted: &str| {
+        writeln!(out, "    ],\n    {name}: [").expect("a string takes text");
+        for (_, area) in ZONES.iter().filter(|z| z.0.starts_with(wanted)) {
+            writeln!(out, "        {},", patch(*area)).expect("a string takes text");
+        }
+    };
+    list(&mut out, "ditches", "z_channel");
+    list(&mut out, "scrub", "z_scrub");
     out.push_str("    ],\n)\n");
     out
 }

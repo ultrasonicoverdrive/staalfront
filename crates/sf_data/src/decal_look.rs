@@ -60,6 +60,8 @@ pub struct Wear {
     pub mud: WornMud,
     pub rut: Rut,
     pub field: Field,
+    pub ditch: Ditch,
+    pub litter: Litter,
     /// The most that goes to the graphics card in a frame, KiB, `2..=256`.
     pub upload_kib: u32,
 }
@@ -156,6 +158,33 @@ pub struct Field {
     pub every_m: f32,
     /// How far the rim is ragged.
     pub rim_m: f32,
+}
+
+/// The bed of a drainage channel (`ditches` of a props file, WP12.9-8), there from the start of a game.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Ditch {
+    /// The wear of its wet mud, `cap..=0.8`; more would read as water.
+    pub mud: f32,
+    /// How far the edge of the mud is ragged, metres.
+    pub rim_m: f32,
+    /// Half the width of the strip of standing water, narrowest and widest, metres.
+    pub water_half_m: (f32, f32),
+    /// How far the strip wanders off the middle of the bed, metres, and over how many metres it does.
+    pub wander_m: f32,
+    pub wander_every_m: f32,
+}
+
+/// The litter under scrub (`scrub` of a props file, WP12.9-8), there from the start of a game.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Litter {
+    /// The wear between two spots and in one, `0 <= low <= high <= 0.8`; spots `spot_m` across.
+    pub low: f32,
+    pub high: f32,
+    pub spot_m: f32,
+    /// How far it reaches past the patch, ragged, metres.
+    pub over_m: f32,
 }
 
 /// A scorch mark where something is destroyed.
@@ -335,6 +364,31 @@ impl DecalLook {
         range("wear.field.hollow", w.field.hollow, 0.0, w.field.ridge)?;
         range("wear.field.every_m", w.field.every_m, 2.0, 16.0)?;
         range("wear.field.rim_m", w.field.rim_m, 0.0, 8.0)?;
+        range("wear.litter.high", w.litter.high, 0.0, 0.8)?;
+        range("wear.litter.low", w.litter.low, 0.0, w.litter.high)?;
+        range("wear.litter.spot_m", w.litter.spot_m, 0.5, 8.0)?;
+        range("wear.litter.over_m", w.litter.over_m, 0.0, 4.0)?;
+        range("wear.ditch.mud", w.ditch.mud, w.cap, 0.8)?;
+        range("wear.ditch.rim_m", w.ditch.rim_m, 0.0, 3.0)?;
+        range(
+            "wear.ditch.water_half_m.0",
+            w.ditch.water_half_m.0,
+            0.0,
+            3.0,
+        )?;
+        range(
+            "wear.ditch.water_half_m.1",
+            w.ditch.water_half_m.1,
+            w.ditch.water_half_m.0,
+            3.0,
+        )?;
+        range("wear.ditch.wander_m", w.ditch.wander_m, 0.0, 3.0)?;
+        range(
+            "wear.ditch.wander_every_m",
+            w.ditch.wander_every_m,
+            2.0,
+            64.0,
+        )?;
         range("wear.mud.cap", w.mud.cap, w.cap, 1.0)?;
         range("wear.mud.patch_m", w.mud.patch_m, 0.5, 16.0)?;
         range("wear.mud.from", w.mud.from, 0.0, 1.0)?;
@@ -490,6 +544,19 @@ mod tests {
                     same_m: 0.7,
                     fade: 0.5
                 },
+                ditch: Ditch {
+                    mud: 0.72,
+                    rim_m: 1.3,
+                    water_half_m: (0.6, 1.4),
+                    wander_m: 1.1,
+                    wander_every_m: 11.0
+                },
+                litter: Litter {
+                    low: 0.10,
+                    high: 0.62,
+                    spot_m: 2.4,
+                    over_m: 1.5
+                },
                 field: Field {
                     ridge: 0.42,
                     hollow: 0.20,
@@ -604,6 +671,23 @@ mod tests {
         assert!(err(bad("min_cells: 6", "min_cells: 0")).contains("apron.min_cells"));
         for (from, to, key) in [
             ("cap: 0.42", "cap: 1.1", "wear.cap"),
+            ("mud: 0.72", "mud: 0.9", "wear.ditch.mud"),
+            ("high: 0.62", "high: 0.9", "wear.litter.high"),
+            ("low: 0.10", "low: 0.7", "wear.litter.low"),
+            ("spot_m: 2.4", "spot_m: 0.1", "wear.litter.spot_m"),
+            ("over_m: 1.5", "over_m: 9.0", "wear.litter.over_m"),
+            ("rim_m: 1.3", "rim_m: 9.0", "wear.ditch.rim_m"),
+            (
+                "water_half_m: (0.6",
+                "water_half_m: (3.5",
+                "wear.ditch.water_half_m.0",
+            ),
+            ("wander_m: 1.1", "wander_m: 9.0", "wear.ditch.wander_m"),
+            (
+                "wander_every_m: 11.0",
+                "wander_every_m: 1.0",
+                "wear.ditch.wander_every_m",
+            ),
             ("mud: (cap: 0.54", "mud: (cap: 0.41", "wear.mud.cap"),
             ("patch_m: 1.9", "patch_m: 0.0", "wear.mud.patch_m"),
             ("from: 0.40", "from: 1.1", "wear.mud.from"),

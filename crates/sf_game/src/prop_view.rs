@@ -31,6 +31,7 @@ use crate::prop_events::PropEvent;
 use crate::prop_fx::{Burning, Fall, FallStyle, PropFx};
 use crate::prop_looks::{Loose, PropLooks, PropPiece};
 use crate::sim_snapshot::SimSnapshot;
+use sf_data::props::Patch;
 
 /// The facing steps one fall direction is: a full turn of 256 steps over [`FALL_STEPS`] directions.
 const FACING_PER_FALL_STEP: u8 = (256 / FALL_STEPS as u32) as u8;
@@ -125,6 +126,12 @@ struct KindColours {
 /// The props of the scene. See the module documentation.
 #[derive(Debug, Default)]
 pub struct PropBook {
+    /// The scrub patches of the map, for the picture alone (WP12.9-8).
+    scrub: Vec<Patch>,
+    /// By prop: it is scrub, and drawn as bushes while it stands.
+    is_scrub: Vec<bool>,
+    /// The kind numbers of the bushes of `prop_looks.ron` `scrub`, in its order.
+    bush_kinds: Vec<u16>,
     rows: Vec<Row>,
     seen: Vec<Seen>,
     motions: Vec<Motion>,
@@ -160,6 +167,11 @@ impl PropBook {
     /// A book of a world without props.
     pub fn new() -> PropBook {
         PropBook::default()
+    }
+
+    /// The scrub patches of the map; say it before the table is installed.
+    pub fn set_scrub(&mut self, patches: &[Patch]) {
+        self.scrub = patches.to_vec();
     }
 
     /// Replaces everything with the whole table `table` (the first drain after the sim thread was made, or after a
@@ -223,6 +235,13 @@ impl PropBook {
                 fell: v.fell,
                 fell_tick: None,
             })
+            .collect();
+        let kind_of = |id: &str| defs.get(id).map_or(0, |d| d.kind);
+        let scrub_of = kind_of(&looks.scrub.of);
+        self.bush_kinds = looks.scrub.bushes.iter().map(|b| kind_of(&b.0)).collect();
+        self.is_scrub = table
+            .iter()
+            .map(|v| v.kind == scrub_of && self.scrub.iter().any(|p| p.holds(v.cell.x, v.cell.y)))
             .collect();
         self.seen = vec![Seen::Never; self.rows.len()];
         self.anims = vec![None; self.rows.len()];
@@ -496,7 +515,17 @@ impl PropBook {
                     now: a.fall.pose_at(elapsed),
                 }
             });
-            if let Some(m) = prop_motion(roster, row, *seen, i as u32, colours, watched) {
+            // Scrub stands as bushes; broken it looks as the hedge it is.
+            if self.is_scrub[i] && matches!(seen, Seen::Standing(_)) {
+                self.motions.extend(bush_motions(
+                    roster,
+                    row,
+                    &self.bush_kinds,
+                    i as u32,
+                    colours,
+                    watched,
+                ));
+            } else if let Some(m) = prop_motion(roster, row, *seen, i as u32, colours, watched) {
                 self.motions.push(m);
             }
         }
@@ -550,6 +579,38 @@ fn best_visibility(snap: &SimSnapshot, row: &Row) -> Visibility {
         }
     }
     best
+}
+
+/// The bushes a standing scrub prop is drawn as (WP12.9-8): all have the prop's id.
+fn bush_motions<'a>(
+    roster: &'a crate::roster::Roster,
+    row: &'a Row,
+    kinds: &'a [u16],
+    index: u32,
+    colours: Option<KindColours>,
+    watched: Option<Watched>,
+) -> impl Iterator<Item = Motion> + 'a {
+    PropLooks::shipped()
+        .scrub
+        .bushes_of(row.cell.x, row.cell.y)
+        .zip(kinds)
+        .filter_map(move |(bush, &kind)| {
+            let shape = roster.prop_shape(kind, PropPiece::Standing)?;
+            let off = |v: i32| Fx::from_ratio(i64::from(v), 1000);
+            let at = Vec2::new(row.at.x + off(bush.off.0), row.at.y + off(bush.off.1));
+            let facing = Facing::new(bush.facing);
+            let (prev, now) = watched.map_or((FallPose::default(), FallPose::default()), |w| {
+                (w.prev, w.now)
+            });
+            Some(
+                Motion::from_fixed(shape, colours?.standing, at, at, facing, facing)
+                    .with_size(bush.size as f32 / 1000.0)
+                    .with_fall(prev, now)
+                    .with_id(UnitId::from_parts(PROP_SLOT_BASE + index, PROP_GENERATION))
+                    .with_structure(true)
+                    .with_no_icon(true),
+            )
+        })
 }
 
 /// The picture of prop `index`, or `None` when it is not drawn (never seen, or the roster has no look for it).

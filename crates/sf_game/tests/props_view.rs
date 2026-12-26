@@ -1150,3 +1150,24 @@ fn two_hundred_falling_trees_fit_the_particle_pool() {
         "200 falling trees of 4000 props: book update while they fall, first {first:?}, worst {worst:?}"
     );
 }
+
+/// WP12.9-8: a hedge inside a `scrub` patch is drawn as the bushes of `prop_looks.ron`, all with the prop's id; outside a
+/// patch it is the hedge.
+#[test]
+fn a_hedge_in_a_scrub_patch_is_drawn_as_bushes() {
+    let mut rig = Rig::new(demo_world(), shipped_looks());
+    let hedge = prop_index_at(&rig.world, 16, 73);
+    rig.book.set_scrub(&[sf_data::props::Patch {
+        cell: (16, 73),
+        size: (1, 1),
+    }]);
+    rig.book.install(&prop_events::table_of(&rig.world));
+    rig.book.update(&rig.snap, &rig.looks);
+    let drawn: Vec<_> = scene_motions_with(&rig.looks, &rig.snap, &rig.ghosts, Some(&rig.book))
+        .filter(|m| prop_index_of(m.id) == Some(hedge))
+        .collect();
+    assert_eq!(drawn.len(), 7);
+    let bush = |kind| rig.roster().prop_shape(kind, PropPiece::Standing);
+    assert_eq!(Some(drawn[0].shape), bush(2), "a small oak");
+    assert_eq!(Some(drawn[6].shape), bush(0), "a sapling");
+}
