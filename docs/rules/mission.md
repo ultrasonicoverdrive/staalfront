@@ -317,3 +317,17 @@ each with its failing test, is in the body of PR #187.
   runs again, so every `Message` shows again and the camera follows the `CameraTo`s of the local player,
   which for a watcher is player 0; (b) a message stands for `show_ms` of **wall clock**, so it also runs
   out while the game is paused.
+
+## Difficulty (WP12.8-9)
+
+The campaign screen has a button "Difficulty: Easy / Normal / Hard" (Normal by default, kept for the session only).
+The level is the start value of the trigger variable `difficulty` (0, 1, 2), which a mission declares **last** and never
+writes; `level_credits: [(level, player, credits)]` changes start credits. `sf_bridge::with_difficulty` sets both.
+Because nothing writes the variable, `sf_bridge` settles it before the world is made: triggers whose level condition
+fails are left out, the other level conditions, the variable and the teams nothing names are dropped. So `sf_sim` has no
+new rule or state, and a mission at Normal is the same world, checksum for checksum, as before. Triggers that only
+another level has stand at the end of the list.
+
+A game at Easy or Hard carries `difficulty_easy` / `difficulty_hard` where a match carries its AI level (the identity of
+a save, the `ai_level` of a record), so a save loads and a record replays at its own level. A save of a mission made
+before the file changed follows the usual rules check.

@@ -549,6 +549,10 @@ pub struct CampaignLook {
     pub choose: String,
     pub chosen: String,
     pub start: String,
+    /// The button that chooses the difficulty (WP12.8-9); `{level}` is a word of `difficulty_names`.
+    pub difficulty: String,
+    /// Easy, Normal, Hard.
+    pub difficulty_names: (String, String, String),
     pub prev: String,
     pub next: String,
     /// `{page}` and `{pages}`.
@@ -566,6 +570,18 @@ pub struct CampaignLook {
     pub state_weight: u8,
     pub choose_weight: u8,
     pub result: MissionResultLook,
+}
+
+impl CampaignLook {
+    /// What the player reads for `level`.
+    pub fn difficulty_name(&self, level: sf_bridge::Difficulty) -> &str {
+        let (easy, normal, hard) = &self.difficulty_names;
+        match level {
+            sf_bridge::Difficulty::Easy => easy,
+            sf_bridge::Difficulty::Normal => normal,
+            sf_bridge::Difficulty::Hard => hard,
+        }
+    }
 }
 
 /// The screen after a mission (WP12.8-6).
@@ -906,6 +922,10 @@ impl MenuLook {
         }
         if k.label_px == 0 || k.place_weight == 0 || k.state_weight == 0 || k.choose_weight == 0 {
             return Err("campaign.label_px and the weights must be above 0".into());
+        }
+        let (easy, normal, hard) = &k.difficulty_names;
+        if !k.difficulty.contains("{level}") || [easy, normal, hard].iter().any(|w| w.is_empty()) {
+            return Err("campaign.difficulty needs a {level} place and three names".into());
         }
         if e.width_px == 0 || e.label_px == 0 {
             return Err("campaign.result: width_px and label_px must be above 0".into());
@@ -1432,6 +1452,9 @@ mod tests {
     #[test]
     fn the_campaign_block_is_pinned_and_checked() {
         let k = &MenuLook::embedded().campaign;
+        assert_eq!(k.difficulty, "Difficulty: {level}");
+        let (easy, normal, hard) = &k.difficulty_names;
+        assert_eq!([&**easy, &**normal, &**hard], ["Easy", "Normal", "Hard"]);
         assert_eq!(
             [&*k.file, &*k.open, &*k.title, &*k.mission, &*k.page],
             [

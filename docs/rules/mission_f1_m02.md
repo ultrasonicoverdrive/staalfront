@@ -189,3 +189,15 @@ So the four riflemen can win by fighting alone, but not easily, and no such plan
 fight can be quicker than the sneaking script (3:41 against 5:46); it pays in men. The garrison was therefore left as it
 was. These are scripts, not players: somebody who draws single guards out or uses the four rifles better than a script
 may do better, and no hand has played the mission yet.
+
+## Difficulty (WP12.8-9)
+
+| | Easy | Normal | Hard |
+|---|---|---|---|
+| patrol | 2 riflemen | 3 riflemen | 4 riflemen |
+| sighting counts after | 4 s | 2 s | 1.5 s |
+| response team | 4 riflemen, no tank, musters 3 min | 6 riflemen, 1 tank, 90 s | 8 riflemen, 1 tank, 60 s |
+
+The alarm stays at two sightings on every level, so the messages stay true. Guards at the gates and in the yard do not
+change. The plan of the pinned win also wins on Easy (tick 6,862) and Hard (tick 6,966) without losses, and walking in
+still loses: the script never meets what differs much, so the levels are felt by a player who is seen or fights.

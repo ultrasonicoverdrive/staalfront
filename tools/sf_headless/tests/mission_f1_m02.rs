@@ -721,6 +721,15 @@ fn the_mission_loads_checks_and_is_what_the_design_asks_for() {
                 1,
                 vec![line("rifleman", 6), line("light_tank", 1)]
             ),
+            // The teams of the other levels (WP12.8-9).
+            ("patrol_easy", 1, vec![line("rifleman", 2)]),
+            ("response_easy", 1, vec![line("rifleman", 4)]),
+            ("patrol_hard", 1, vec![line("rifleman", 4)]),
+            (
+                "response_hard",
+                1,
+                vec![line("rifleman", 8), line("light_tank", 1)]
+            ),
         ]
     );
     assert_eq!(
@@ -1721,5 +1730,29 @@ fn print_the_commands_of_the_pinned_games() {
         let text = format!("{head}    commands: [\n{}\n    ],\n)\n", lines.join("\n"));
         std::fs::write(&path, &text).unwrap();
         run_scenario(name, &Scenario::load_text(&path, &text).unwrap());
+    }
+}
+
+/// WP12.8-9: the plan of the pinned win also wins on Easy and on Hard, through the record's path (`ai_level`), and
+/// the walk past the west gate still loses.
+#[test]
+fn every_level_is_won_by_sneaking_and_lost_by_walking_in() {
+    use sf_bridge::Difficulty::{Easy, Hard};
+    for level in [Easy, Hard] {
+        let at = |plan: fn(&mut Play)| {
+            let mut p = Play::new(shipped::game_at(&mission_path(), true, level));
+            plan(&mut p);
+            p
+        };
+        let win = at(sneak_in);
+        println!(
+            "{level:?}: {:?} at {}, alarm {}, losses {:?}",
+            win.verdict(),
+            win.tick(),
+            win.variable("alarm_level"),
+            win.losses()
+        );
+        assert_eq!(win.verdict(), Some(Verdict::Won(P0)), "{level:?}");
+        assert_eq!(at(walk_in).verdict(), Some(Verdict::Won(P1)), "{level:?}");
     }
 }

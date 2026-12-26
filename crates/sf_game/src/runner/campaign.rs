@@ -90,8 +90,9 @@ impl Runner {
             .get(index)
             .and_then(|m| m.mission.as_deref())
             .map(|m| campaign_list::file_of(m, sf_engine::AssetRoot::resolve().root()));
+        let level = self.menu.difficulty().tag();
         let started =
-            file.is_some_and(|file| self.begin_with(Some(Scene::Match), None, Some(file)));
+            file.is_some_and(|file| self.begin_with(Some(Scene::Match), level, Some(file)));
         // Without a ground the start menu says that already.
         if !started && self.start.error.is_none() {
             self.menu.open_start();
@@ -163,6 +164,13 @@ impl Runner {
                     unsaved: won && self.campaign.progress.trouble() == Some(Trouble::Unsaved),
                 };
                 self.mission_end = EndStage::Shown;
+                // "Continue" goes on at the level that was played, also after a load.
+                let played = self.options.ai_level.as_deref();
+                self.menu.set_difficulty(
+                    played
+                        .and_then(sf_bridge::Difficulty::from_tag)
+                        .unwrap_or_default(),
+                );
                 let out = self.menu.open_mission_result(end);
                 self.apply_to_game(out);
             }

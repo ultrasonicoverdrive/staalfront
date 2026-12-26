@@ -263,6 +263,9 @@ description's reserve (one more for the heading, two for the text) on every page
 (`campaign_list::rows`; only missions that are not locked are read, once when the screen opens.) Today F1-M01 and F1-M02 have a mission file ([`mission_f1_m01.md`](mission_f1_m01.md),
 [`mission_f1_m02.md`](mission_f1_m02.md)); the other eight say "Not built yet".
 
+**Difficulty** (WP12.8-9, `mission.md`): a button beside Start cycles Easy, Normal and Hard; Normal is the default and
+plays as before. "Continue" of a result goes on at the level that was played.
+
 **Start** plays the mission file as `--match <file>` would, with no computer level (`Runner::start_mission`, then `Runner::play_mission`, then `begin_with`). A mission that
 does not start after all brings the list back, which says "This mission cannot be played". **The place of the briefing is `Runner::start_mission`**: a later
 package plays the script there and calls `play_mission` at its end. Start and Continue go through it, Try again does not.

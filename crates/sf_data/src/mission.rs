@@ -565,6 +565,15 @@ pub struct Objective {
     pub variable: String,
 }
 
+/// The credits of one player at one level: 0 Easy, 1 Normal, 2 Hard.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LevelCredits {
+    pub level: u8,
+    pub player: u8,
+    pub credits: u64,
+}
+
 /// The file as written.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -611,6 +620,10 @@ pub struct MissionDef {
     /// Presentation only: no rule of the simulation reads it.
     #[serde(default)]
     pub roster: Vec<String>,
+    /// The start credits that a level of the mission changes (WP12.8-9, `docs/rules/mission.md`); the game reads
+    /// them through `sf_bridge::with_difficulty`.
+    #[serde(default)]
+    pub level_credits: Vec<LevelCredits>,
 }
 
 /// The names a reference can point at.

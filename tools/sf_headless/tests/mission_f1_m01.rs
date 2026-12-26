@@ -303,7 +303,7 @@ fn the_round_through_the_base_reaches_every_place_for_a_barracks() {
         .map(|i| zone_middle(&def, &format!("sweep_{i}")))
         .collect();
     let rounds: Vec<Vec<At>> = def.teams.iter().map(|t| round_of(&def, t)).collect();
-    assert_eq!(rounds, [zones.clone(), zones], "each team, every place");
+    assert_eq!(rounds, vec![zones; 5], "each team, every place");
     // No structure stands on a prop, a hedge that infantry walks through among them.
     let open = g.open("tracked", &[]);
     for at in rounds.iter().flatten() {
@@ -500,6 +500,10 @@ fn the_numbers_of_the_mission_are_those_of_the_document() {
         [
             ("patrol", 1, group(PATROL.0, PATROL.1)),
             ("raid", 1, group(RAID.0, RAID.1)),
+            // The teams of the other levels (WP12.8-9).
+            ("patrol_easy", 1, vec![("rifleman".to_string(), 4)]),
+            ("patrol_hard", 1, group(6, 1)),
+            ("followup", 1, vec![("rifleman".to_string(), 4)]),
         ]
     );
     // The camp stands in the junction, the player's start in its own zone.
@@ -1753,4 +1757,52 @@ fn print_the_commands_of_the_pinned_game() {
     let head = text.split("    commands: [").next().unwrap();
     let text = format!("{head}    commands: [\n{}\n    ],\n)\n", lines.join("\n"));
     run_scenario("with these", &Scenario::load_text(&path, &text).unwrap());
+}
+
+// --- Difficulty (WP12.8-9) -----------------------------------------------------------------------------------
+
+fn at_level(level: sf_bridge::Difficulty) -> Play {
+    Play::new(shipped::game_at(&mission_path(), true, level))
+}
+
+/// On Easy and Hard (Normal is the test above) the ordinary player still wins, and doing nothing still loses.
+#[test]
+fn every_level_can_be_won_and_is_lost_by_doing_nothing() {
+    for level in [sf_bridge::Difficulty::Easy, sf_bridge::Difficulty::Hard] {
+        let mut p = at_level(level);
+        let c = play(&mut p, ORDINARY, BOUND);
+        println!("{}", report(&format!("{level:?}"), &p, &c));
+        assert_eq!(p.verdict(), Some(Verdict::Won(P0)), "{level:?}");
+        let mut idle = at_level(level);
+        while idle.verdict().is_none() && idle.g.world.tick().0 < BOUND {
+            idle.step(&[]);
+        }
+        println!("{level:?} idle at {}", idle.g.world.tick().0);
+        assert_eq!(idle.verdict(), Some(Verdict::Won(P1)), "{level:?}");
+    }
+}
+
+/// The patrol of each level: when it comes and who is in it, and the credits.
+#[test]
+fn the_level_sets_the_patrol_and_the_credits() {
+    use sf_bridge::Difficulty::{Easy, Hard, Normal};
+    for (level, ticks, riflemen, tanks) in [(Easy, 7_800, 4, 0), (Hard, 4_800, 6, 1)] {
+        let mut p = at_level(level);
+        let count = |p: &Play, role: &str| owned(&p.g.world, P1, p.kind(role)).len();
+        let (r0, t0) = (count(&p, "rifleman"), count(&p, "light_tank"));
+        p.run(ticks - p.g.world.tick().0);
+        assert_eq!(count(&p, "rifleman"), r0, "{level:?}");
+        p.run(2);
+        assert_eq!(
+            (count(&p, "rifleman") - r0, count(&p, "light_tank") - t0),
+            (riflemen, tanks),
+            "{level:?}"
+        );
+    }
+    let def = shipped::read_match(&mission_path());
+    let credits = |level| sf_bridge::with_difficulty(&def, level).players[0].credits;
+    assert_eq!(
+        (credits(Easy), credits(Normal), credits(Hard)),
+        (3500, 3000, 3000)
+    );
 }

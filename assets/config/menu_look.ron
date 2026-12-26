@@ -199,6 +199,8 @@
         choose: "Choose",
         chosen: "Chosen",
         start: "Start",
+        difficulty: "Difficulty: {level}",
+        difficulty_names: ("Easy", "Normal", "Hard"),
         prev: "Previous",
         next: "Next",
         page: "Page {page} of {pages}",

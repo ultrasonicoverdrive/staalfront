@@ -251,6 +251,10 @@ fn ais_reading(
 /// Only the profile name changes: the match file, its seed and its objects are the same, so the world is the
 /// one the file makes and the level's own numbers are the whole difference.
 pub fn with_level(def: &MissionDef, level: &str) -> Result<MissionDef, String> {
+    // WP12.8-9: a campaign mission's level travels where the AI level of a match does.
+    if let Some(difficulty) = sf_bridge::Difficulty::from_tag(level) {
+        return Ok(sf_bridge::with_difficulty(def, difficulty));
+    }
     let levels = AiLevels::embedded();
     let Some(level) = levels.find(level) else {
         return Err(format!(

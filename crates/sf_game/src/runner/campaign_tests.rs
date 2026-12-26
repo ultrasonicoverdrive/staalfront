@@ -646,3 +646,40 @@ fn try_again_does_not_play_the_briefing_again() {
     assert!(r.briefing.playing.is_none() && !r.pristine);
     assert_eq!(r.options.match_file, Some(Some(PathBuf::from(&won))));
 }
+
+/// WP12.8-9: the level of the campaign screen reaches the mission; a save keeps it and loads into a session that is at
+/// another level, and Normal carries no tag.
+#[test]
+fn the_chosen_difficulty_starts_the_mission_and_stays_with_its_save() {
+    use sf_bridge::Difficulty::{Easy, Hard, Normal};
+    let dir = scratch("campaign_difficulty");
+    let mut r = runner("--menu start");
+    r.menu.open_start();
+    r.campaign.progress = ProgressStore::new(Some(progress_file(&dir)));
+    click(&mut r, Item::OpenCampaign);
+    assert_eq!(r.menu.difficulty(), Normal);
+    for level in [Hard, Easy] {
+        click(&mut r, Item::CycleDifficulty);
+        assert_eq!(r.menu.difficulty(), level);
+    }
+    click(&mut r, Item::StartMission);
+    r.end_briefing();
+    let tag = |r: &Runner| r.save_identity.as_ref().and_then(|i| i.ai_level.clone());
+    assert_eq!(tag(&r).as_deref(), Some("difficulty_easy"));
+    step_to(&mut r, 20);
+    let credits = |r: &Runner| r.snap.credits_of(crate::commands::LOCAL_PLAYER);
+    assert_eq!(credits(&r), Some(3500));
+    let file = dir.join("easy.sfsave");
+    save_now(&mut r, &file).unwrap();
+    // Another game at Normal, over which the save is loaded.
+    let mission = sf_engine::AssetRoot::resolve()
+        .root()
+        .join("missions/f1_m01.ron");
+    let mut other = runner(&format!("--match {}", mission.display()));
+    assert_eq!(tag(&other), None);
+    step_to(&mut other, 1);
+    assert_eq!(credits(&other), Some(3000));
+    other.load(&file).unwrap();
+    assert_eq!(tag(&other).as_deref(), Some("difficulty_easy"));
+    assert_eq!(credits(&other), Some(3500));
+}

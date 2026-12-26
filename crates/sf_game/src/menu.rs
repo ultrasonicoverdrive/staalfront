@@ -83,6 +83,8 @@ pub enum Item {
     PickMission(usize),
     /// Show this page of the missions.
     MissionsPage(usize),
+    /// The next difficulty of the campaign missions, wrapping round (WP12.8-9).
+    CycleDifficulty,
     /// "Start" of the campaign screen: the chosen mission.
     StartMission,
     /// "Continue" of the result screen: the next mission, or the list when there is none to play.
@@ -486,6 +488,8 @@ pub struct Menu {
     maps_page: Option<usize>,
     /// The campaign as the game handed it over when its screen opened (WP12.8-6): its title and its missions.
     campaign_title: String,
+    /// The level the campaign's missions start at (WP12.8-9); for this session only.
+    difficulty: sf_bridge::Difficulty,
     missions: Vec<MissionRow>,
     /// The mission the player chose on the screen; `None` = the one it opens with ([`Menu::chosen_mission`]).
     mission_pick: Option<usize>,
@@ -532,6 +536,7 @@ impl Menu {
             maps: Vec::new(),
             maps_page: None,
             campaign_title: String::new(),
+            difficulty: sf_bridge::Difficulty::Normal,
             missions: Vec::new(),
             mission_pick: None,
             missions_page: None,
@@ -774,6 +779,14 @@ impl Menu {
         self.progress_trouble = trouble;
     }
 
+    pub fn difficulty(&self) -> sf_bridge::Difficulty {
+        self.difficulty
+    }
+
+    pub fn set_difficulty(&mut self, level: sf_bridge::Difficulty) {
+        self.difficulty = level;
+    }
+
     pub fn mission_rows(&self) -> &[MissionRow] {
         &self.missions
     }
@@ -983,6 +996,10 @@ impl Menu {
                 }
             }
             Item::NextMission => Vec::new(),
+            Item::CycleDifficulty => {
+                self.difficulty = self.difficulty.next();
+                Vec::new()
+            }
             Item::CycleAiLevel => {
                 let next = AiLevels::embedded().next_after(self.ai_level()).to_owned();
                 self.settings.ai_level = Some(next);
@@ -1494,6 +1511,13 @@ impl Menu {
                 Control::new(&k.start, Item::StartMission)
                     .lit(startable)
                     .disabled_if(!startable),
+                Control::new(
+                    fill(
+                        &k.difficulty,
+                        &[("level", k.difficulty_name(self.difficulty))],
+                    ),
+                    Item::CycleDifficulty,
+                ),
                 Control::new(&self.look.words.back, Item::Back),
             ],
             preview: None,
@@ -1613,10 +1637,12 @@ impl Menu {
         let info = row.info.as_ref().map_or_else(
             || w.saves_no_info.clone(),
             |i| {
-                let level = i
-                    .ai_level
-                    .as_deref()
-                    .map_or(w.saves_no_ai.as_str(), |l| w.ai_level_name(l));
+                let level = i.ai_level.as_deref().map_or(w.saves_no_ai.as_str(), |l| {
+                    sf_bridge::Difficulty::from_tag(l).map_or_else(
+                        || w.ai_level_name(l),
+                        |d| self.look.campaign.difficulty_name(d),
+                    )
+                });
                 fill(
                     &w.saves_info,
                     &[

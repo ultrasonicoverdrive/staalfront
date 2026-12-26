@@ -693,6 +693,137 @@ pub fn mission_rules(
     Ok(rules)
 }
 
+/// The trigger variable that holds the level of a campaign mission (WP12.8-9, `docs/rules/mission.md`). Its start
+/// value is the level; a mission that has it declares it **last** and never writes it.
+pub const DIFFICULTY_VARIABLE: &str = "difficulty";
+
+/// The level of a campaign mission. Its number is the start value of [`DIFFICULTY_VARIABLE`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Difficulty {
+    Easy,
+    #[default]
+    Normal,
+    Hard,
+}
+
+impl Difficulty {
+    pub fn value(self) -> i32 {
+        match self {
+            Difficulty::Easy => 0,
+            Difficulty::Normal => 1,
+            Difficulty::Hard => 2,
+        }
+    }
+
+    pub fn next(self) -> Difficulty {
+        match self {
+            Difficulty::Easy => Difficulty::Normal,
+            Difficulty::Normal => Difficulty::Hard,
+            Difficulty::Hard => Difficulty::Easy,
+        }
+    }
+
+    /// The name a game at this level carries where a match carries its AI level (the save's identity, a record's
+    /// `ai_level`). `None` for Normal, so a game at Normal is written as before levels existed.
+    pub fn tag(self) -> Option<&'static str> {
+        match self {
+            Difficulty::Easy => Some("difficulty_easy"),
+            Difficulty::Normal => None,
+            Difficulty::Hard => Some("difficulty_hard"),
+        }
+    }
+
+    pub fn from_tag(tag: &str) -> Option<Difficulty> {
+        [Difficulty::Easy, Difficulty::Hard]
+            .into_iter()
+            .find(|d| d.tag() == Some(tag))
+    }
+}
+
+/// `def` at `level`: the start value of [`DIFFICULTY_VARIABLE`] and the credits of `level_credits`. A mission
+/// without the variable plays the same at every level but for those credits.
+pub fn with_difficulty(
+    def: &sf_data::mission::MissionDef,
+    level: Difficulty,
+) -> sf_data::mission::MissionDef {
+    let mut def = def.clone();
+    for v in &mut def.variables {
+        if v.name == DIFFICULTY_VARIABLE {
+            v.start = level.value();
+        }
+    }
+    for c in &def.level_credits {
+        if i32::from(c.level) == level.value() {
+            for p in def.players.iter_mut().filter(|p| p.id == c.player) {
+                p.credits = c.credits;
+            }
+        }
+    }
+    def
+}
+
+/// The triggers of `def` as the level it is at leaves them. Nothing writes the level, so it is settled before the
+/// world is made: a trigger whose level condition fails is left out, the conditions that hold are dropped, and so are
+/// the variable and the teams nothing names any more. A mission at Normal is then the same world, checksum for
+/// checksum, as the one without levels. A file whose variable is not last, or is written, is left as it is.
+fn settled(
+    def: &sf_data::mission::MissionDef,
+) -> std::borrow::Cow<'_, sf_data::mission::MissionDef> {
+    use sf_data::mission as m;
+    use std::borrow::Cow;
+    let Some(level) = def
+        .variables
+        .last()
+        .filter(|v| v.name == DIFFICULTY_VARIABLE)
+        .map(|v| v.start)
+    else {
+        return Cow::Borrowed(def);
+    };
+    let written = def.triggers.iter().flat_map(|t| &t.actions).any(|a| {
+        matches!(a, m::Action::SetVariable { variable, .. } | m::Action::AddVariable { variable, .. }
+            if variable == DIFFICULTY_VARIABLE)
+    });
+    if written {
+        return Cow::Borrowed(def);
+    }
+    let holds = |c: &m::Condition| match c {
+        m::Condition::VariableIs { variable, value } if variable == DIFFICULTY_VARIABLE => {
+            Some(level == *value)
+        }
+        m::Condition::VariableAtLeast { variable, value } if variable == DIFFICULTY_VARIABLE => {
+            Some(level >= *value)
+        }
+        m::Condition::VariableAtMost { variable, value } if variable == DIFFICULTY_VARIABLE => {
+            Some(level <= *value)
+        }
+        _ => None,
+    };
+    let mut out = def.clone();
+    out.variables.pop();
+    out.triggers
+        .retain(|t| t.conditions.iter().all(|c| holds(c) != Some(false)));
+    for t in &mut out.triggers {
+        t.conditions.retain(|c| holds(c).is_none());
+    }
+    let triggers = &out.triggers;
+    out.teams.retain(|team| {
+        let name = &team.name;
+        triggers.iter().any(|t| {
+            t.actions.iter().any(|a| {
+                matches!(a, m::Action::SpawnTeam { team, .. } | m::Action::DisbandTeam { team }
+                    if team == name)
+            }) || t
+                .events
+                .iter()
+                .any(|e| matches!(e, m::Event::TeamDestroyed { team } if team == name))
+                || t.conditions
+                    .iter()
+                    .any(|c| matches!(c, m::Condition::TeamAlive { team } if team == name))
+        })
+    });
+    Cow::Owned(out)
+}
+
 /// The names of the named objects of a mission, in the order [`mission_triggers`] numbers them: player
 /// after player, object after object, as in the file. The index of a name here is the object index of
 /// the trigger rules.
@@ -726,6 +857,7 @@ pub fn mission_triggers(
     use sf_data::mission as m;
     use sf_sim::triggers as t;
 
+    let def = &*settled(def);
     let object_names = mission_object_names(def);
     if def.zones.is_empty()
         && def.variables.is_empty()
@@ -1020,6 +1152,8 @@ pub fn refuse_unbound_objects(world: &sf_sim::World, names: &[String]) -> Result
 /// [`sf_sim::triggers::Action::Message`] and of [`sf_sim::triggers::TriggerNote::Message`]. The texts
 /// are not in the simulation: only the index is hashed.
 pub fn mission_messages(def: &sf_data::mission::MissionDef) -> Vec<String> {
+    let settled = settled(def);
+    let def = &*settled;
     def.triggers
         .iter()
         .flat_map(|t| t.actions.iter())
