@@ -220,7 +220,6 @@ fn the_counts_are_pinned() {
         ("m3", [126, 128, 140, 202, 34, 2, 2, 2, 0, 32]),
         ("m4", [172, 152, 194, 106, 66, 2, 2, 2, 6, 102]),
         ("m5", [134, 264, 184, 118, 64, 2, 2, 2, 0, 30]),
-        ("m6", [530, 690, 890, 418, 130, 8, 6, 2, 66, 590]),
         ("m7", [616, 908, 804, 480, 270, 12, 12, 12, 18, 214]),
     ];
     let maps = Committed::all();
@@ -265,7 +264,7 @@ fn a_symmetric_map_has_symmetric_props() {
             assert!(c.objects.contains(&turned), "{}: {starts:?}", c.name);
         }
     }
-    assert_eq!(symmetric, 6, "m2 to m7");
+    assert_eq!(symmetric, 5, "m2, m3, m4, m5 and m7");
     // The tool refuses the word for a map that is not.
     let rules = load_rules(&assets()).unwrap();
     let m1 = MapRule {
@@ -383,7 +382,7 @@ fn every_route_stays_open_for_the_widest_vehicle() {
             bare.retain(ore);
             let never = match c.name.as_str() {
                 "m3" | "m5" => 2,
-                "m4" | "m6" => 4,
+                "m4" => 4,
                 "m7" => 20,
                 _ => 0,
             };
@@ -424,7 +423,7 @@ fn every_route_stays_open_for_the_widest_vehicle() {
 #[test]
 fn the_tool_keeps_its_routes_clear() {
     let rules = load_rules(&assets()).unwrap();
-    for (rule, routes) in rules.maps.iter().zip([8, 7, 12, 14, 11, 32, 37]) {
+    for (rule, routes) in rules.maps.iter().zip([8, 7, 12, 14, 11, 37]) {
         let done = scatter(&assets(), &rules, rule).unwrap();
         let c = Committed::of(rule);
         assert_eq!(done.routes.len(), routes, "{}", rule.map);
@@ -571,7 +570,6 @@ fn the_shipped_rules_are_pinned() {
             ("m3", 11_513, Symmetry::HalfTurn, 1000),
             ("m4", 11_524, Symmetry::MirrorNorthSouth, 1000),
             ("m5", 11_515, Symmetry::HalfTurn, 1000),
-            ("m6", 11_516, Symmetry::HalfTurn, 200),
             ("m7", 11_517, Symmetry::HalfTurn, 1000)
         ]
     );

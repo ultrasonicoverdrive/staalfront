@@ -208,8 +208,8 @@ never a unit, a config value or the computer player: per candidate 16 games, the
 versions of the drawing, `m4` 60, `m5` 252. `m3` was short of candidates that leave few games undecided.
 
 **Before the outlines** (WP15.1b-1, site 0 share on its fresh seed 1001): `m3` 52.2 % (16 undecided), `m4` 54.3 %
-(3), `m5` 44.5 % (18). `m5` had been accepted at that value (24-12-2026). All three maps are measured again once the
-props (trees, hedges, farms; WP11.14g) stand on them; `m3` to `m5` have none yet.
+(3), `m5` 44.5 % (18). `m5` had been accepted at that value (24-12-2026). All three have props since WP15.1f; see
+"With props (WP15.1f)" for the measurement with them.
 
 ## m6 and m7: fairness, length and cost
 
@@ -296,7 +296,8 @@ target/release/sf_headless tournament assets/matches/<map>_duel.ron --games 200 
 
 ## With props (WP15.1f)
 
-The `_ai` matches name `props.ron` ([`props.md`](props.md)); the `_duel` files do not. Measured with a scratch copy of
+The `_ai` matches of `m3`, `m4`, `m5` and `m7` name `props.ron` ([`props.md`](props.md)); `m6_ai` and the `_duel`
+files do not. Measured with a scratch copy of
 the duel file that names the props, `--profiles normal,normal`, seeds 3002, 458758, 777 and 999; the share is of the
 decided games.
 
@@ -305,12 +306,12 @@ decided games.
 | m3 | 800 | 323 : 435 | 42.6 % | 42 | 47.6 % |
 | m4 | 600 (no seed 3002) | 302 : 291 | 50.9 % | 7 | 58.1 % (200 games) |
 | m5 | 800 | 347 : 369 | 48.5 % | 84 | 52.7 % |
-| m6 | 408 | 228 : 152 | 60.0 % | 28 | 48.8 % |
+| m6 (not shipped) | 408 | 228 : 152 | 60.0 % | 28 | 48.8 % |
 | m7 | 800 | 415 : 364 | 53.3 % | 21 | 48.7 % |
 
-`m3` and `m6` are outside the 45 to 55 % target above; `m6` is the farther one. `m6` is very sensitive to props: a full
-scatter (the numbers of the other maps) gave site 0 89.2 % of 557 decided games, so it has a thin scatter (`seeded: 200`)
-and woods, farms and fields by hand round the border.
+`m3` is outside the 45 to 55 % target above; this is accepted for now. `m6` has no props: it is very sensitive to them.
+A full scatter (the numbers of the other maps) gave site 0 89.2 % of 557 decided games, and the thin scatter with
+woods, farms and fields by hand round the border, the row above, still 60.0 %. It stays bare for now.
 
 ## Gaps
 

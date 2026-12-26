@@ -1150,13 +1150,7 @@ impl<'a> Scatter<'a> {
                 self.put(sides[side], x0 + x, y0 + y, along, false);
             }
         }
-        // A plot placed by hand may lie over a road or rock: that ground is not ploughed.
-        let grass = (y0 + 1..y0 + h - 1).all(|y| {
-            (x0 + 1..x0 + w - 1).all(|x| {
-                self.on(x, y) && self.rules.ground.contains(&self.ground.names[self.i(x, y)])
-            })
-        });
-        if ploughed && grass {
+        if ploughed {
             // From gate to gate: a plough turns as seldom as it can, and drives in where the hedge is open.
             self.ploughed
                 .push(((x0 + 1, y0 + 1), (w - 2, h - 2), gates_west_east));
