@@ -147,7 +147,7 @@ pub struct AnimBook {
     look: AnimLook,
     /// Seconds of one tick.
     tick_seconds: f64,
-    /// By shape (`u8`): the clips of its model, `None` for a rigid one. Set by `sync_models`.
+    /// By shape: the clips of its model, `None` for a rigid one. Set by `sync_models`.
     caps: Vec<Option<Caps>>,
     models_revision: Option<u64>,
     active: bool,

@@ -18,7 +18,15 @@ fn scenario() -> Scenario {
     Scenario::load(&scenario_path("ai_raid.ron")).unwrap()
 }
 
+/// The committed v6 file with its host version put to the one this build reads: since WP13.1g the file as
+/// committed (host version 2) is refused, so the world migration is tested with only those four bytes changed.
 fn v6_file() -> Vec<u8> {
+    let raw = v6_fixture();
+    assert_eq!(body_of(&raw, b'H')[..4], 2u32.to_le_bytes());
+    edited(&raw, b'H', |h| h[0] = 3)
+}
+
+fn v6_fixture() -> Vec<u8> {
     std::fs::read(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/ai_raid_970_v6.sfsave"),
@@ -125,6 +133,13 @@ fn the_migrated_older_worlds_are_the_v9_world_of_the_same_tick() {
     );
     assert!(matches!(migrate(&v9_world), Ok(Cow::Borrowed(_))));
     assert_eq!((OLDEST_FORMAT, FORMAT_VERSION), (6, 9));
+}
+
+/// The committed v6 file is refused since WP13.1g: its host section is version 2.
+#[test]
+fn the_v6_file_as_committed_is_refused_for_its_host_version() {
+    let e = load(&v6_fixture()).map(|_| ()).unwrap_err();
+    assert_eq!(e.to_string(), "host format 2, this build reads 3");
 }
 
 /// (b) The v6 file loads (its header keeps world format 6), resumes to the scenario's `.expected` pin, and saved

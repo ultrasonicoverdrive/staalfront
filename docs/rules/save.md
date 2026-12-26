@@ -1247,7 +1247,7 @@ savefile::load(bytes: &[u8], expected: &Identity, fresh: World, fresh_ais: Vec<A
 | section `W` | the bytes of `World::save`, whole |
 | section `A` | count `u8`, then per AI ascending by player: player `u8`, the bytes of `Ai::save` (a `u32` length in front) |
 | section `L` | count `u32`, then per command: `arrived` `u64`, `effective` `u64`, player `u8`, the command (`save::write_command`, tags pinned above) |
-| section `H` | host version `u32` (**2**), then a byte run: the host state, the ghosts and the camera of a game (`sf_game::save_host`, "Saving and loading in the game" below), empty for a scenario. Version 1 (13.1e-1, always empty) is refused like any other version |
+| section `H` | host version `u32` (**3**), then a byte run: the host state, the ghosts and the camera of a game (`sf_game::save_host`, "Saving and loading in the game" below), empty for a scenario. Versions 1 (13.1e-1, always empty) and 2 (13.1e-3, a ghost's shape in one byte) are refused like any other version |
 | trailer | `u64` FNV-1a 64 over every byte before it |
 
 Text is a `u32` length and UTF-8 bytes. The kind, the section tags and the versions are pinned by
@@ -1271,7 +1271,7 @@ Text is a `u32` length and UTF-8 bytes. The kind, the section tags and the versi
    (`OtherMatch("AI players")`), each `Ai::restore` against the **restored** world (`Ai(player, SaveError)`).
 6. Section `L`: every command readable, `arrived <= effective`, `arrived <=` the save tick, ascending by
    `arrived` (each its own `Log` message).
-7. Section `H`: host version 2 (`Version { what: "host" }`: "host format 1, this build reads 2"); its bytes are
+7. Section `H`: host version 3 (`Version { what: "host" }`: "host format 2, this build reads 3"); its bytes are
    handed back, and the game reads them (`save_host::decode`).
 8. Nothing between the last section and the trailer (`TrailingBytes`); a section with bytes left over or the
    wrong tag is `Malformed` (only a hand-made file with a matching hash gets there).
@@ -1392,7 +1392,7 @@ in the log would lose the second. The record of a game that was saved, loaded an
   the save points) through save files every 97 ticks, its log replayed, and resumed from tick 970 with
   `run::resume` to the recording's checksum.
 * `ai_raid_resumed_from_a_save_file_ends_on_its_pin`; the pinned file (`ai_raid` at tick 970: format 7 was 55,301
-  bytes, FNV-1a 64 of the whole file `0x1a3c_ef48_9de9_23fe` in format 7 (WP10.2c to WP11.13), then 55,306 bytes, `0xe32a_5e8b_0287_658e` in format 8 (WP11.14d to WP12.8-2), now 55,306 bytes, `0x51fa_a5d4_37d0_f5e0` in format 9; in format 6 it was 55,296 bytes,
+  bytes, FNV-1a 64 of the whole file `0x1a3c_ef48_9de9_23fe` in format 7 (WP10.2c to WP11.13), then 55,306 bytes, `0xe32a_5e8b_0287_658e` in format 8 (WP11.14d to WP12.8-2), 55,306 bytes, `0x51fa_a5d4_37d0_f5e0` in format 9 with host version 2 (the value in `PINNED` since host version 3: "WP13.1g"); in format 6 it was 55,296 bytes,
   `0xb055_9a31_a09b_10d1`, re-pinned in WP10.2c with the cause measured in
   `the_v9_file_is_the_v6_file_with_the_versions_and_two_empty_sections`: the v6 file with only the world format
   6 -> 9 (world header and the copy in `I`), the section count 15 -> 17 and the empty `T` and `p` appended, hashed
@@ -1440,11 +1440,11 @@ holds. Each save is printed ("save: tick T to FILE (N bytes): sim thread X ms, f
 log's `saves` (`HitchLog::saved`: frame, tick, bytes, `sim_ms` = `SaveParts::took`, `file_ms` = building and
 writing the file), slow frame or not.
 
-**Section `H`, host version 2** (`crates/sf_game/src/save_host.rs`, little-endian):
+**Section `H`, host version 3** (`crates/sf_game/src/save_host.rs`, little-endian):
 
 | Part | Content |
 |---|---|
-| ghosts | `u32` count, then per ghost ascending by id: `u32` index, `u32` generation, `u16` kind, `u8` owner, `u32` anchor x, `u32` anchor y, `u8` width, `u8` height, `i64` x and `i64` y (raw fixed point), `u8` facing, `u8` stage (0 intact, 1 damaged, 2 heavy), `u8` shape |
+| ghosts | `u32` count, then per ghost ascending by id: `u32` index, `u32` generation, `u16` kind, `u8` owner, `u32` anchor x, `u32` anchor y, `u8` width, `u8` height, `i64` x and `i64` y (raw fixed point), `u8` facing, `u8` stage (0 intact, 1 damaged, 2 heavy), `u16` shape |
 | camera | `u64` focus x, `u64` focus y, `u64` zoom: the bits of each `f64` |
 
 The ghosts are the whole `GhostBook` at the moment the file is built (structures of the other side the player
@@ -1461,7 +1461,7 @@ only: nothing of it enters the world or its checksum. Refused without a panic: a
 twice, an unknown stage, a focus that is not finite, a zoom outside 0..=1, bytes after the camera (each with its
 message, `the_layout_and_the_stage_codes_are_pinned`, `cuts_and_changed_bytes_are_refused_without_a_panic`,
 `what_cannot_be_a_host_state_is_refused`); another host version is refused by the container before that ("host
-format 1, this build reads 2", `a_damaged_or_unknown_host_section_is_refused`).
+format 1, this build reads 3", `a_damaged_or_unknown_host_section_is_refused`).
 
 **Loading** is the restart path, not a message to the running thread (`Runner::load(path)`, `Runner::load_with`,
 and at the start `runner::prepare_load` from `sf_game::run`):
@@ -2063,3 +2063,21 @@ are as before and every earlier save loads; a world with the event could not exi
 Restore checks: the length at most `seen_for + 1` and at most the tick, the last tick before the saved tick
 (`a detection state that does not fit its event`), and at rest before the first evaluation. The list of unit hits of
 a tick is not state: the trigger stage of the same step reads it.
+
+## WP13.1g: the shape of a ghost in two bytes
+
+A ghost's shape is a `u16` in section `H`, so `HOST_VERSION` is **3**. The roster no longer stops at 255 shapes for
+the roles (past that the game fell back to shapes only and every unit lost its model); the only bound is the style's
+`sf_render::MAX_SHAPES` (1024), for roles, variants, models and ruins together
+(`the_roster_builds_past_255_shapes_up_to_the_style_limit`; a shape of 265 reads back in
+`the_host_state_reads_back_as_it_was_written`).
+
+**For the player.** Every save file made with host version 2 is refused ("host format 2, this build reads 3"): quick
+saves, autosaves, `--save-at` files and replays of save files, `last_match.sfsg` included. That also covers files of
+world formats 6 to 9 made by earlier builds: the world migration ("Migration" above) still works on their world
+section, but the file is refused at section `H`. The committed v6 fixture is therefore loaded with only its host
+version changed (`the_v6_file_as_committed_is_refused_for_its_host_version`).
+
+**Pin.** `PINNED` in `save_game.rs` moved from (55_306, `0x51fa_a5d4_37d0_f5e0`); the only changed byte before the
+trailer is the host version, and with it put back the old value comes back
+(`the_host_2_pin_comes_back_when_the_version_is_put_back`). `.expected` files and checksums did not move.
