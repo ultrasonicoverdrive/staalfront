@@ -1,0 +1,19 @@
+// Neutral players in the simulation (WP12.9-2, docs/rules/targeting.md): `trigger_hold` with the match file
+// `mission_neutral.ron`, which has two riflemen two cells apart, one of player 0 and one of the neutral
+// player 2. Neither fires: both keep their full hit points, and the checksum covers the neutral list.
+// Slots: 0 player 0's construction centre, 1 its rifleman, 2 player 1's centre, 3 the neutral rifleman.
+Scenario(
+    name: "trigger_neutral",
+    seed: 458758,
+    map: (width: 96, height: 96),
+    map_name: Some("m1"),
+    unit_defs: Some("trigger_hold_defs"),
+    match_file: Some("mission_neutral.ron"),
+    buildings: true,
+    combat: true,
+    targeting: true,
+    destruction: true,
+    vision: Some((legacy_sight_milli: 5000, acquire_needs_sight: true)),
+    ticks: 700,
+    commands: [],
+)

@@ -46,6 +46,7 @@ fn the_final_checksums_are_the_pinned_values() {
         "trigger_ford",
         "trigger_actions",
         "trigger_teams",
+        "trigger_neutral",
     ] {
         let s = scenario(name);
         let outcome = run(&s, &RunOptions::for_scenario(&s)).unwrap();
@@ -522,6 +523,21 @@ fn teams_a_patrol_comes_walks_fights_and_a_follow_up_comes() {
     assert!(alive(&w, 11));
     // Nine fell: the patrol's four and the reserve's five.
     assert_eq!(w.tally_of(P1).losses, 9);
+}
+
+#[test]
+fn a_neutral_rifleman_and_the_one_next_to_it_never_fire() {
+    let s = scenario("trigger_neutral");
+    let mut w = s.build_world().unwrap();
+    let hp = |w: &World| [1, 3].map(|i| w.hp_of(EntityId::new(i, 0)));
+    w.step();
+    let full = hp(&w);
+    assert!(full.iter().all(Option::is_some), "{full:?}");
+    for _ in 1..s.ticks {
+        w.step();
+    }
+    assert_eq!(w.neutral_players(), &[PlayerId(2)]);
+    assert_eq!(hp(&w), full);
 }
 
 #[test]

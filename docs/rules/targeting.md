@@ -134,8 +134,12 @@ a mission says it per player, [`mission.md`](mission.md)).
 * An explicit `Attack` and force fire work as for anyone, and damage, splash included, and death are normal.
 * The list is in the checksum (section `n`) and the rules digest of a save **only when it is not empty**, so no
   pinned value moved. It is a rule of the world, not saved state: a load builds the world from the mission.
+* Two places do not know about neutrals: in the crowd pass an idle civilian counts as another player for making
+  way, so soldiers walk round it; and the skirmish map list counts a neutral as a player and gives it a start
+  marker, so filter neutrals there before a skirmish map gets civilians.
 
-Tests: `tests/targeting.rs` ("neutral players"), `tests/defences.rs`.
+Tests: `tests/targeting.rs` ("neutral players"), `tests/defences.rs`, and the headless scenario `trigger_neutral`
+(`tools/sf_headless/tests/trigger_missions.rs`).
 
 **Known gap:** the computer player (`sf_ai`) does not know neutrals: it may treat their things as targets and
 order attacks on them, and a neutral that owned a construction centre would count as a start site.
