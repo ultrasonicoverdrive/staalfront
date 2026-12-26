@@ -327,3 +327,23 @@ fn the_shader_reads_the_channels_as_they_are_written() {
         assert!(wgsl.contains(&line), "{line}");
     }
 }
+
+/// WP12.8-11: where the road loses its direction the bands keep their place and only fade; a distance that grows there
+/// bends the two bands of a lane together into a loop.
+#[test]
+fn the_bands_do_not_close_at_a_crossing() {
+    // Two roads of 8 m that cross: one lane each.
+    let l = layer(16, |x, z| {
+        u8::from((7..9).contains(&x) || (7..9).contains(&z))
+    });
+    let m = build(&l, ROAD, &[], &plain()).unwrap();
+    // Along the arm towards the crossing: 2 m beside the middle stays 2 m beside it, or nothing is left to draw.
+    for x in 4..30 {
+        let (_, lane, way) = read(&m, x, 29);
+        let left = way[0].hypot(way[1]);
+        assert!(
+            left < 0.05 || (lane - 2.5).abs() < 0.6,
+            "{x}: {lane:.2} {left:.2}"
+        );
+    }
+}

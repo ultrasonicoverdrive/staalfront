@@ -905,7 +905,7 @@ fn wear_lanes(road: GroundEval, p: vec2<f32>, way: vec4<f32>, slow: f32, ragged:
     let band = (1.0 - rim * rim * (3.0 - 2.0 * rim)) * kept;
     // Long along the lane and narrow across it: the noise is read across by the distance to the middle.
     let streak = (value_noise(vec2<f32>(lane * 9.0, (p.x + 0.37 * p.y) * 0.45)) - 0.5) * runs;
-    let damp = (1.0 - smoothstep(0.3 * params.lane_damp.w, params.lane_damp.w, lane)) * (0.55 + 0.45 * slow);
+    let damp = (1.0 - smoothstep(0.3 * params.lane_damp.w, params.lane_damp.w, lane)) * (0.55 + 0.45 * slow) * runs;
     // Over long stretches the ruts are dark and damp. Water stands in short pieces of them, in the lower of the two, and in
     // the strip: it lies in few places (`the_wet_places_stay_few`), its rim ragged by a small noise.
     let askew = vec2<f32>(dot(p, vec2<f32>(0.848, 0.530)), dot(p, vec2<f32>(-0.530, 0.848)));
