@@ -277,6 +277,10 @@ pub struct Scenario {
     /// the file.
     #[serde(skip)]
     pub match_triggers: Option<Result<Option<sf_sim::triggers::TriggerRules>, String>>,
+    /// The cover rules of the match file read as a mission (WP12.9-7, `sf_bridge::mission_cover`): `None` for
+    /// a mission that names no cover. Given to the world after its match rules. Not part of the file.
+    #[serde(skip)]
+    pub match_cover: Option<sf_sim::CoverRules>,
     /// The names of the named objects of the match file, in the order of the trigger rules
     /// (`sf_bridge::mission_object_names`): [`crate::run`] names the one that could not be made. Not part
     /// of the file.
@@ -1301,6 +1305,7 @@ impl Scenario {
                 .collect()
         }));
         self.match_triggers = Some(sf_bridge::mission_triggers(&mission, &defs));
+        self.match_cover = sf_bridge::mission_cover(&mission, &defs).map_err(invalid)?;
         self.match_object_names = sf_bridge::mission_object_names(&mission);
         self.match_messages = sf_bridge::mission_messages(&mission);
         // The props load only when the mission names a props file (WP11.14b).
@@ -2197,6 +2202,10 @@ impl Scenario {
             }
             world = then(world, |w| w.with_neutrals(&sf_bridge::neutral_players(def)))?;
             world = then(world, |w| w.with_match(rules))?;
+            // Cover that hides (WP12.9-7).
+            if let Some(cover) = &self.match_cover {
+                world = then(world, |w| w.with_cover(cover.clone()))?;
+            }
             // The trigger rules (WP10.2e) go on after the match rules and before the first entity.
             if let Some(triggers) = &self.match_triggers
                 && let Some(rules) = triggers.clone().map_err(ScenarioError::Sim)?

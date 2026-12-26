@@ -310,6 +310,9 @@ pub(crate) struct Context<'a> {
     pub unpowered: &'a [PlayerId],
     /// The neutral players, ascending: nobody picks a thing of theirs, and theirs pick nothing.
     pub neutrals: &'a [PlayerId],
+    /// The slots of the units that hide in cover (WP12.9-7), ascending: no other player picks them by
+    /// itself, and they pick nothing (a shot would give them away).
+    pub hidden: &'a [u32],
     /// The sight gate of automatic acquisition (WP8.2a): `None` unless the world has vision rules
     /// with `acquire_needs_sight`. Only `Targeting::update` (scans) reads it; retaliation
     /// (`return_fire`) and the checks of an engagement never do.
@@ -375,6 +378,11 @@ impl Context<'_> {
     /// Whether `player` is neutral.
     fn neutral(&self, player: PlayerId) -> bool {
         self.neutrals.binary_search(&player).is_ok()
+    }
+
+    /// Whether the entity in slot `i` hides in cover.
+    fn hides(&self, i: usize) -> bool {
+        self.hidden.binary_search(&(i as u32)).is_ok()
     }
 }
 
@@ -533,7 +541,7 @@ impl Targeting {
 
     /// The best target in reach of entity `i`, with the reach of the weapon that picked it.
     fn best_target(&mut self, e: &Entities, i: usize, cx: &Context<'_>) -> Option<(usize, Fx)> {
-        if cx.neutral(e.owner[i]) {
+        if cx.neutral(e.owner[i]) || cx.hides(i) {
             return None;
         }
         let def = e.def[i];
@@ -546,7 +554,7 @@ impl Targeting {
         {
             for near in stretch {
                 let j = near.id as usize;
-                if j == i || e.owner[j] == e.owner[i] || cx.neutral(e.owner[j]) {
+                if j == i || e.owner[j] == e.owner[i] || cx.neutral(e.owner[j]) || cx.hides(j) {
                     continue;
                 }
                 let d2 = (near.at - e.pos[i]).length_squared();
@@ -623,7 +631,7 @@ impl Targeting {
                 continue;
             }
             // A neutral player's unit turns on nobody by itself.
-            if !cx.arsenal.is_armed(e.def[i]) || cx.neutral(e.owner[i]) {
+            if !cx.arsenal.is_armed(e.def[i]) || cx.neutral(e.owner[i]) || cx.hides(i) {
                 continue;
             }
             // Being hurt is not rest: a unit at the end of its leash that keeps being hit (and does
@@ -644,6 +652,9 @@ impl Targeting {
                     continue;
                 };
                 if !targetable(e, j) || e.owner[j] == e.owner[i] || cx.neutral(e.owner[j]) {
+                    continue;
+                }
+                if cx.hides(j) {
                     continue;
                 }
                 let edge = radius_of(e, j, cx.units);
@@ -685,7 +696,7 @@ const INDEX_BUCKET: i64 = 4;
 /// follows keeps going until the target is beyond its reach plus the pursuit distance, or the unit
 /// has strayed that far from where it started. Otherwise the unit notes where the target is.
 fn check(e: &mut Entities, i: usize, victim: EntityId, cx: &Context<'_>) {
-    let Some(j) = live_slot(e, victim).filter(|&j| targetable(e, j)) else {
+    let Some(j) = live_slot(e, victim).filter(|&j| targetable(e, j) && !cx.hides(j)) else {
         end_engagement(e, i, cx.tick, cx.bounds);
         return;
     };
@@ -733,7 +744,7 @@ fn defence_check(e: &mut Entities, i: usize, cx: &Context<'_>) -> bool {
     }
     if let Some(victim) = e.turret_target[i] {
         let keep = live_slot(e, victim)
-            .filter(|&j| targetable(e, j) && e.owner[j] != e.owner[i])
+            .filter(|&j| targetable(e, j) && e.owner[j] != e.owner[i] && !cx.hides(j))
             .is_some_and(|j| {
                 let d2 = (e.pos[j] - e.pos[i]).length_squared();
                 cx.arsenal

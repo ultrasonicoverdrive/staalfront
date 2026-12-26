@@ -1941,6 +1941,10 @@ impl World {
                 h.write_u8(player.0);
             }
         }
+        // Cover that hides (WP12.9-7), likewise only when the world has it.
+        if let Some(c) = &self.cover {
+            c.write_rules(&mut h);
+        }
         match &self.destruction.config {
             Some(d) => {
                 h.write_u8(1);
@@ -2127,6 +2131,9 @@ impl World {
             // Rules and scratch; the state is the entity column. Fields named in
             // `Targeting::has_state`.
             targeting: _,
+            // Rules: in the rules digest (only when the world has them). Who hides follows from the
+            // entity columns.
+            cover: _,
             // Saved in section `D` (wrecks and tally); the settings are rules, the deaths the
             // report of the last tick. Fields named in `Destruction::save`. The fields of `ore`,
             // `money`, `repair` and `placement` are named in `check_unsaved_sections`.

@@ -1,0 +1,468 @@
+// Campaign mission F1-M02, "The Silent Relay" (WP12.9-5, docs/rules/mission_f1_m02.md), after
+// content/missions/F1-M02.md. Start it with `sf_game --match assets/missions/f1_m02.ron`.
+//
+// Eight soldiers, no base and no money, against a garrison that stays where it is until the alarm. Two transmitters
+// have to be blown up and an engineer has to be alive when the team leaves over the footbridge. The texts are those
+// of the document, with the speaker in front.
+(
+    name: "f1_m02",
+    map: "f1_m02",
+    seed: 1202,
+    props: Some("props.ron"),
+    players: [
+        (
+            id: 0,
+            faction: Meridian,
+            credits: 0,
+            objects: [
+                (role: "demolition_engineer", cell: (4, 25), name: Some("eng_1")),
+                (role: "demolition_engineer", cell: (5, 25), name: Some("eng_2")),
+                (role: "scout", cell: (6, 24), name: Some("scout_1")),
+                (role: "scout", cell: (6, 25), name: Some("scout_2")),
+                (role: "rifleman", cell: (3, 24), name: Some("rifle_1")),
+                (role: "rifleman", cell: (4, 24), name: Some("rifle_2")),
+                (role: "rifleman", cell: (5, 24), name: Some("rifle_3")),
+                (role: "rifleman", cell: (3, 25), name: Some("rifle_4")),
+            ],
+            // No base: the triggers alone decide.
+            goals: (defeat: [], victory: []),
+        ),
+        (
+            // The garrison: a static opponent (docs/rules/match.md). It has no construction centre, so it is never
+            // defeated by its own goals; it wins when a trigger defeats the player.
+            id: 1,
+            faction: Veyran,
+            credits: 0,
+            objects: [
+                // T_GATE_WEST, T_GATE_NORTH and T_YARD_GUARD of the design.
+                (role: "rifleman", cell: (39, 25), name: Some("gate_w_1")),
+                (role: "rifleman", cell: (39, 27), name: Some("gate_w_2")),
+                (role: "rifleman", cell: (43, 21), name: Some("gate_n_1")),
+                (role: "rifleman", cell: (46, 21), name: Some("gate_n_2")),
+                (role: "rifleman", cell: (52, 12), name: Some("yard_1")),
+                (role: "rifleman", cell: (56, 12), name: Some("yard_2")),
+                (role: "guarded_transmitter", cell: (44, 25), name: Some("mast")),
+                (role: "guarded_transmitter", cell: (58, 8), name: Some("hidden_set")),
+            ],
+            goals: (defeat: [], victory: [LastInMatch]),
+        ),
+        (
+            id: 2,
+            faction: Neutral,
+            neutral: true,
+            credits: 0,
+            objects: [
+                (role: "technician", cell: (53, 12), name: Some("tech_1")),
+                (role: "technician", cell: (54, 12), name: Some("lead_tech")),
+                (role: "technician", cell: (55, 12), name: Some("tech_3")),
+            ],
+        ),
+    ],
+    zones: [
+        (name: "start", min: (0, 20), max: (7, 29)),
+        (name: "service_path", min: (8, 22), max: (37, 29)),
+        // The three scrub patches on the path: the cover of this mission (see `cover` below).
+        (name: "scrub_west", min: (14, 27), max: (17, 29)),
+        (name: "scrub_middle", min: (23, 22), max: (26, 24)),
+        (name: "scrub_east", min: (33, 27), max: (36, 29)),
+        // What is seen at the start: the first ten cells of the path and of the channel.
+        (name: "path_start", min: (8, 22), max: (17, 29)),
+        (name: "channel_start", min: (0, 46), max: (9, 47)),
+        (name: "service_yard", min: (49, 7), max: (60, 16)),
+        // Three cells round the lead technician.
+        (name: "near_lead", min: (51, 9), max: (57, 15)),
+        (name: "north_road", min: (42, 0), max: (47, 19)),
+        (name: "exit", min: (43, 46), max: (46, 47)),
+        // The footbridge cell by cell (TR_10).
+        (name: "exit_1", min: (43, 46), max: (43, 46)),
+        (name: "exit_2", min: (44, 46), max: (44, 46)),
+        (name: "exit_3", min: (45, 46), max: (45, 46)),
+        (name: "exit_4", min: (46, 46), max: (46, 46)),
+        (name: "exit_5", min: (43, 47), max: (43, 47)),
+        (name: "exit_6", min: (44, 47), max: (44, 47)),
+        (name: "exit_7", min: (45, 47), max: (45, 47)),
+        (name: "exit_8", min: (46, 47), max: (46, 47)),
+        // The patrol's round.
+        (name: "patrol_start", min: (41, 26), max: (41, 26)),
+        (name: "west_gate", min: (38, 26), max: (38, 26)),
+        (name: "patrol_mast", min: (43, 26), max: (43, 26)),
+        (name: "north_gate", min: (44, 20), max: (44, 20)),
+        // The response team: on the north road, then its sweep.
+        (name: "north_entry", min: (44, 2), max: (44, 2)),
+        (name: "sweep_compound", min: (43, 29), max: (43, 29)),
+        (name: "sweep_path_east", min: (30, 26), max: (30, 26)),
+        (name: "sweep_path_west", min: (16, 25), max: (16, 25)),
+        (name: "sweep_start", min: (5, 25), max: (5, 25)),
+        (name: "hold_gate", min: (36, 26), max: (36, 26)),
+        (name: "yard_post", min: (54, 13), max: (54, 13)),
+    ],
+    // A scout (flag `stealth_in_cover`) that stands still in one of these is unseen (docs/rules/targeting.md).
+    cover: ["scrub_west", "scrub_middle", "scrub_east"],
+    variables: [
+        // 1 after the first sighting; at 2 the alarm.
+        (name: "alarm_level"),
+        (name: "mast_down"),
+        (name: "set_gone"),
+        (name: "hidden_revealed"),
+        (name: "hidden_down"),
+        (name: "lead_dead"),
+        (name: "civilians_killed"),
+        (name: "engineers_dead"),
+        // A player unit has come onto the footbridge since the second set fell.
+        (name: "exit_hit"),
+        (name: "evidence_m02_frequency"),
+        // How the objectives stand (0 hidden, 1 open, 2 done, 3 failed).
+        (name: "objective_a"),
+        (name: "objective_b"),
+        // Objective B when the lead technician is dead and nobody says where the set is.
+        (name: "objective_b_find"),
+        (name: "objective_c"),
+        (name: "objective_d"),
+    ],
+    teams: [
+        // T_COMPOUND_PATROL: west gate, mast, north gate, mast; with the walk, a round of about 55 seconds.
+        (
+            name: "patrol",
+            owner: 1,
+            members: [("rifleman", 3)],
+            orders: [
+                AttackMove(zone: "patrol_mast"),
+                AttackMove(zone: "north_gate"),
+                Guard(ticks: 215),
+                AttackMove(zone: "patrol_mast"),
+                AttackMove(zone: "west_gate"),
+                Guard(ticks: 215),
+                Loop(to: 0),
+            ],
+        ),
+        // T_RESPONSE: musters 90 seconds, comes down the road, sweeps the compound and the path back to the start,
+        // and ends in the service yard about four minutes after the alarm (the fallback of TR_15).
+        (
+            name: "response",
+            owner: 1,
+            members: [("rifleman", 6), ("light_tank", 1)],
+            orders: [
+                Guard(ticks: 1800),
+                AttackMove(zone: "north_gate"),
+                AttackMove(zone: "sweep_compound"),
+                AttackMove(zone: "sweep_path_east"),
+                AttackMove(zone: "sweep_path_west"),
+                AttackMove(zone: "sweep_start"),
+                AttackMove(zone: "hold_gate"),
+                Guard(ticks: 100),
+                AttackMove(zone: "yard_post"),
+                Guard(ticks: 1000000),
+            ],
+        ),
+    ],
+    triggers: [
+        // TR_01.
+        (
+            name: "opening",
+            lifetime: Once,
+            events: [Always],
+            actions: [
+                Message(text: "CAPTAIN ELIAN: A forged message can move an army as surely as a tank. The relay compound is lightly staffed, but the alarm will bring reinforcements."),
+                Message(text: "MIRA: Take the service path. Disable the transmitter and leave the civilian technicians alive."),
+                RevealZone(zone: "start", player: 0),
+                RevealZone(zone: "path_start", player: 0),
+                RevealZone(zone: "channel_start", player: 0),
+                SpawnTeam(team: "patrol", zone: "patrol_start"),
+                Message(text: "Objective: Place a demolition charge on the relay mast in the compound."),
+                SetVariable(variable: "objective_a", value: 1),
+                Message(text: "Objective: Keep the civilian technicians alive."),
+                SetVariable(variable: "objective_c", value: 1),
+            ],
+        ),
+        // TR_02.
+        (
+            name: "service_path",
+            lifetime: Once,
+            events: [EnterZone(zone: "service_path", player: 0)],
+            actions: [
+                Message(text: "MIRA: A scout standing still in scrub is invisible to them. Move when the patrol turns its back, then follow the drainage channel east."),
+            ],
+        ),
+        // TR_03: two seconds in sight (or a soldier of theirs hurt), at most once in twenty seconds.
+        (
+            name: "sighting",
+            lifetime: Persistent,
+            events: [Detected(player: 0, by: 1, seen_for: 40, pause: 400)],
+            actions: [
+                AddVariable(variable: "alarm_level", amount: 1),
+            ],
+        ),
+        // TR_06.
+        (
+            name: "mast_falls",
+            lifetime: Once,
+            events: [Destroyed(object: "mast")],
+            actions: [
+                SetVariable(variable: "mast_down", value: 1),
+                SetVariable(variable: "objective_a", value: 2),
+                Message(text: "MIRA: Main mast is down. Wait, the forged traffic is still on the air. Same frequency, weaker signal."),
+                AddVariable(variable: "alarm_level", amount: 1),
+            ],
+        ),
+        // TR_04. Not when the alarm went from nothing to two in one tick.
+        (
+            name: "first_sighting",
+            lifetime: Once,
+            events: [Always],
+            conditions: [
+                VariableIs(variable: "alarm_level", value: 1),
+            ],
+            actions: [
+                Message(text: "MIRA: They have seen something. Keep moving; one more sighting and the garrison comes down the north road."),
+            ],
+        ),
+        // TR_05.
+        (
+            name: "alarm",
+            lifetime: Once,
+            events: [Always],
+            conditions: [
+                VariableAtLeast(variable: "alarm_level", value: 2),
+            ],
+            actions: [
+                Message(text: "OPERATIONS: Alarm raised. Enemy reinforcements are moving from the north road."),
+                SpawnTeam(team: "response", zone: "north_entry"),
+                RevealZone(zone: "north_road", player: 0),
+            ],
+        ),
+        // The second set, gone at any time (also before anybody said where it is).
+        (
+            name: "set_falls",
+            lifetime: Once,
+            events: [Destroyed(object: "hidden_set")],
+            actions: [
+                SetVariable(variable: "set_gone", value: 1),
+            ],
+        ),
+        // TR_11, and what the twist needs to know of the lead technician.
+        (
+            name: "tech_1_dies",
+            lifetime: Once,
+            events: [Destroyed(object: "tech_1")],
+            actions: [
+                AddVariable(variable: "civilians_killed", amount: 1),
+            ],
+        ),
+        (
+            name: "lead_dies",
+            lifetime: Once,
+            events: [Destroyed(object: "lead_tech")],
+            actions: [
+                SetVariable(variable: "lead_dead", value: 1),
+                AddVariable(variable: "civilians_killed", amount: 1),
+            ],
+        ),
+        (
+            name: "tech_3_dies",
+            lifetime: Once,
+            events: [Destroyed(object: "tech_3")],
+            actions: [
+                AddVariable(variable: "civilians_killed", amount: 1),
+            ],
+        ),
+        // TR_07, the first way: a soldier walks up to the lead technician.
+        (
+            name: "lead_found",
+            lifetime: Once,
+            events: [EnterZone(zone: "near_lead", player: 0)],
+            conditions: [
+                ObjectStanding(object: "lead_tech"),
+                VariableIs(variable: "hidden_revealed", value: 0),
+                VariableIs(variable: "set_gone", value: 0),
+            ],
+            actions: [
+                SetVariable(variable: "hidden_revealed", value: 1),
+                RevealZone(zone: "service_yard", player: 0),
+                Message(text: "MIRA: The technician says the real set is in the service yard, under the water tower. The mast was a front. Put the charge there."),
+                Message(text: "Objective: Destroy the second transmitter under the service-yard water tower."),
+                SetVariable(variable: "objective_b", value: 1),
+            ],
+        ),
+        // TR_07, the second way: the mast is down and somebody has been in the yard.
+        (
+            name: "yard_entered",
+            lifetime: Once,
+            events: [EnterZone(zone: "service_yard", player: 0)],
+            conditions: [
+                VariableIs(variable: "mast_down", value: 1),
+                ObjectStanding(object: "lead_tech"),
+                VariableIs(variable: "hidden_revealed", value: 0),
+                VariableIs(variable: "set_gone", value: 0),
+            ],
+            actions: [
+                SetVariable(variable: "hidden_revealed", value: 1),
+                RevealZone(zone: "service_yard", player: 0),
+                Message(text: "MIRA: The technician says the real set is in the service yard, under the water tower. The mast was a front. Put the charge there."),
+                Message(text: "Objective: Destroy the second transmitter under the service-yard water tower."),
+                SetVariable(variable: "objective_b", value: 1),
+            ],
+        ),
+        // TR_08.
+        (
+            name: "lead_lost",
+            lifetime: Once,
+            events: [Always],
+            conditions: [
+                VariableIs(variable: "mast_down", value: 1),
+                VariableIs(variable: "lead_dead", value: 1),
+                VariableIs(variable: "hidden_revealed", value: 0),
+                VariableIs(variable: "set_gone", value: 0),
+            ],
+            actions: [
+                SetVariable(variable: "hidden_revealed", value: 1),
+                RevealZone(zone: "service_yard", player: 0),
+                Message(text: "Objective: Find the second transmitter."),
+                SetVariable(variable: "objective_b_find", value: 1),
+            ],
+        ),
+        // TR_12. Before the win: a tick that has both is not won.
+        (
+            name: "civilians_lost",
+            lifetime: Once,
+            events: [Always],
+            conditions: [
+                VariableAtLeast(variable: "civilians_killed", value: 2),
+            ],
+            actions: [
+                SetVariable(variable: "objective_c", value: 3),
+                Message(text: "MIRA: Civilians down. That was not the order. Abort."),
+                Lose(player: 0),
+            ],
+        ),
+        // TR_13 and TR_14: with no engineer left nothing can be done, and a team that is gone has none.
+        (
+            name: "eng_1_dies",
+            lifetime: Once,
+            events: [Destroyed(object: "eng_1")],
+            actions: [
+                AddVariable(variable: "engineers_dead", amount: 1),
+            ],
+        ),
+        (
+            name: "eng_2_dies",
+            lifetime: Once,
+            events: [Destroyed(object: "eng_2")],
+            actions: [
+                AddVariable(variable: "engineers_dead", amount: 1),
+            ],
+        ),
+        (
+            name: "engineers_lost",
+            lifetime: Once,
+            events: [Always],
+            conditions: [
+                VariableAtLeast(variable: "engineers_dead", value: 2),
+            ],
+            actions: [
+                Message(text: "CAPTAIN ELIAN: Team lost. The relay keeps talking and so do the ambushes."),
+                Lose(player: 0),
+            ],
+        ),
+        // TR_09: both sets are gone, in whatever order.
+        (
+            name: "both_silent",
+            lifetime: Once,
+            events: [Always],
+            conditions: [
+                VariableIs(variable: "mast_down", value: 1),
+                VariableIs(variable: "set_gone", value: 1),
+            ],
+            actions: [
+                SetVariable(variable: "hidden_down", value: 1),
+                Message(text: "CAPTAIN ELIAN: Both sets silent. Get the team out through the channel. Mira, log that frequency; it is not one of theirs."),
+                RevealZone(zone: "exit", player: 0),
+                Message(text: "Objective: Get at least one engineer out over the footbridge."),
+                SetVariable(variable: "objective_d", value: 1),
+            ],
+        ),
+        // Objective B under the name it had.
+        (
+            name: "set_done",
+            lifetime: Once,
+            events: [Always],
+            conditions: [
+                VariableIs(variable: "hidden_down", value: 1),
+                VariableIs(variable: "objective_b_find", value: 0),
+            ],
+            actions: [
+                SetVariable(variable: "objective_b", value: 2),
+            ],
+        ),
+        (
+            name: "found_set_done",
+            lifetime: Once,
+            events: [Always],
+            conditions: [
+                VariableIs(variable: "hidden_down", value: 1),
+                VariableIs(variable: "objective_b_find", value: 1),
+            ],
+            actions: [
+                SetVariable(variable: "objective_b_find", value: 2),
+            ],
+        ),
+        // TR_10. A trigger keeps what happened while its conditions did not hold, so an early visit of the footbridge
+        // is put into a variable and forgotten again as long as a set is on the air: the win takes a unit that comes
+        // onto the bridge after both fell. `EnterZone` is true while any unit is in its zone, so every cell of the
+        // bridge is a zone of its own: a unit parked on one does not keep the others from winning.
+        (
+            name: "exit_entered",
+            lifetime: Persistent,
+            events: [
+                EnterZone(zone: "exit_1", player: 0),
+                EnterZone(zone: "exit_2", player: 0),
+                EnterZone(zone: "exit_3", player: 0),
+                EnterZone(zone: "exit_4", player: 0),
+                EnterZone(zone: "exit_5", player: 0),
+                EnterZone(zone: "exit_6", player: 0),
+                EnterZone(zone: "exit_7", player: 0),
+                EnterZone(zone: "exit_8", player: 0),
+            ],
+            actions: [
+                SetVariable(variable: "exit_hit", value: 1),
+            ],
+        ),
+        (
+            name: "exit_too_early",
+            lifetime: Persistent,
+            events: [Always],
+            conditions: [
+                VariableIs(variable: "hidden_down", value: 0),
+                VariableIs(variable: "exit_hit", value: 1),
+            ],
+            actions: [
+                SetVariable(variable: "exit_hit", value: 0),
+            ],
+        ),
+        (
+            name: "team_out",
+            lifetime: Once,
+            events: [Always],
+            conditions: [
+                VariableIs(variable: "hidden_down", value: 1),
+                VariableIs(variable: "exit_hit", value: 1),
+                VariableAtMost(variable: "civilians_killed", value: 1),
+                VariableAtMost(variable: "engineers_dead", value: 1),
+            ],
+            actions: [
+                SetVariable(variable: "evidence_m02_frequency", value: 1),
+                SetVariable(variable: "objective_d", value: 2),
+                Win(player: 0),
+            ],
+        ),
+    ],
+    objectives: [
+        (id: "a", text: "Place a demolition charge on the relay mast in the compound.", variable: "objective_a"),
+        (id: "b", text: "Destroy the second transmitter under the service-yard water tower.", variable: "objective_b"),
+        (id: "b_find", text: "Find the second transmitter.", variable: "objective_b_find"),
+        (id: "c", text: "Keep the civilian technicians alive.", variable: "objective_c"),
+        (id: "d", text: "Get at least one engineer out over the footbridge.", variable: "objective_d"),
+    ],
+    // Nothing is on offer. An empty list would mean everything; the harvester needs a vehicle factory, which this
+    // mission does not have, so every tab reads "Not in this mission".
+    roster: ["harvester"],
+)

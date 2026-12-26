@@ -180,9 +180,12 @@ fn only_explosives_made_for_it_hurt_a_transmitter() {
     assert_eq!(mast.category, relay.category);
     assert_eq!(mast.cost, None);
     assert_eq!(
-        (mast.footprint, mast.sight, &mast.model, &mast.icon),
-        (relay.footprint, relay.sight, &relay.model, &relay.icon)
+        (mast.footprint, &mast.model, &mast.icon),
+        (relay.footprint, &relay.model, &relay.icon)
     );
+    // WP12.9-5: it sees nothing, so it raises no alarm on whoever comes to blow it up.
+    assert!(mast.sight.is_zero());
+    assert!(!relay.sight.is_zero());
     assert_eq!(mast.strategic_icon, relay.strategic_icon);
     let w = defs.weapon("transmitter_charge").unwrap();
     let sim = defs.sim_weapon(w.kind).unwrap();
@@ -193,7 +196,7 @@ fn only_explosives_made_for_it_hurt_a_transmitter() {
             sim.range,
             sim.reload_ticks
         ),
-        (5000, "charge", Fx::HALF, 20)
+        (5000, "charge", Fx::from_ratio(3, 4), 20)
     );
     assert_eq!(sim.projectile, sf_data::units::Projectile::Instant);
     assert!(sim.splash_radius == Fx::ZERO);

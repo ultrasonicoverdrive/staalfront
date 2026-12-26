@@ -236,6 +236,8 @@ ci_scenario_tests! {
     step_back_through_save_files => "step_back",
     f1_m01_win_through_save_files => "f1_m01_win",
     f1_m01_idle_through_save_files => "f1_m01_idle",
+    f1_m02_win_through_save_files => "f1_m02_win",
+    f1_m02_loss_through_save_files => "f1_m02_loss",
 }
 
 /// The tests above are the CI list: a scenario added to the job and not here fails. Since WP11.14d (save format

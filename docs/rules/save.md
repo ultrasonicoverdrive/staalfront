@@ -170,7 +170,8 @@ the goals of WP10.1b; it lets WP13.3b-2 migrate a v6 save by inserting the empty
 the world has them**, the bytes `props` and the digest of the props rules (`PropRules::digest`: every kind with its crush rule, the infantry
 classes, every placement in order); a world without props writes nothing for them, so its digest is the one of format 7 and the migration
 7 -> 8 appends the empty section `p` only. The teams are part of the digest of the trigger rules, only when there are any, so the step 8 -> 9
-leaves the digest alone. The building table enters by its
+leaves the digest alone. Cover that hides (WP12.9-7) is in the digest only when the world has it, the bytes `cover`, the zones and
+the kinds (`CoverRules::write_rules`); it has no state, so no section and no new format. The building table enters by its
 two digests as since WP13.1a; `digest_of` now destructures `BuildingStats` without `..` (the same
 bytes, no pin moves). Until WP13.1c-2 the ore entered by its fingerprint (the current amounts, so
 only an ore at its start could restore) and harvest, production and power only by their presence;

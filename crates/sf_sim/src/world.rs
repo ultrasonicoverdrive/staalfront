@@ -148,6 +148,8 @@ pub enum ConfigError {
     /// The targeting settings were given to a world that has already started, or are not valid
     /// ([`TargetingConfig::is_valid`]).
     Targeting,
+    /// The cover rules were given to a world that has already started, or twice.
+    Cover,
     /// The formation settings were given to a world that has already started, or are
     /// not valid ([`FormationConfig::is_valid`](crate::FormationConfig::is_valid)).
     Formation,
@@ -349,6 +351,7 @@ impl fmt::Display for ConfigError {
                 "the harvest rules must be given before the world starts, after the unit and building tables, \
                  with valid numbers and mobile harvester kinds"
             }
+            ConfigError::Cover => "the cover rules must be given before the world starts, once",
             ConfigError::PlayersAfterStart => {
                 "the player factions must be given before the world starts"
             }
@@ -479,6 +482,8 @@ pub struct World {
     pub(crate) completions: Vec<Completion>,
     /// Target selection and return fire (WP5.4): the settings, if the world was given any.
     pub(crate) targeting: Targeting,
+    /// Cover that hides (WP12.9-7): rules, none unless the mission names cover zones.
+    pub(crate) cover: Option<Box<crate::cover::CoverRules>>,
     /// Destruction (WP5.5): the settings, the wrecks and the scores. Nothing is destroyed in a world
     /// that was given no settings.
     pub(crate) destruction: Destruction,
@@ -1130,6 +1135,7 @@ impl World {
             placement: PlacementState::default(),
             completions: Vec::new(),
             targeting: Targeting::default(),
+            cover: None,
             destruction: Destruction::default(),
             queue: CommandQueue::new(),
             history: Vec::new(),
@@ -1828,6 +1834,8 @@ impl World {
 
         // A force-fire order at a prop that has fallen ends (WP11.14k), before the units walk.
         self.end_fallen_prop_orders(tick);
+        // Nor is an order on a unit that hides followed (WP12.9-7).
+        self.end_orders_on_hidden(tick);
 
         // The path service first: it gives the requests of units that asked
         // earlier their routes (within the budget), going round the slots.
@@ -1874,11 +1882,14 @@ impl World {
         });
         // A copy, because the pass borrows its own part of the world; empty (no allocation) as a rule.
         let neutrals = self.targeting.neutrals.clone();
+        // Who hides where the bodies ended (WP12.9-7): nothing picks them by itself or fires at them.
+        let hidden = self.unseen_slots();
         if let Some(config) = aim {
             let cx = targeting::Context {
                 buildings: &self.buildings,
                 unpowered: &unpowered,
                 neutrals: &neutrals,
+                hidden: &hidden,
                 units: &self.units,
                 arsenal: &self.arsenal,
                 config,
@@ -1898,6 +1909,7 @@ impl World {
             &mut self.arsenal,
             tick,
             (self.config.width, self.config.height),
+            &hidden,
             weapons::Record {
                 attacks: aim.is_some(),
                 hurt: self.destruction.config.is_some(),
@@ -1922,6 +1934,7 @@ impl World {
                 buildings: &self.buildings,
                 unpowered: &unpowered,
                 neutrals: &neutrals,
+                hidden: &hidden,
                 units: &self.units,
                 arsenal: &self.arsenal,
                 config,
@@ -2329,6 +2342,12 @@ impl World {
             return false;
         }
         let itself = EntityId::new(i as u32, self.entities.generation[i]);
+        // An order on a hidden unit of another player is no way round (WP12.9-7).
+        if let Order::Attack(victim) | Order::Guard(GuardTarget::Entity(victim)) = order
+            && self.hidden_from(i, victim)
+        {
+            return false;
+        }
         match order {
             // `Pursue` is what a unit gives itself (WP5.4), never a command.
             Order::Idle | Order::Pursue(_) => false,

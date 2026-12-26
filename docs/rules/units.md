@@ -123,7 +123,7 @@ the file does not matter.
 | `turret_rate` | facing steps per tick the **turret** turns, for a role with a turret that turns apart from the hull (WP4.5; the glTF `turret` part's yaw joint); zero or absent means none; only with a `movement`. Shipped for the light tank (12), the heavy tank (8) and the siege artillery (6) |
 | `size` | diameter in cells for collision and selection (not for structures). Since WP4.4 the body of a unit is a disc of half of it for a radius; two bodies of 0.75 cells or less (infantry) keep three quarters of the sum of their radii, all others the whole sum (`collision.md`). Aircraft (a class that no terrain stops) have no body |
 | `footprint` | `(width: w, height: h)` in cells, 1 to 16; **required for and only for a Structure** |
-| `sight` | cells; above 0 except for an Object |
+| `sight` | cells; above 0 except for an Object and a Structure without weapons |
 | `weapons` | up to four ids from `weapon_defs.ron` |
 | `model` | `Shape(Cube \| Cylinder \| Cone)`, a placeholder primitive of `units.ron`, or `Glb("<path under assets/>")`, a glTF file that must exist and lie in a pack of `config/models.ron`. The generic look of the role (see "Models per faction") |
 | `models` | optional map from a faction to a model, `models: { Meridian: Glb("set_v4/meridian_rifleman.glb"), Veyran: Glb("set_v4/veyran_rifleman.glb") }`; the keys are factions of the role; each value is a model like `model` (see "Models per faction") |
@@ -150,7 +150,7 @@ Generic data fields that later work packages read. A flag that needs a moving un
 | `transports_vehicles` | vehicles it carries instead (0 = none); the amphibious transport carries 5 infantry **or** 1 vehicle |
 | `garrison` | infantry that can garrison a structure |
 | `heal_radius`, `repair_radius` | cells in which it heals infantry / repairs vehicles (0 = does not) |
-| `stealth_in_cover` | invisible to the enemy while standing still in cover terrain |
+| `stealth_in_cover` | unseen by other players while standing still in a cover zone of a mission (`targeting.md`, *Cover that hides*); no effect without one |
 | `builds` | structure ids it can build in the field |
 | `disguise_as` | a role it looks like to the enemy AI (the decoy emplacement) |
 | `comes_with` | a unit that comes free with it (the refinery's harvester) |
@@ -179,8 +179,8 @@ engineer".
 
 ### The guarded_transmitter (WP12.9-1)
 
-The transmitter of F1-M02 and F1-M07 (kind 45, Neutral): the `relay_transmitter` (hit points, footprint, sight, model,
-icon) with armor `transmitter`, so only a satchel or a transmitter charge hurts it. No cost. The `relay_transmitter`
+The transmitter of F1-M02 and F1-M07 (kind 45, Neutral): the `relay_transmitter` (hit points, footprint, model,
+icon) with sight 0 (it sees nothing, so it raises no alarm; WP12.9-5) and armor `transmitter`, so only a satchel or a transmitter charge hurts it. No cost. The `relay_transmitter`
 keeps armor `structure`: the other missions destroy it with ordinary fire.
 
 ## Numbers are permanent

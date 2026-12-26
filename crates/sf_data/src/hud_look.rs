@@ -303,6 +303,8 @@ pub struct Words {
     pub attacking: String,
     pub holding: String,
     pub guarding: String,
+    /// A unit that is unseen where it stands (WP12.9-7), instead of the word of its order.
+    pub hidden: String,
     /// What an alert says.
     pub alerts: AlertWords,
     /// What a harvester carries: "cargo 120 / 500" (`{held}`, `{capacity}`).
@@ -769,6 +771,7 @@ impl HudLook {
             || look.words.attacking.is_empty()
             || look.words.holding.is_empty()
             || look.words.guarding.is_empty()
+            || look.words.hidden.is_empty()
             || look.words.cargo.is_empty()
             || look.words.alerts.all().iter().any(|w| w.is_empty())
             || look.words.factory.all().iter().any(|w| w.is_empty())

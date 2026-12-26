@@ -144,6 +144,42 @@ Tests: `tests/targeting.rs` ("neutral players"), `tests/defences.rs`, and the he
 **Known gap:** the computer player (`sf_ai`) does not know neutrals: it may treat their things as targets and
 order attacks on them, and a neutral that owned a construction centre would count as a start site.
 
+## Cover that hides (WP12.9-7)
+
+A mission can name zones as **cover** (`cover: [...]` in the mission file, `World::with_cover`,
+`crates/sf_sim/src/cover.rs`). Only `f1_m02.ron` does, for its three scrub patches. A world without cover rules
+(skirmish, every other mission and match) hides nobody, and its checksums, rules digest and saves are what they
+were. There is no general rule about forest or scrub.
+
+**Hidden** is a unit of a kind with the flag `stealth_in_cover` (`unit_defs.ron`: the scout) that
+
+* stands on a cell of a cover zone,
+* did not move in the last step, neither walked nor pushed, and
+* has no order, or holds its position, or guards.
+
+It is read from the entity every time; nothing of it is state.
+
+While a unit is hidden, seen from **another** player:
+
+* `Detected` does not count it as in sight ([`triggers.md`](triggers.md));
+* no scan and no return fire picks it, and a unit or defence that had picked it lets go;
+* an order to attack or guard it is refused (the command counts as ignored), and one given earlier ends;
+* no weapon fires at it, also in the step in which it comes to rest.
+
+And the unit itself **holds its fire**: it picks no target and does not answer when hit. So an idle scout does
+not give itself away by shooting at what walks past.
+
+What shows it again, at once: an order to move (in the tick of the order, before the first step), an order to
+attack, attack-move or fire at the ground or a prop (for as long as the order lasts), being pushed, or standing
+outside the zones. It hides again in the first step in which all three conditions hold.
+
+**Being hit** changes nothing: splash, force fire at its cell and shots already in the air hurt it as anybody,
+and it stays hidden. A shot it fired before it hid still lands, and still counts for `Detected` as a hit.
+
+Not covered: an AI player's observation and a human enemy's picture still show a hidden unit (it cannot be
+ordered on, but it can be walked to); the mission with cover has neither. Tests: `crates/sf_sim/src/cover/tests.rs`,
+`tools/sf_headless/tests/mission_f1_m02.rs`.
+
 ## The cooldown, and keeping a target
 
 A unit looks round only when its cooldown has run out; a look sets it to `scan_cooldown` again, found or not.

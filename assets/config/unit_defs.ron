@@ -588,10 +588,12 @@
         (
             kind: 45, id: "guarded_transmitter", factions: [Neutral], category: Structure,
             building: (),
-            hp: 400, armor: "transmitter", footprint: (width: 2, height: 2), sight: 5,
+            hp: 400, armor: "transmitter", footprint: (width: 2, height: 2), sight: 0,
             model: Glb("set_v5/neutral_relay_transmitter.glb"), strategic_icon: Square,
             icon: "relay_transmitter",
             // Mission only (F1-M02, F1-M07): a relay_transmitter that only explosives made for it hurt.
+            // Sight 0 (WP12.9-5): it belongs to the enemy and is no watchman; with a sight it would raise
+            // the alarm on whoever comes to blow it up (docs/rules/mission_f1_m02.md).
         ),
     ],
     // Tombstones of removed roles, as (kind: <number>, name: "<old id>"). A number

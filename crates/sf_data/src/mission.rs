@@ -580,6 +580,10 @@ pub struct MissionDef {
     /// Named rectangles.
     #[serde(default)]
     pub zones: Vec<Zone>,
+    /// The zones that are cover (WP12.9-7, `docs/rules/targeting.md`): a unit with the flag `stealth_in_cover`
+    /// that stands still in one of them is unseen by other players. None by default: nobody hides.
+    #[serde(default)]
+    pub cover: Vec<String>,
     /// Named integers.
     #[serde(default)]
     pub variables: Vec<Variable>,
@@ -853,6 +857,13 @@ impl MissionDef {
                     "{at} \"{}\": min {:?} must not be above max {:?} in x or y",
                     z.name, z.min, z.max
                 ));
+            }
+        }
+        let mut cover = BTreeSet::new();
+        for (i, name) in self.cover.iter().enumerate() {
+            names.zone(&format!("cover[{i}]"), name)?;
+            if !cover.insert(name.as_str()) {
+                return err(format!("cover[{i}]: zone \"{name}\" is listed twice"));
             }
         }
         for (i, v) in self.variables.iter().enumerate() {

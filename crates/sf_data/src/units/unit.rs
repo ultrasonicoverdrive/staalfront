@@ -664,7 +664,10 @@ impl Ctx<'_> {
         if u.sight.is_negative() || u.sight.milli() > MAX_CELLS_MILLI {
             return Err(self.here(format!("sight {} must be 0 to 64 cells", u.sight)));
         }
-        if u.sight.is_zero() && u.category != Category::Object {
+        // WP12.9-5: a structure without weapons may see nothing (the enemy's mission transmitters).
+        let blind = u.category == Category::Object
+            || (u.category == Category::Structure && u.weapons.is_empty());
+        if u.sight.is_zero() && !blind {
             return Err(self.here("sight must be above 0"));
         }
         if u.category == Category::Structure {

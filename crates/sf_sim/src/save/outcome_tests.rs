@@ -29,6 +29,11 @@ pub(crate) const SELL_TICKS: u32 = 10;
 pub(crate) const BARN_HP: u32 = 100;
 
 pub(crate) fn units() -> UnitTable {
+    units_with_reach(RIFLEMAN, Fx::from_int(6))
+}
+
+/// The table of [`units`], with the weapon reach of `armed` (a structure that carries a weapon) set too.
+pub(crate) fn units_with_reach(armed: Kind, reach: Fx) -> UnitTable {
     let structure = |kind, hp| UnitStats {
         kind,
         hp,
@@ -40,7 +45,7 @@ pub(crate) fn units() -> UnitTable {
             width: 1,
             height: 1,
         }),
-        weapon_range: Fx::ZERO,
+        weapon_range: if kind == armed { reach } else { Fx::ZERO },
         turret_per_tick: 0,
     };
     UnitTable::new(vec![

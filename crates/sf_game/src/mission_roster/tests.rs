@@ -104,3 +104,28 @@ fn a_roster_of_the_other_side_is_refused() {
     let e = check(r#""rifleman", "medic""#).unwrap_err();
     assert!(e.contains("roster") && e.contains("\"medic\""), "{e}");
 }
+
+/// F1-M02 has no base: nothing is on offer, and every tab says so.
+#[test]
+fn the_second_mission_offers_nothing_to_build() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let text = std::fs::read_to_string(root.join("missions/f1_m02.ron")).unwrap();
+    let def = MissionDef::from_ron(&text).unwrap();
+    let defs = UnitDefs::embedded();
+    let look = SidebarLook::embedded();
+    let mut build = BuildMode::for_faction(&defs, Faction::Meridian);
+    let mut catalog = Catalog::build(&defs, Faction::Meridian, &look, BuildSpeed::FULL);
+    restrict(&def, &defs, &mut build, &mut catalog);
+    build.cycle();
+    assert!(build.chosen().is_none(), "the build key has nothing");
+    let sit = Situation::default();
+    for tab in Tab::ALL {
+        let view = model(&catalog, &sit, tab, None, None, &look);
+        assert_eq!(view.empty_hint.as_deref(), Some("Not in this mission"));
+    }
+    let local = crate::commands::LOCAL_PLAYER;
+    assert_eq!(
+        crate::matchplay::check(&def, &defs, (64, 64), local),
+        Ok(())
+    );
+}

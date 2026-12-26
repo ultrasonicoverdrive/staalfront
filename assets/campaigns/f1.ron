@@ -2,7 +2,7 @@
 // The Meridian Compact campaign (WP10.5a). Format and checks: sf_data::campaign, docs/rules/campaign.md.
 // Titles are those of content/campaign.md (Faction 1); the unlocks are the F1 column of content/units.md
 // "Tech tree per campaign" (the canonical table; an unlock applies DURING its mission). `mission: None` means the mission has
-// no playable mission file yet (today only F1-M01 has one); a path under assets/ is checked to load as a mission.
+// no playable mission file yet (today F1-M01 and F1-M02 have one); a path under assets/ is checked to load as a mission.
 // `scene` is the briefing that plays before the mission (WP12.8-7).
 // Paths are relative to the repository root. `planned_unlocks` is for names that have no definition yet;
 // `place` and `about` are what the campaign screen shows of a mission (WP12.8-6): where it is, and one line of what it is
@@ -28,7 +28,7 @@
             id: "F1-M02", title: "The Silent Relay",
             place: "Relay compound by the drainage channel",
             about: "A relay sends false orders. Bring a small team in unseen and silence it.",
-            mission: None,
+            mission: "assets/missions/f1_m02.ron",
             briefing: "content/briefings/F1-M02.fountain",
             scene: "assets/scenes/briefing/f1_m02.ron",
             unlocks: ["engineer", "scout"],

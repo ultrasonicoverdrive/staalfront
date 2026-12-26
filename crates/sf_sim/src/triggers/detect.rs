@@ -89,6 +89,7 @@ impl World {
             e.alive[i]
                 && e.owner[i] == intruder
                 && e.cell[i] == NO_CELL
+                && !self.unseen(i)
                 && vision.sees_body(watcher, e.pos[i], radius_of(e, i, &self.units))
         })
     }

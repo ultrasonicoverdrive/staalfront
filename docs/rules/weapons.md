@@ -341,7 +341,12 @@ four. Time is the reload in seconds and ticks.
 | `emplacement_gun` | 12 | 7 (28) | | 2.5 (50) | 80 | cannon | Straight | 36 | Hull | 128 |
 | `automated_gun` | 13 | 8 (32) | | 1 (20) | 4 x 5, 2 ticks apart | bullet | Instant | | Hull | 128 |
 | `battery_shell` | 14 | 12 (48) | 3 | 6 (120) | 80, splash 1.5 (full to 0.5) | shell | Arc (height 3) | 14 | Hull | 128 |
-| `transmitter_charge` | 15 | 0.5 (2) | | 1 (20) | 5000 | charge | Instant | | Hull | 8 |
+| `transmitter_charge` | 15 | 0.75 (3) | | 1 (20) | 5000 | charge | Instant | | Hull | 8 |
+
+`transmitter_charge` has range 0.75, not the satchel's 0.5 (WP12.9-5). A route to a structure ends in the middle of a
+cell beside it, and for a 2 x 2 structure that is 1.58 cells from its middle, past a reach of 1 + 0.5: on the map of
+F1-M02 an engineer ordered onto the mast stood there for ever. The sim's walk is as it was; a satchel
+(`demolition_team`) has the same limit.
 
 `transmitter_charge` (WP12.9-1) is the weapon of the demolition_engineer. Its damage type does 100 percent
 against the armor type `transmitter` and nothing against anything else, so it takes down a transmitter (400 hit
