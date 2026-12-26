@@ -214,6 +214,7 @@ pub fn level(set: &Setup, state: State, lod: Lod) -> (Mesh, Vec<(String, P)>) {
         State::Ruin => {
             // No player colour, no lamps: nothing to fit.
             let (mut m, anchors) = remains::ruin(set, lod);
+            veyran_rubble(set, &mut m);
             m.add(corner_marks(set));
             return (m, anchors);
         }
@@ -231,6 +232,9 @@ pub fn level(set: &Setup, state: State, lod: Lod) -> (Mesh, Vec<(String, P)>) {
         State::Damaged | State::Heavy => seated(set, &body, anchors),
         _ => anchors,
     };
+    if matches!(state, State::Damaged | State::Heavy) {
+        veyran_rubble(set, &mut body);
+    }
     fit(&mut body, cands, team, aim);
     body.add(corner_marks(set));
     let anchors = anchors
@@ -238,6 +242,37 @@ pub fn level(set: &Setup, state: State, lod: Lod) -> (Mesh, Vec<(String, P)>) {
         .filter(|(n, _)| state.keeps_lights() || !n.starts_with("light_"))
         .collect();
     (body, anchors)
+}
+
+/// A broken Veyran structure is concrete and steel plate (WP11.14v1): the brick, plaster, timber and brick-painted
+/// heaps of the shared pieces are swapped for their Veyran counterparts. Meridian is left as it is.
+fn veyran_rubble(set: &Setup, m: &mut Mesh) {
+    if set.s.faction != super::Faction::Veyran {
+        return;
+    }
+    let swaps = [
+        ("ruin_rubble", "st_rubble"),
+        ("ruin_ash", "st_ash"),
+        ("ruin_brick", "st_plate_dark"),
+        ("arch_brick", "st_concrete"),
+        ("ruin_plaster", "st_concrete"),
+        ("arch_plaster", "st_concrete"),
+        ("arch_plaster_dark", "st_concrete"),
+        ("arch_stone", "st_concrete"),
+        ("arch_timber", "st_plate_dark"),
+        ("arch_planks", "st_plate"),
+        ("arch_planks_old", "st_plate_dark"),
+        ("st_olive", "st_plate"),
+        ("ruin_char", "st_plate_dark"),
+        ("ruin_rust", "st_plate"),
+        ("st_earth", "st_rubble"),
+    ]
+    .map(|(a, b)| (set.m(a), set.m(b)));
+    for t in &mut m.tris {
+        if let Some(&(_, to)) = swaps.iter().find(|s| s.0 == t.mat) {
+            t.mat = to;
+        }
+    }
 }
 
 /// Four small flat earth marks on the footprint's corners (every state, every level), so every state file has the

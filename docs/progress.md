@@ -1672,7 +1672,7 @@ and the v4 rubble still lack the `fx` nodes (the checker's finding), so the visu
 
 **Deferred, and why.**
 1. **Death blasts** (`fuel_depot` has `death_blast: radius 3, damage 200` in the definitions) and **`consumed_on_use`**
-   (the demolition team stays after planting its charge): abilities and chains of deaths in one tick are a rule of their
+   (the demolition team stayed after its charge; done later in WP4.5-consume, `docs/rules/weapons.md`): abilities and chains of deaths in one tick are a rule of their
    own; the data is there. Not in this brief.
 2. **Veterancy, score, a kill feed:** the data is there (`kills_of`, `tally_of`, `Death`); nothing reads it.
    **Accumulated credit** (damage of earlier ticks) would need a column; the killing-tick rule is the brief's.
@@ -6224,6 +6224,13 @@ playback"; pictures in `docs/screenshots/wp12.8-7/`). Gaps: F1-M02 has no playab
 from the menu its briefing comes only once it has one (`--briefing F1-M02` plays it, and then the start menu says the
 mission cannot be played). Ambience, music and effect cues in the scenes name no files and are silent. The voices were
 not judged by ear in this package. The image budget test of the briefings is removed (decision of 15-12-2026).
+
+### WP11.14v1 note: the Veyran power plant (26-12-2026, `wp/11.14v1-veyran-power`)
+
+* The first Veyran structure in the set and the game: concrete turbine hall, plate boiler block with a steel stack, two concrete cooling towers, transformer yard; all states and a cold ruin of its own. Recipe `v6/structures/veyran_power.rs`, sizes `veyran_power` of `structures_v6.ron`.
+* Broken Veyran states swap brick, timber and the brick-painted heaps for concrete and plate (`st_rubble`, `st_ash`); team marks are slanted broken stencil bands.
+* Meridian is unchanged (`the_whole_and_the_construction_stages_are_unchanged`: the seven old numbers stay).
+* Gaps: pipe, ladder and stencil offsets are literals in the recipe, not RON; the other six Veyran structures are still set v5.
 
 ### WP11.14v0 note: the Veyran shells (26-12-2026, `wp/11.14v0-veyran-shells`)
 

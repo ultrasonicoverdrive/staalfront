@@ -215,6 +215,8 @@ pub struct Surfaces {
     pub rubble: Rubble,
     /// The bed of a cold ruin (WP11.14l-5): the same pieces, burnt and under ash.
     pub ash: Rubble,
+    pub rubble_veyran: Rubble,
+    pub ash_veyran: Rubble,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -344,6 +346,12 @@ impl PaintCfg {
         }
         c.surfaces.rubble.check()?;
         c.surfaces.ash.check().map_err(|e| format!("ash: {e}"))?;
+        for (n, r) in [
+            ("rubble_veyran", &c.surfaces.rubble_veyran),
+            ("ash_veyran", &c.surfaces.ash_veyran),
+        ] {
+            r.check().map_err(|e| format!("{n}: {e}"))?;
+        }
         c.cards.check()?;
         Ok(c)
     }
@@ -395,6 +403,9 @@ enum Kind {
     Rubble,
     /// The bed of a cold ruin (WP11.14l-5).
     Ash,
+    /// The heap and the burnt bed of a broken Veyran structure (WP11.14v1): concrete and steel plate, no brick.
+    RubbleVeyran,
+    AshVeyran,
     /// A leaf card: painted from its cell, not by [`Skin::surface`].
     Card(CardKind),
     /// A material of the architecture and prop kit (WP11.12i), painted by `v6::kit::arch_paint`.
@@ -423,6 +434,8 @@ impl Kind {
             "plain" => Kind::Plain,
             "rubble" => Kind::Rubble,
             "ash" => Kind::Ash,
+            "rubble_veyran" => Kind::RubbleVeyran,
+            "ash_veyran" => Kind::AshVeyran,
             "team" => Kind::Team,
             "concrete" => Kind::Arch(ArchKind::Concrete),
             "plate" => Kind::Arch(ArchKind::Plate),
@@ -847,6 +860,8 @@ impl<'a> Skin<'a> {
             }
             Kind::Rubble => rubble_paint::surface(&s.rubble, seed, base, p),
             Kind::Ash => rubble_paint::surface(&s.ash, seed, base, p),
+            Kind::RubbleVeyran => rubble_paint::surface(&s.rubble_veyran, seed, base, p),
+            Kind::AshVeyran => rubble_paint::surface(&s.ash_veyran, seed, base, p),
             Kind::Arch(a) => arch_paint::surface(ArchConfig::shipped_layers(), seed, a, base, p, n),
             // Never charted (`paint` takes the cards out first).
             Kind::Card(_) => base,

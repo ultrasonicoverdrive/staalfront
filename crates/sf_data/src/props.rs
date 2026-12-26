@@ -403,6 +403,9 @@ pub struct PropsFile {
     /// Where the picture draws the hedge props as scrub (WP12.9-8). For the picture only.
     #[serde(default)]
     pub scrub: Vec<Patch>,
+    /// Where the picture draws the houses as ruins (WP12.8-11). For the picture only.
+    #[serde(default)]
+    pub ruins: Vec<Patch>,
 }
 
 /// A rectangle of cells.
@@ -467,7 +470,11 @@ impl PropsFile {
                 return err(format!("ploughed[{i}]: empty or not on the map"));
             }
         }
-        for (name, list) in [("ditches", &self.ditches), ("scrub", &self.scrub)] {
+        for (name, list) in [
+            ("ditches", &self.ditches),
+            ("scrub", &self.scrub),
+            ("ruins", &self.ruins),
+        ] {
             for (i, p) in list.iter().enumerate() {
                 let on = |from: u32, n: u32, side: u32| {
                     n > 0 && from.checked_add(n).is_some_and(|end| end <= side)

@@ -143,7 +143,7 @@ Generic data fields that later work packages read. A flag that needs a moving un
 | `can_capture` | captures enemy structures by walking into them |
 | `repairs_structures` | repairs friendly structures it touches |
 | `places_charges` | places a demolition charge on a marked object |
-| `consumed_on_use` | is used up when it destroys a structure on contact (not yet read by the sim) |
+| `consumed_on_use` | is used up when its charge goes off; it fires at structures only ([`weapons.md`](weapons.md)) |
 | `harvests` | collects resources and drops them at a refinery |
 | `deploys` | immobile while it fires |
 | `transports` | infantry it carries (0 = none) |

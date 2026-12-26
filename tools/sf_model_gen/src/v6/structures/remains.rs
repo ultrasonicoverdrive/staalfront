@@ -165,6 +165,12 @@ pub enum Litter {
         turn: i32,
         size: (i32, i32),
     },
+    /// The broken foot of a concrete cooling tower: a hollow shell, `height` at its highest, jagged.
+    Shell {
+        at: (i32, i32),
+        radius: i32,
+        height: i32,
+    },
     /// A low heap of ash.
     Ash {
         at: (i32, i32),
@@ -318,6 +324,11 @@ pub fn check(r: &Remains, half: impl Fn(&str) -> Option<(i32, i32)>) -> Vec<Stri
                         && rise > 0
                         && (1..=1000).contains(&upto)
                         && (0..=1000).contains(&tilt)
+                }
+                Litter::Shell { at, radius, height } => {
+                    inside(at.0 - radius, at.1 - radius)
+                        && inside(at.0 + radius, at.1 + radius)
+                        && height > 0
                 }
                 Litter::Ring { at, radius, height } | Litter::Ash { at, radius, height } => {
                     inside(at.0, at.1) && radius > 0 && height > 0
@@ -1005,6 +1016,19 @@ fn wrecked(set: &Setup, l: &Litter, seed: u32, lod: Lod) -> Mesh {
                 4,
                 char,
                 hashed_tone(seed, (700, 1000)),
+            ));
+        }
+        Litter::Shell { at, radius, height } => {
+            let n = [16, 10, 6][usize::from(lod.0.min(2))];
+            let tops: Vec<i32> = (0..n)
+                .map(|k| height * (200 + r(k as u32 + 3) * 800 / 1000) / 1000)
+                .collect();
+            let c = set.pal.mat("st_concrete");
+            m.add(super::veyran_power::shell(
+                (at.0, at.1),
+                &[(0, radius), (height, radius * 9 / 10)],
+                &tops,
+                (c, char),
             ));
         }
         Litter::Bar {

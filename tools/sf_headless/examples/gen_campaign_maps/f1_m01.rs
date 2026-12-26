@@ -484,6 +484,7 @@ pub fn render(props: &[Placed]) -> String {
         )
         .expect("a string takes text");
     }
-    out.push_str("    ],\n)\n");
+    // For the picture alone (WP12.8-11): the two barns are drawn as ruins.
+    out.push_str("    ],\n    ruins: [(cell: (15, 36), size: (8, 8))],\n)\n");
     out
 }

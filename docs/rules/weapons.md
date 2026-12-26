@@ -347,8 +347,18 @@ must reach from that cell covers it. For a 2 x 2 structure the cell is 1.58 cell
 structure, and the farthest side cell of a shipped one (4 x 5) is 1.35 cells from its edge. At 0.5 the team stood
 there for ever from 198 of 292 starts around a 1 x 1, 2 x 2 and 3 x 4 structure (a measurement on those three
 sizes; `demolition_charge.rs` runs 520 starts over five). The 1.5 also applies against units (reach 1.7 against
-infantry, was 0.7; 2.25 against a heavy tank or harvester, was 1.25), and the team is not used up by its charge
-(`consumed_on_use` is not yet read by the sim).
+infantry, was 0.7; 2.25 against a heavy tank or harvester, was 1.25).
+
+**Used up by its charge (WP4.5-consume).** A kind with `consumed_on_use` (the demolition_team) fires only at a
+structure its charge hurts: not at a unit, an object, the ground or a prop, neither by order nor by itself. An order
+onto a unit walks it there and nothing happens. In the tick it fires, after the dead of that tick are gone and before
+the triggers, it leaves the world. That is no death: no wreck, no kill for anybody, no loss in the tally, and it is
+listed in `World::spent` so the presentation can still show the shot. A team killed on the same tick is an ordinary
+death. Two teams that fire on one structure in one tick are both used up. An idle team takes a structure in its
+reach by itself, as before, and that now costs the team. The flag is part of the rules digest of a save (only when
+a kind has it), so a save made before this change with the shipped definitions is refused; it is not in the checksum.
+In a mission with the `NothingLeft` goal, a team that was its owner's last armed thing defeats its owner on the tick
+it fires. The frozen definitions of the `ai_raid` scenario have the flag off, so its pinned saves stay readable.
 
 `transmitter_charge` (WP12.9-1) is the weapon of the demolition_engineer. Its damage type does 100 percent
 against the armor type `transmitter` and nothing against anything else, so it takes down a transmitter (400 hit

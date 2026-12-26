@@ -41,6 +41,11 @@
         ("broadleaf", (270, 430)), ("broadleaf", (180, 300)), ("broadleaf", (120, 240)), ("broadleaf", (170, 340)),
         ("broadleaf", (100, 190)), ("sapling", (500, 900)), ("pine", (110, 200)), ("sapling", (300, 560)),
     ], tone: (620, 1000)),
+    // Ruins (WP12.8-11): a house inside a `ruins` patch of its map's props file is drawn broken and sooted, with its
+    // rubble. The rules of the prop are unchanged.
+    ruins: (of: ["house_small", "house_large"], rubble: 1000, soot: 500),
+    // Stone walls that touch are closed with a piece where their ends do not meet (WP12.8-11).
+    joined: (of: ["stone_wall"], size: 980),
     // The growth along the banks of a `ditches` patch: clusters of tufts (the oak drawn knee high), long bare stretches
     // between them, a bush here and there. Picture only, no cover.
     reeds: (of: "broadleaf", size: (55, 120), bush: (150, 270), step: 1300, gaps: 360, tufts: (4, 14), bushy: 300, long: 700,

@@ -1694,6 +1694,11 @@ impl World {
         &self.destruction.deaths
     }
 
+    /// Who was used up by its charge in the last tick (WP4.5-consume). Derived: a report, not state.
+    pub fn spent(&self) -> &[crate::weapons::Spent] {
+        &self.arsenal.spent
+    }
+
     /// The wrecks and the rubble that lie in the world, by where they lie (WP5.5).
     pub fn wrecks(&self) -> &[Wreck] {
         &self.destruction.wrecks
@@ -1923,6 +1928,8 @@ impl World {
         // after all the damage of the tick is in (WP5.5); the props fall first, in `reap`.
         self.splash_props(tick);
         self.reap(tick);
+        // A charge that went off takes its user with it (WP4.5-consume).
+        self.consume_users();
         // The mission triggers, after the dead have gone and before the outcome (WP10.2a).
         self.run_triggers(tick);
         // Who is defeated and who has won, after the dead have gone (WP7.6).

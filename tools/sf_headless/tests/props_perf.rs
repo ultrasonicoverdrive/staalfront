@@ -80,6 +80,7 @@ fn props_file() -> PropsFile {
         scrub: Vec::new(),
         props,
         ploughed: Vec::new(),
+        ruins: Vec::new(),
     }
 }
 

@@ -442,7 +442,7 @@ pub use turning::{
 pub use units::{Footprint, UnitClass, UnitStats, UnitTable, UnitTableError};
 pub use vision::{MAX_DISCS_PER_PLAYER, MAX_SIGHT_MILLI, Mask, Visibility, VisionRules};
 pub use weapons::{
-    ALL_ROUND, Impact, Loadout, MAX_WEAPON_SLOTS, Mount, ProjectileKind, Shot, WeaponStats,
+    ALL_ROUND, Impact, Loadout, MAX_WEAPON_SLOTS, Mount, ProjectileKind, Shot, Spent, WeaponStats,
     WeaponTable, WeaponsError, scan_shortfalls,
 };
 pub use world::{

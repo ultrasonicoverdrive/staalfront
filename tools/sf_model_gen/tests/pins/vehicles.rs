@@ -507,7 +507,7 @@ fn the_pack_set_v6_lists_exactly_the_folder_and_loads() {
     // and the rubble of three footprints (WP11.14l-1) and of three more (WP11.14l-2).
     assert_eq!(
         pack.set.models().len(),
-        16 + 40 + 5 + 5 + 5 + 5 + 15 + 2 + 6 + 7 + 9 + 6 + 1 + 6
+        16 + 40 + 5 + 5 + 5 + 5 + 15 + 2 + 6 + 7 + 9 + 6 + 1 + 6 + 5 // + 5: the Veyran power plant (WP11.14v1)
     );
 }
 
@@ -525,7 +525,7 @@ fn the_vehicle_roles_name_the_set_v6_files() {
     // (and the Meridian construction center of WP11.12l-2, the 17th name, the vehicle factory and barracks of
     // WP11.12l-3)
     // and the rifleman of both factions (WP11.13a).
-    assert_eq!(defs.matches("set_v6/").count(), 25 + 6 + 7 + 1); // + 1: the demolition engineer wears the engineer's model (WP12.9-1)
+    assert_eq!(defs.matches("set_v6/").count(), 25 + 6 + 7 + 1 + 1); // + 1: the demolition engineer wears the engineer model (WP12.9-1), + 1: the Veyran power plant
     // and the rocket trooper, engineer and scout of both factions (WP11.13b-1).
     for f in ["meridian", "veyran"] {
         for r in SOLDIERS {
@@ -589,6 +589,8 @@ fn is_no_vehicle(name: &str) -> bool {
         "meridian_power_plant",
         "meridian_radar",
         "meridian_ore_silo",
+        // WP11.14v1: the Veyran power plant.
+        "veyran_power_plant",
     ]
     .iter()
     .any(|p| name.starts_with(p))

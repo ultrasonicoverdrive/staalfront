@@ -201,6 +201,8 @@ pub struct UnitTable {
     /// Hash of the bodies that differ from the size; zero when none does, so a table
     /// without bodies hashes as before.
     body_digest: u64,
+    /// The kinds that are used up by their charge (WP4.5-consume), ascending.
+    consumed: Vec<Kind>,
 }
 
 impl fmt::Debug for UnitTable {
@@ -262,6 +264,7 @@ impl UnitTable {
             turret_digest,
             bodies,
             body_digest: 0,
+            consumed: Vec::new(),
         })
     }
 
@@ -298,6 +301,25 @@ impl UnitTable {
             h.finish()
         };
         Ok(self)
+    }
+
+    /// The table in which these kinds are used up by their own weapons (`consumed_on_use`,
+    /// `docs/rules/weapons.md`): they fire at structures only and leave the world in the tick they fire.
+    /// A kind the table does not define is ignored.
+    pub fn with_consumed(mut self, kinds: &[Kind]) -> UnitTable {
+        self.consumed = kinds
+            .iter()
+            .copied()
+            .filter(|&k| self.index_of(k).is_some())
+            .collect();
+        self.consumed.sort_unstable();
+        self.consumed.dedup();
+        self
+    }
+
+    /// The kinds that are used up by their charge, ascending.
+    pub fn consumed(&self) -> &[Kind] {
+        &self.consumed
     }
 
     /// A hash of the collision bodies that differ from the sizes; zero when none does.

@@ -95,6 +95,22 @@ pub const ALL_ROUND: u8 = 128;
 /// An empty slot in a table of weapon positions.
 const NONE: u16 = u16::MAX;
 
+/// A unit that was used up by its charge in the last tick (WP4.5-consume): no death, only what the
+/// presentation needs to show the shot of somebody who is gone. A report, not state.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub struct Spent {
+    /// The id it had.
+    pub id: EntityId,
+    /// Its player.
+    pub owner: PlayerId,
+    /// Where it stood.
+    pub pos: Vec2,
+    /// The way its hull faced.
+    pub facing: sf_math::Facing,
+    /// Its diameter in cells.
+    pub size: Fx,
+}
+
 /// How the projectile of a weapon travels (`docs/rules/projectiles.md`).
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum ProjectileKind {
@@ -673,6 +689,12 @@ pub(crate) struct Arsenal {
     pub shots: Vec<Shot>,
     /// The detonations of the last tick. Derived; not hashed.
     pub impacts: Vec<Impact>,
+    /// Who was used up by its charge in the last tick (WP4.5-consume), in slot order. Derived; not hashed.
+    pub spent: Vec<Spent>,
+    /// Per position in the unit table: whether the kind is used up by its charge.
+    consumed: Vec<bool>,
+    /// Per position in the unit table: whether the kind is a structure.
+    structure: Vec<bool>,
     /// Who hurt whom in the last tick, as (victim, attacker), for the return fire of
     /// [`crate::targeting`] (WP5.4). The victim by its id: a mission team may take the slot of a dead one
     /// before the return fire (WP12.8-2). Filled only in a world with targeting; derived, not hashed.
@@ -716,6 +738,8 @@ impl Arsenal {
             by_def: _,
             armor_of_def: _,
             widest: _,
+            consumed: _,
+            structure: _,
             // Scratch.
             splash: _,
             projectiles,
@@ -724,6 +748,7 @@ impl Arsenal {
             // tick reads `attacks` after the weapon stage filled it, `reap` reads `hurt` after it).
             shots: _,
             impacts: _,
+            spent: _,
             attacks: _,
             hurt: _,
             unit_hits: _,
@@ -799,6 +824,13 @@ impl Arsenal {
             projectiles: Projectiles::default(),
             shots: Vec::new(),
             impacts: Vec::new(),
+            spent: Vec::new(),
+            consumed: (0..units.len())
+                .map(|d| units.consumed().contains(&units.at(d).kind))
+                .collect(),
+            structure: (0..units.len())
+                .map(|d| units.at(d).class() == UnitClass::Structure)
+                .collect(),
             attacks: Vec::new(),
             hurt: Vec::new(),
             unit_hits: Vec::new(),
@@ -824,6 +856,19 @@ impl Arsenal {
             .iter()
             .take_while(|&&at| at != NONE)
             .map(move |&at| &self.table.weapons[at as usize])
+    }
+
+    /// Whether the unit kind at table position `def` is used up by its charge.
+    pub(crate) fn is_consumed(&self, def: u32) -> bool {
+        self.consumed.get(def as usize) == Some(&true)
+    }
+
+    /// Whether `weapon` of the unit kind at `def` may go off against the unit kind at `target_def`: a
+    /// kind that is used up by its charge keeps it for a structure the charge hurts (WP4.5-consume).
+    fn may_use(&self, def: u32, weapon: &WeaponStats, target_def: u32) -> bool {
+        !self.is_consumed(def)
+            || (self.structure.get(target_def as usize) == Some(&true)
+                && self.percent(weapon, target_def) > 0)
     }
 
     /// How much of `weapon`'s damage the armor of the unit kind at table position `def` takes, in
@@ -869,7 +914,10 @@ impl Arsenal {
         let mut best: Option<Pick> = None;
         for w in self.weapons_of(def) {
             let percent = self.percent(w, target_def);
-            if percent == 0 || (in_reach_only && !in_reach(w, d2, edge, contact)) {
+            if percent == 0
+                || !self.may_use(def, w, target_def)
+                || (in_reach_only && !in_reach(w, d2, edge, contact))
+            {
                 continue;
             }
             let score = weapon_score(w, percent);
@@ -1063,6 +1111,7 @@ pub(crate) fn update_all(
 ) {
     arsenal.shots.clear();
     arsenal.impacts.clear();
+    arsenal.spent.clear();
     arsenal.attacks.clear();
     arsenal.hurt.clear();
     arsenal.unit_hits.clear();
@@ -1079,6 +1128,9 @@ pub(crate) fn update_all(
         projectiles,
         shots,
         impacts,
+        spent: _,
+        consumed,
+        structure,
         attacks,
         hurt: hurt_list,
         unit_hits,
@@ -1165,6 +1217,10 @@ pub(crate) fn update_all(
             }
             // Force fire at the ground or a prop (WP11.14k): a point, not an entity.
             if let Some((aim, edge)) = forced {
+                // A charge that is used up is not thrown at the ground or a prop.
+                if consumed[e.def[i] as usize] {
+                    continue;
+                }
                 let pointing = pointing_of(e, i, weapon);
                 if !can_fire_at(e.pos[i], aim, edge, pointing, weapon) {
                     let state = &mut e.weapon[i][s];
@@ -1217,6 +1273,15 @@ pub(crate) fn update_all(
             }
             let Some(j) = victim.filter(|&j| {
                 can_fire(e, units, i, j, weapon)
+                    // The same rule as `Arsenal::may_use`.
+                    && (!consumed[e.def[i] as usize]
+                        || (structure.get(e.def[j] as usize) == Some(&true)
+                            && percent_of(
+                                table.armor.as_ref(),
+                                armor_of_def,
+                                weapon.damage_type,
+                                e.def[j],
+                            ) > 0))
                     && (!chosen
                         || percent_of(
                             table.armor.as_ref(),

@@ -1339,6 +1339,55 @@ pub struct BarracksDetail {
     pub pole_turn: i32,
 }
 
+/// The Veyran power plant (WP11.14v1, `veyran_power.rs`): x, z pairs and sizes in mm.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct VeyranPower {
+    /// x range and z range of the apron.
+    pub apron_mm: ((i32, i32), (i32, i32)),
+    /// The turbine hall (x0, z0, x1, z1), its wall height and gate.
+    pub hall_mm: (i32, i32, i32, i32),
+    pub hall_h_mm: i32,
+    pub gate_mm: (i32, i32),
+    /// The plate-clad boiler block behind the hall (x0, z0, x1, z1) and its height.
+    pub boiler_mm: (i32, i32, i32, i32),
+    pub boiler_h_mm: i32,
+    /// The two cooling towers: centres, height, radius at the foot, the waist and the lip.
+    pub towers_mm: [(i32, i32); 2],
+    pub tower_h_mm: i32,
+    pub tower_radius_mm: (i32, i32, i32),
+    /// How much of each tower stands damaged and heavily damaged (per mille of its height).
+    pub tower_left_permille: ((i32, i32), (i32, i32)),
+    /// The transformers, the dividers between them and the steel portal over them (x, z0, z1, height).
+    pub transformers_mm: [(i32, i32); 2],
+    pub transformer_mm: (i32, i32, i32),
+    pub portal_mm: (i32, i32, i32, i32),
+    /// The stack on the boiler block: x, z, radius, height over the block.
+    pub stack_mm: (i32, i32, i32, i32),
+}
+
+impl VeyranPower {
+    /// What is wrong (empty: nothing).
+    pub fn check(&self) -> Vec<String> {
+        let (foot, waist, lip) = self.tower_radius_mm;
+        let ((a, b), (c, d)) = self.tower_left_permille;
+        [
+            ("hall_h_mm", (2000..=6000).contains(&self.hall_h_mm)),
+            ("boiler_h_mm", self.boiler_h_mm > self.hall_h_mm),
+            ("tower_h_mm", (3000..=9000).contains(&self.tower_h_mm)),
+            ("tower_radius_mm", 300 < waist && waist < lip && lip < foot),
+            (
+                "tower_left_permille",
+                [a, b, c, d].iter().all(|v| (100..=1000).contains(v)) && c <= a && d <= b,
+            ),
+        ]
+        .into_iter()
+        .filter(|(_, ok)| !ok)
+        .map(|(f, _)| format!("veyran_power.{f}: out of range"))
+        .collect()
+    }
+}
+
 /// The whole file.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -1354,6 +1403,7 @@ pub struct Config {
     pub construction_center: Center,
     pub yard: Yard,
     pub veyran: VeyranShell,
+    pub veyran_power: VeyranPower,
     pub vehicle_factory: Factory,
     pub barracks: Barracks,
     pub refinery: Refinery,
@@ -1367,8 +1417,17 @@ pub struct Config {
 }
 
 /// The surfaces an extra material may name (those of the props painter the structures use).
-pub const SURFACES: [&str; 8] = [
-    "team", "earth", "plain", "metal", "concrete", "plate", "rubble", "ash",
+pub const SURFACES: [&str; 10] = [
+    "team",
+    "earth",
+    "plain",
+    "metal",
+    "concrete",
+    "plate",
+    "rubble",
+    "ash",
+    "rubble_veyran",
+    "ash_veyran",
 ];
 
 impl Config {
@@ -1867,6 +1926,7 @@ impl Config {
         e.extend(check_l4(&c));
         e.extend(check_l5(&c));
         e.extend(c.veyran.check());
+        e.extend(c.veyran_power.check());
         e.extend(super::ruin::check(&c.ruin, c.cell_mm));
         e.extend(super::remains::check(&c.remains, |id| {
             // A Veyran yard `veyran_<record>` stands on the record's footprint.

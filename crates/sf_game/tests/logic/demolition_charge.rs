@@ -7,9 +7,10 @@ use sf_data::movement::MovementCosts;
 use sf_data::sidebar_look::SidebarLook;
 use sf_data::terrain::TerrainTypes;
 use sf_data::units::{Faction, UnitDefs};
+use sf_game::fx_events::{self, FxKind};
 use sf_game::matchplay;
 use sf_game::sidebar::Catalog;
-use sf_math::Fx;
+use sf_math::{Fx, Vec2};
 use sf_sim::{BuildSpeed, Command, EntityId, Kind, Order, PlayerId, Terrain, World, WorldConfig};
 
 const ME: PlayerId = PlayerId(0);
@@ -292,4 +293,105 @@ fn the_satchel_reaches_every_cell_beside_every_shipped_structure() {
         }
     }
     assert!(checked > 100, "{checked}");
+}
+
+/// WP4.5-consume: the team (`consumed_on_use`) is gone in the tick its charge goes off. It is no death: nobody is
+/// credited with a kill and its owner counts no loss. The shot and the hit are still shown.
+#[test]
+fn the_demolition_team_is_used_up_in_the_tick_its_charge_goes_off() {
+    let (mut w, defs) = world(&[("radar", 30, 30)], &[("demolition_team", 26, 30)]);
+    let team = all(&w, &defs, "demolition_team")[0];
+    let radar = all(&w, &defs, "radar")[0];
+    let order = Command::Order {
+        ids: vec![team],
+        order: Order::Attack(radar),
+        queued: false,
+    };
+    w.schedule(w.tick(), PlayerId(1), order).unwrap();
+    let mut ticks = 0;
+    while w.get(radar).is_some() {
+        assert!(w.get(team).is_some(), "gone before its charge");
+        assert!(w.spent().is_empty());
+        w.step();
+        ticks += 1;
+        assert!(ticks < 300, "the radar still stands");
+    }
+    assert!(w.get(team).is_none());
+    assert_eq!(w.spent().iter().map(|s| s.id).collect::<Vec<_>>(), [team]);
+    assert!(w.deaths().iter().all(|d| d.victim != team));
+    assert_eq!(w.tally_of(ME).kills, 0);
+    assert_eq!(w.tally_of(PlayerId(1)).kills, 1);
+    assert_eq!(w.tally_of(PlayerId(1)).losses, 0);
+    let mut events = Vec::new();
+    assert_eq!(fx_events::record(&w, &mut events), 0);
+    assert!(events.iter().any(|e| matches!(e.kind, FxKind::Fire { .. })));
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e.kind, FxKind::Impact { .. }))
+    );
+    w.step();
+    assert!(w.spent().is_empty());
+}
+
+#[test]
+fn a_demolition_team_whose_order_is_cancelled_stays() {
+    let (mut w, defs) = world(&[("radar", 30, 30)], &[("demolition_team", 18, 30)]);
+    let team = all(&w, &defs, "demolition_team")[0];
+    let radar = all(&w, &defs, "radar")[0];
+    let attack = Command::Order {
+        ids: vec![team],
+        order: Order::Attack(radar),
+        queued: false,
+    };
+    for order in [attack, Command::Stop { ids: vec![team] }] {
+        w.schedule(w.tick(), PlayerId(1), order).unwrap();
+        run(&mut w, 5);
+    }
+    assert_eq!(run(&mut w, 400), 0);
+    assert!(w.get(team).is_some());
+    assert!(w.get(radar).is_some());
+}
+
+/// The charge is for structures: a man or a tank beside the team is not hurt, by itself or by order.
+#[test]
+fn a_demolition_team_does_not_use_its_charge_on_a_unit() {
+    for role in ["rifleman", "heavy_tank"] {
+        let (mut w, defs) = world(&[(role, 31, 30)], &[("demolition_team", 30, 30)]);
+        let team = all(&w, &defs, "demolition_team")[0];
+        let target = all(&w, &defs, role)[0];
+        let order = Command::Order {
+            ids: vec![team],
+            order: Order::Attack(target),
+            queued: false,
+        };
+        w.schedule(w.tick(), PlayerId(1), order).unwrap();
+        for _ in 0..200 {
+            w.step();
+            assert!(w.shots().iter().all(|s| s.attacker != team), "{role}");
+        }
+        assert!(w.get(target).is_some(), "{role}");
+    }
+}
+
+/// Force fire on the ground does not set the charge off.
+#[test]
+fn a_demolition_team_does_not_use_its_charge_on_the_ground() {
+    let (mut w, defs) = world(&[], &[("demolition_team", 30, 30)]);
+    let team = all(&w, &defs, "demolition_team")[0];
+    let order = Command::Order {
+        ids: vec![team],
+        order: Order::AttackGround(Vec2::new(Fx::from_int(31), Fx::from_int(30))),
+        queued: false,
+    };
+    w.schedule(w.tick(), PlayerId(1), order).unwrap();
+    assert_eq!(run(&mut w, 200), 0);
+    assert!(w.get(team).is_some());
+}
+
+/// Which shipped kinds are used up by their charge: the demolition_team (18) and no other.
+#[test]
+fn only_the_demolition_team_is_used_up() {
+    let table = sf_bridge::unit_table(&UnitDefs::embedded()).unwrap();
+    assert_eq!(table.consumed(), [Kind(18)]);
 }
