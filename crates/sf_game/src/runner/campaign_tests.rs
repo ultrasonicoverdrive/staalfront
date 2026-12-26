@@ -217,6 +217,32 @@ fn the_first_mission_of_the_shipped_campaign_starts_from_the_list() {
     assert_eq!(r.mission_end, EndStage::Playing);
 }
 
+/// WP12.9-5: with the first mission done the second is open, and Start plays it in the game: three seats, one of them
+/// the neutral one, and its own opening.
+#[test]
+fn the_second_mission_of_the_shipped_campaign_starts_from_the_list() {
+    use MissionState::{Done, Open};
+    let dir = scratch("campaign_m02");
+    let mut r = runner("--menu start");
+    r.menu.open_start();
+    r.campaign.progress = ProgressStore::new(Some(progress_file(&dir)));
+    r.campaign.progress.win("f1", "F1-M01");
+    click(&mut r, Item::OpenCampaign);
+    assert_eq!(states(&r)[..2], [Done, Open]);
+    click(&mut r, Item::PickMission(1));
+    assert_eq!(click(&mut r, Item::StartMission), []);
+    assert!(!r.menu.is_open());
+    let name = r.save_identity.as_ref().map(|i| i.name.as_str());
+    assert_eq!(name, Some("missions/f1_m02.ron"));
+    frame_at(&mut r, 20);
+    assert_eq!(
+        r.mission.last_message(Tick(20), 40),
+        Some("Objective: Keep the civilian technicians alive.")
+    );
+    assert_eq!(r.snap.match_result(), None);
+    assert_eq!(r.mission_end, EndStage::Playing);
+}
+
 /// The first mission won: its file with triggers in front that give the base, take the patrol and the later group for
 /// beaten and remove the camp (sixteen; one trigger takes sixteen actions), so the real mission's own triggers end
 /// it. The result says the mission's own last words, and Continue opens the list.
