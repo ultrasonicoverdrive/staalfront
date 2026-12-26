@@ -1357,8 +1357,11 @@ fn the_veyran_probes_keep_the_state_rules() {
             s: &s,
         };
         let cells = f.c.record(s.record).cells;
-        for state in State::SHARED {
-            for (l, budget) in [8000, 2400, 1200].into_iter().enumerate() {
+        for state in State::SHARED.into_iter().chain([State::Ruin]) {
+            for (l, budget) in sf_model_gen::v6::kit::arch_config::BUILDING_BUDGET
+                .into_iter()
+                .enumerate()
+            {
                 let (body, _) = level(&set, state, Lod(l as u8));
                 let share = team_share(&body.tris, team, 200);
                 let what = format!("{} {state:?} level {l}", s.stem());
@@ -1367,6 +1370,8 @@ fn the_veyran_probes_keep_the_state_rules() {
                 } else {
                     f.c.team.floor_permille
                 };
+                // A ruin carries no player colour.
+                let floor = if state == State::Ruin { 0 } else { floor };
                 assert!((floor..=hi).contains(&share), "{what}: team {share}");
                 for p in team_panels(&body.tris, team) {
                     assert!(panel_width(p) <= f.c.team.panel_cap_mm, "{what}: {p:?}");
@@ -1378,10 +1383,48 @@ fn the_veyran_probes_keep_the_state_rules() {
                     "{what}: {a:?} {b:?}"
                 );
                 let n = body.tris.len();
-                if state == State::Finished {
-                    assert!(n <= budget, "{what}: {n} triangles");
-                }
+                assert!(n <= budget, "{what}: {n} triangles");
             }
         }
     }
+}
+
+/// WP11.14v0: a Veyran structure on a Timber record (the barracks) breaks as masonry, heavy and ruin: no charred or
+/// plank wood of a timber house; the same recipe as Meridian does break as timber.
+#[test]
+fn a_veyran_house_on_a_timber_record_breaks_as_masonry() {
+    use sf_model_gen::v6::structures::{Faction, Structure, veyran_probe::SHED};
+    let f = fixture();
+    let meridian = Structure {
+        faction: Faction::Meridian,
+        ..SHED
+    };
+    // The heavy heap of masonry has its dust (a timber one earth); the timber ruin keeps planks.
+    let (dust, planks) = (f.pal.mat("ruin_rubble"), f.pal.mat("arch_planks_old"));
+    let used = |s: &Structure, state, mat| {
+        let set = Setup {
+            k: &f.k,
+            c: &f.c,
+            pal: &f.pal,
+            s,
+        };
+        level(&set, state, Lod(0))
+            .0
+            .tris
+            .iter()
+            .any(|t| t.mat == mat)
+    };
+    assert!(
+        used(&SHED, State::Heavy, dust),
+        "Veyran heavy: masonry dust"
+    );
+    assert!(
+        !used(&meridian, State::Heavy, dust),
+        "a timber heap has none"
+    );
+    assert!(!used(&SHED, State::Ruin, planks), "Veyran ruin: no planks");
+    assert!(
+        used(&meridian, State::Ruin, planks),
+        "the Meridian ruin has planks"
+    );
 }

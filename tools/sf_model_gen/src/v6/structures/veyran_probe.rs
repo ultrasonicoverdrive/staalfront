@@ -98,7 +98,7 @@ pub fn hall(cx: &Ctx) -> Built {
     if !cx.bare {
         body.add(roof);
     }
-    let fit = !cx.bare && cx.wear < 2;
+    let fit = !cx.bare && cx.wear < 2 && lod.0 < 2;
     if fit {
         // Roof plant: a raised monitor, vents, a duct, a hatch.
         body.add(block(

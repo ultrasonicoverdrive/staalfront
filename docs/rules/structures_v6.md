@@ -521,7 +521,8 @@ Shared pieces for the seven Veyran structures; none of them is in the set or the
   with glazed faces away from the game camera, sloped gable parapets, rafters.
 - **Flat plate roof** (`flat_roof`) on steel purlins, plates gone by wear.
 - **Lattice gantry** (`lattice_gantry`), whole or with one tower down; `vent`, `ladder`.
-- **Rule:** a broken Veyran structure is masonry rubble whatever `wreck` its record says (no timber in a concrete or
-  plate house). Meridian keeps the record's.
+- **Rule:** a broken Veyran structure is masonry rubble whatever `wreck` its record says, in the heavy state and the
+  cold ruin (the masonry heap still has a few beams). Meridian keeps the record's.
+- **Rule:** a Veyran cold ruin takes the yard `veyran_<record>` only; without one it has none.
 - Pictures: `SF_OUT=<dir> cargo test -p sf_model_gen --test fast -- write_the_veyran_probes --ignored`, then
   `concept_views` with `SF_GLB` on the written files.

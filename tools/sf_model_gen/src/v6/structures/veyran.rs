@@ -1,8 +1,8 @@
 //! The shared shells of the Veyran structures (WP11.14v0): a board-formed concrete hall with chamfered corners and
 //! buttresses, a riveted grey-blue plate shed with a saw-tooth plate roof, a flat plate roof with a parapet and a steel
 //! lattice gantry. Same rules as [`super::pieces`]: a function of the config, the palette and a [`Lod`], a coarser form
-//! at every level. Every measure of the shells is `veyran` of `assets/design/structures_v6.ron`; a recipe gives the
-//! place and size of its house.
+//! at every level. The measures that shape the shells are `veyran` of `assets/design/structures_v6.ron` (small
+//! detail offsets stay in the code, as in `pieces.rs`); a recipe gives the place and size of its house.
 
 use crate::kit::{Mat, Mesh, P, PLAIN, RECESS, SEAM, Tone};
 use crate::v6::props::geo::{block, tri, tube};
@@ -182,6 +182,23 @@ pub fn concrete_hall(
     let t = v.wall_mm;
     let top = h + v.parapet_mm;
     let mut m = Mesh::new();
+    if lod >= 2 {
+        for i in 0..8 {
+            let r = Run::new(pts[i], pts[(i + 1) % 8], mid);
+            m.add(r.mark((0, r.len), 0, (0, top), s.concrete, PLAIN));
+            m.add(r.mark((0, r.len), -t, (0, top), s.concrete, 800));
+            let q = [r.at(0, -t), r.at(r.len, -t), r.at(r.len, 0), r.at(0, 0)];
+            let p = |i: usize| [q[i].0, top, q[i].1];
+            tri(&mut m, p(0), p(1), p(2), s.concrete, 850, [0, 1, 0]);
+            tri(&mut m, p(0), p(2), p(3), s.concrete, 850, [0, 1, 0]);
+            m.add(r.mark((0, r.len), 20, (h - v.trim_mm.0, h), s.trim, PLAIN));
+            if i == 4 && !cx.bare {
+                let (g0, g1) = ((r.len - gate.0) / 2, (r.len + gate.0) / 2);
+                m.add(r.mark((g0, g1), 25, (0, gate.1), s.plate, PLAIN));
+            }
+        }
+        return m;
+    }
     for i in 0..8 {
         let r = Run::new(pts[i], pts[(i + 1) % 8], mid);
         let front = i == 4;
@@ -332,8 +349,12 @@ pub fn flat_roof(
     let mut m = Mesh::new();
     let mut scars = Vec::new();
     let seam = cx.c.veyran.plate_mm.1;
+    if cx.lod.0 >= 2 && holes.is_empty() {
+        m.add(prism(&chamfered(rect, c), y - 130, |_| y, s.plate, 940));
+        return (m, scars);
+    }
     // Purlins across x, under the plate edges.
-    for j in 0..=nz {
+    for j in (0..=nz).filter(|_| cx.lod.0 < 2) {
         let z = z0 + (z1 - z0) * j / nz;
         let z = z.clamp(z0 + 200, z1 - 200);
         let inset = if j == 0 || j == nz { c } else { 0 };
@@ -409,8 +430,8 @@ pub fn tooth_y(
 }
 
 /// The riveted plate shed: a concrete plinth, plate walls with seams, rivet rows and corner angles round `rect` up to
-/// `eave`, a door in +z, the crimson trim, a saw-tooth plate roof of `teeth` teeth with glazed faces to +z, gable
-/// parapets following the teeth and rafters that show where a plate of `holes` (tooth, third across) is gone.
+/// `eave`, a door in +z, the crimson trim, a saw-tooth plate roof of `teeth` teeth with glazed faces, gable
+/// parapets following the teeth (glazed faces looking -z, away from the game camera) and rafters that show where a plate of `holes` (tooth, third across) is gone.
 pub fn plate_shed(
     cx: &Ctx,
     s: Skin,
@@ -517,14 +538,22 @@ pub fn plate_shed(
     for k in 0..teeth {
         let (az, bz) = (z0 + len * k, z0 + len * (k + 1));
         let y = |z: i32| tooth_y(rect, teeth, eave, rise, k, z);
-        // Gable parapets: a sloped plate fin on both sides, a dark coping.
+        // Gable parapets: a sloped plate fin on both sides, a dark coping (level 2: the fin's two faces only).
         for (gx0, gx1) in [(x0 - 60, x0 + t), (x1 - t, x1 + 60)] {
             let q = [(gx0, az), (gx1, az), (gx1, bz), (gx0, bz)];
+            if lod >= 2 {
+                let x = (gx0 + gx1) / 2;
+                for side in [-1, 1] {
+                    let (a, b, c) = ([x, eave, az], [x, y(az) + 220, az], [x, eave + 220, bz]);
+                    tri(&mut m, a, b, c, s.plate, 940, [side, 0, 0]);
+                }
+                continue;
+            }
             m.add(prism(&q, eave, |p| y(p.1) + 220, s.plate, 940));
             m.add(prism(&q, eave + 200, |p| y(p.1) + 300, s.dark, PLAIN));
         }
         // Rafters along the slope.
-        for i in 0..=3 {
+        for i in (0..=3).filter(|_| lod <= 1) {
             let x = (x0 + (x1 - x0) * i / 3).clamp(x0 + t, x1 - t - 120);
             m.add(tube(
                 [x + 60, y(az) - 140, az],
@@ -586,13 +615,17 @@ pub fn plate_shed(
         // The glazed face at the high end, its mullions, the ridge cap, and a vent on the slope.
         if !cx.bare {
             let top = y(az) - 90;
-            if cx.wear < 2 {
-                m.add(block(
-                    [x0 + t, eave, az + 70],
-                    [x1 - t, top, az + 120],
-                    s.void,
-                    PLAIN,
-                ));
+            // One pane per bay, none under a fallen plate.
+            if cx.wear < 2 && lod <= 1 {
+                for i in (0..3).filter(|&i| !holes.contains(&(k, i))) {
+                    let w = x1 - x0 - 2 * t;
+                    m.add(block(
+                        [x0 + t + w * i / 3 + 60, eave, az + 70],
+                        [x0 + t + w * (i + 1) / 3 - 60, top, az + 120],
+                        s.void,
+                        PLAIN,
+                    ));
+                }
             }
             if lod <= 1 {
                 for i in 0..=8 {

@@ -238,7 +238,7 @@ pub fn files() -> Vec<(String, Vec<u8>)> {
             let p = paint_structure(&k, &c, &pal, s).1;
             let mut out = p.glbs;
             out.push((p.png_name, p.png));
-            if c.remains.yards.iter().any(|y| y.id == s.record) {
+            if remains::has_yard(&c, s) {
                 let set = states::Setup {
                     k: &k,
                     c: &c,

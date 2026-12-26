@@ -1751,7 +1751,7 @@ fn broken(set: &Setup, lod: Lod) -> Parts {
 
 /// What a broken structure leaves inside: the record's, but a Veyran house is concrete and plate on any record
 /// (WP11.14v0): no timber in it.
-fn wreck_of(set: &Setup) -> Wreck {
+pub(super) fn wreck_of(set: &Setup) -> Wreck {
     match set.s.faction {
         super::Faction::Veyran => Wreck::Masonry,
         super::Faction::Meridian => set.c.record(set.s.record).wreck,
