@@ -72,6 +72,10 @@ pub struct CampaignMission {
     pub mission: Option<String>,
     /// The briefing script (Fountain), relative to the root.
     pub briefing: String,
+    /// The briefing as a playable cutscene scene, relative to the root and under `assets/` (WP12.8-7); `None` = the
+    /// mission starts at once. A file that is missing or broken is skipped with a warning.
+    #[serde(default)]
+    pub scene: Option<String>,
     /// Kinds (units and structures) that become buildable **during** this mission (and stay so). Each must exist in the
     /// unit definitions and be open to the campaign's faction.
     #[serde(default)]
@@ -233,6 +237,9 @@ impl Campaign {
             line_ok(&format!("mission {} place", m.id), &m.place, MAX_PLACE)?;
             line_ok(&format!("mission {} about", m.id), &m.about, MAX_ABOUT)?;
             path_ok(&format!("mission {} briefing", m.id), &m.briefing)?;
+            if let Some(p) = &m.scene {
+                path_ok(&format!("mission {} scene", m.id), p)?;
+            }
             if let Some(p) = &m.mission {
                 path_ok(&format!("mission {} mission file", m.id), p)?;
                 if !p.starts_with(MISSION_DIR) {

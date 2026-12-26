@@ -6216,3 +6216,11 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
 * **Measured.** Triangles, team shares and checker warnings per state are in the rules file; every state fits the budget 8000 / 2400 / 500, four damaged states pass their record's aim (the aims were not raised).
 * **Tests.** The four `pins/structures_*` programs re-pinned (triangles, shares, hashes, joined triangles, texel density, checker warnings, heavy tops, shipped numbers); the center's rubble and jagged-break tests were rewritten for the new rubble and slanted cells.
 * **Known.** Diagonally cut window panes, the refinery's heavy state reads as a tall slice of a house, the dish reads partly as cloth, the flame in the power plant's torn tank is partly hidden by its rim, the damaged radar's smoke stands over the roof hole. Only the teeth and the steel ribs of the heavy state are level 0 only (levels in the rules file).
+
+## WP12.8-7 Briefing playback in the game (26-12-2026)
+
+F1-M01 and F1-M02 have their motion-comic briefing before the mission (docs/rules/campaign.md, "Briefing
+playback"; pictures in `docs/screenshots/wp12.8-7/`). Gaps: F1-M02 has no playable mission file on this branch, so
+from the menu its briefing comes only once it has one (`--briefing F1-M02` plays it, and then the start menu says the
+mission cannot be played). Ambience, music and effect cues in the scenes name no files and are silent. The voices were
+not judged by ear in this package. The image budget test of the briefings is removed (decision of 15-12-2026).

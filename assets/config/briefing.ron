@@ -1,0 +1,17 @@
+// How a campaign briefing plays inside the game (WP12.8-7, docs/rules/campaign.md "Briefing playback").
+(
+    bindings: (
+        toggle_pause: [Char('p')],
+        skip_to_end: [Escape, Space, Click],
+        next_shot: [Enter],
+        restart: [],
+        seek_back: [],
+        seek_forward: [],
+        seek_step_ms: 2000,
+    ),
+    // The music's volume during a briefing, as a share of the player's music setting.
+    music_under_voices: 0.25,
+    hint: "Space, Esc or click: start the mission   Enter: next picture   P: pause",
+    // The moments `--briefing <mission> --shots <dir>` takes a picture of, in milliseconds.
+    shot_times_ms: [6000, 21000, 44000],
+)
