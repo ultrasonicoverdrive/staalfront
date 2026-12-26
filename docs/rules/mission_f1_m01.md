@@ -165,3 +165,14 @@ four (measured once, no test).
 
 **Known limits.** A reminder that comes in the last two seconds before a defeat without MSG_08 is the closing line of the
 result screen. No trigger condition says "the mission is being lost", and WP12.8-8 added none: this is still open.
+
+## Difficulty (WP12.8-9)
+
+| | Easy | Normal | Hard |
+|---|---|---|---|
+| credits | 3500 | 3000 | 3000 |
+| patrol | 6:30, 4 riflemen | 5:00, 4 riflemen and a tank | 4:00, 6 riflemen and a tank |
+| extra group | none | none | 8:00, 4 riflemen (the win does not wait for it) |
+
+The ordinary scripted player wins on all three (Easy at 10:37 losing 8, Hard at 10:31 losing 16); doing nothing loses
+on all three. Scripts, not players: how hard each level feels is not measured.

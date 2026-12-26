@@ -296,7 +296,9 @@ fn a_wrong_objective_or_roster_is_refused_with_the_reason() {
         "(name: \"objective_b\", start: 5),",
         &["variable", "objective_b", "no state"],
     );
-    let team = "SetVariable(variable: \"raid_here\", value: 1),\n                AttackMove";
+    // With the raid's members in front: the follow-up group of WP12.8-9 has the same first orders.
+    let team = "members: [(\"rifleman\", 5), (\"light_tank\", 1)],\n            orders: [\n                \
+                SetVariable(variable: \"raid_here\", value: 1),\n                AttackMove";
     bad(
         team,
         &team.replace("raid_here\", value: 1", "objective_b\", value: -1"),
@@ -317,5 +319,62 @@ fn a_wrong_objective_or_roster_is_refused_with_the_reason() {
         "\"rifleman\", \"harvester\"]",
         "\"construction_center\"]",
         &["roster[3]", "construction_center", "build"],
+    );
+}
+
+/// WP12.8-9: wrong level credits or a level variable that would not work are refused when the file is read.
+#[test]
+fn wrong_level_credits_or_a_written_difficulty_are_refused() {
+    let bad = |from: &str, to: &str, what: &[&str]| {
+        let e = changed(from, to).expect_err(to);
+        for w in what {
+            assert!(e.contains(w), "{e:?} should say {w:?}");
+        }
+    };
+    let c = "(level: 0, player: 0, credits: 3500)";
+    changed(c, "(level: 2, player: 0, credits: 2500)").expect("Hard");
+    for level in [1, 7] {
+        let to = format!("(level: {level}, player: 0, credits: 3500)");
+        bad(c, &to, &["level_credits[0]", "must be 0"]);
+    }
+    bad(
+        c,
+        "(level: 0, player: 9, credits: 3500)",
+        &["level_credits[0]", "9"],
+    );
+    bad(
+        c,
+        "(level: 0, player: 0, credits: 3500), (level: 0, player: 0, credits: 100)",
+        &["level_credits[1]", "twice"],
+    );
+    bad(
+        c,
+        "(level: 0, player: 0, credits: 1000000001)",
+        &["level_credits[0]", "limit"],
+    );
+    let v = "(name: \"difficulty\", start: 1),";
+    bad(
+        v,
+        &format!("{v} (name: \"after\"),"),
+        &["difficulty", "last"],
+    );
+    bad(
+        v,
+        "(name: \"difficulty\", start: 2),",
+        &["difficulty", "start at 1"],
+    );
+    let done = "SetVariable(variable: \"objective_a\", value: 2)";
+    for write in [
+        "SetVariable(variable: \"difficulty\", value: 2)",
+        "AddVariable(variable: \"difficulty\", amount: 1)",
+    ] {
+        bad(done, write, &["base_ready", "nothing writes"]);
+    }
+    let team = "members: [(\"rifleman\", 5), (\"light_tank\", 1)],\n            orders: [\n                \
+                SetVariable(variable: \"raid_here\", value: 1)";
+    bad(
+        team,
+        &team.replace("raid_here", "difficulty"),
+        &["raid", "nothing writes"],
     );
 }

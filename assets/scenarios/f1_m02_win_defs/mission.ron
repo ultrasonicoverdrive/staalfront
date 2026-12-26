@@ -118,6 +118,8 @@
         (name: "objective_b_find"),
         (name: "objective_c"),
         (name: "objective_d"),
+        // The level (0 Easy, 1 Normal, 2 Hard); it stays last, and nothing writes it.
+        (name: "difficulty", start: 1),
     ],
     teams: [
         // T_COMPOUND_PATROL: west gate, mast, north gate, mast; with the walk, a round of about 55 seconds.
@@ -154,6 +156,70 @@
                 Guard(ticks: 1000000),
             ],
         ),
+        // Easy.
+        (
+            name: "patrol_easy",
+            owner: 1,
+            members: [("rifleman", 2)],
+            orders: [
+                AttackMove(zone: "patrol_mast"),
+                AttackMove(zone: "north_gate"),
+                Guard(ticks: 215),
+                AttackMove(zone: "patrol_mast"),
+                AttackMove(zone: "west_gate"),
+                Guard(ticks: 215),
+                Loop(to: 0),
+            ],
+        ),
+        (
+            name: "response_easy",
+            owner: 1,
+            members: [("rifleman", 4)],
+            orders: [
+                Guard(ticks: 3600),
+                AttackMove(zone: "north_gate"),
+                AttackMove(zone: "sweep_compound"),
+                AttackMove(zone: "sweep_path_east"),
+                AttackMove(zone: "sweep_path_west"),
+                AttackMove(zone: "sweep_start"),
+                AttackMove(zone: "hold_gate"),
+                Guard(ticks: 100),
+                AttackMove(zone: "yard_post"),
+                Guard(ticks: 1000000),
+            ],
+        ),
+        // Hard.
+        (
+            name: "patrol_hard",
+            owner: 1,
+            members: [("rifleman", 4)],
+            orders: [
+                AttackMove(zone: "patrol_mast"),
+                AttackMove(zone: "north_gate"),
+                Guard(ticks: 215),
+                AttackMove(zone: "patrol_mast"),
+                AttackMove(zone: "west_gate"),
+                Guard(ticks: 215),
+                Loop(to: 0),
+            ],
+        ),
+        (
+            name: "response_hard",
+            owner: 1,
+            members: [("rifleman", 8), ("light_tank", 1)],
+            orders: [
+                Guard(ticks: 1200),
+                AttackMove(zone: "north_gate"),
+                AttackMove(zone: "sweep_compound"),
+                AttackMove(zone: "sweep_path_east"),
+                AttackMove(zone: "sweep_path_west"),
+                AttackMove(zone: "sweep_start"),
+                AttackMove(zone: "hold_gate"),
+                Guard(ticks: 100),
+                AttackMove(zone: "yard_post"),
+                Guard(ticks: 1000000),
+            ],
+        ),
     ],
     triggers: [
         // TR_01.
@@ -161,6 +227,9 @@
             name: "opening",
             lifetime: Once,
             events: [Always],
+            conditions: [
+                VariableIs(variable: "difficulty", value: 1),
+            ],
             actions: [
                 Message(text: "CAPTAIN ELIAN: A forged message can move an army as surely as a tank. The relay compound is lightly staffed, but the alarm will bring reinforcements."),
                 Message(text: "MIRA: Take the service path. Disable the transmitter and leave the civilian technicians alive."),
@@ -188,6 +257,9 @@
             name: "sighting",
             lifetime: Persistent,
             events: [Detected(player: 0, by: 1, seen_for: 40, pause: 400)],
+            conditions: [
+                VariableIs(variable: "difficulty", value: 1),
+            ],
             actions: [
                 AddVariable(variable: "alarm_level", amount: 1),
             ],
@@ -222,6 +294,7 @@
             lifetime: Once,
             events: [Always],
             conditions: [
+                VariableIs(variable: "difficulty", value: 1),
                 VariableAtLeast(variable: "alarm_level", value: 2),
             ],
             actions: [
@@ -452,6 +525,97 @@
                 SetVariable(variable: "evidence_m02_frequency", value: 1),
                 SetVariable(variable: "objective_d", value: 2),
                 Win(player: 0),
+            ],
+        ),
+        // The other levels (WP12.8-9), at the end so the triggers above keep their places.
+        (
+            name: "opening_easy",
+            lifetime: Once,
+            events: [Always],
+            conditions: [
+                VariableIs(variable: "difficulty", value: 0),
+            ],
+            actions: [
+                Message(text: "CAPTAIN ELIAN: A forged message can move an army as surely as a tank. The relay compound is lightly staffed, but the alarm will bring reinforcements."),
+                Message(text: "MIRA: Take the service path. Disable the transmitter and leave the civilian technicians alive."),
+                RevealZone(zone: "start", player: 0),
+                RevealZone(zone: "path_start", player: 0),
+                RevealZone(zone: "channel_start", player: 0),
+                SpawnTeam(team: "patrol_easy", zone: "patrol_start"),
+                Message(text: "Objective: Place a demolition charge on the relay mast in the compound."),
+                SetVariable(variable: "objective_a", value: 1),
+                Message(text: "Objective: Keep the civilian technicians alive."),
+                SetVariable(variable: "objective_c", value: 1),
+            ],
+        ),
+        (
+            name: "opening_hard",
+            lifetime: Once,
+            events: [Always],
+            conditions: [
+                VariableIs(variable: "difficulty", value: 2),
+            ],
+            actions: [
+                Message(text: "CAPTAIN ELIAN: A forged message can move an army as surely as a tank. The relay compound is lightly staffed, but the alarm will bring reinforcements."),
+                Message(text: "MIRA: Take the service path. Disable the transmitter and leave the civilian technicians alive."),
+                RevealZone(zone: "start", player: 0),
+                RevealZone(zone: "path_start", player: 0),
+                RevealZone(zone: "channel_start", player: 0),
+                SpawnTeam(team: "patrol_hard", zone: "patrol_start"),
+                Message(text: "Objective: Place a demolition charge on the relay mast in the compound."),
+                SetVariable(variable: "objective_a", value: 1),
+                Message(text: "Objective: Keep the civilian technicians alive."),
+                SetVariable(variable: "objective_c", value: 1),
+            ],
+        ),
+        (
+            name: "sighting_easy",
+            lifetime: Persistent,
+            events: [Detected(player: 0, by: 1, seen_for: 80, pause: 400)],
+            conditions: [
+                VariableIs(variable: "difficulty", value: 0),
+            ],
+            actions: [
+                AddVariable(variable: "alarm_level", amount: 1),
+            ],
+        ),
+        (
+            name: "sighting_hard",
+            lifetime: Persistent,
+            events: [Detected(player: 0, by: 1, seen_for: 30, pause: 400)],
+            conditions: [
+                VariableIs(variable: "difficulty", value: 2),
+            ],
+            actions: [
+                AddVariable(variable: "alarm_level", amount: 1),
+            ],
+        ),
+        (
+            name: "alarm_easy",
+            lifetime: Once,
+            events: [Always],
+            conditions: [
+                VariableIs(variable: "difficulty", value: 0),
+                VariableAtLeast(variable: "alarm_level", value: 2),
+            ],
+            actions: [
+                Message(text: "OPERATIONS: Alarm raised. Enemy reinforcements are moving from the north road."),
+                SpawnTeam(team: "response_easy", zone: "north_entry"),
+                RevealZone(zone: "north_road", player: 0),
+            ],
+        ),
+        (
+            name: "alarm_hard",
+            lifetime: Once,
+            events: [Always],
+            conditions: [
+                VariableIs(variable: "difficulty", value: 2),
+                VariableAtLeast(variable: "alarm_level", value: 2),
+            ],
+            actions: [
+                Message(text: "OPERATIONS: Alarm raised. Enemy reinforcements are moving from the north road."),
+                SpawnTeam(team: "response_hard", zone: "north_entry"),
+                RevealZone(zone: "north_road", player: 0),
             ],
         ),
     ],

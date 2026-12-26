@@ -6,6 +6,8 @@
 // speaker in front.
 (
     name: "f1_m01",
+    // Difficulty (WP12.8-9): 0 Easy, 1 Normal, 2 Hard, the start value of the variable `difficulty`.
+    level_credits: [(level: 0, player: 0, credits: 3500)],
     map: "f1_m01",
     seed: 1201,
     light: Some("low_dusk"),
@@ -92,6 +94,8 @@
         // How the objectives stand (0 hidden, 1 open, 2 done, 3 failed); a lost match fails the open ones by itself.
         (name: "objective_a"),
         (name: "objective_b"),
+        // The level; it stays last, and nothing writes it.
+        (name: "difficulty", start: 1),
     ],
     teams: [
         // T_EAST_PATROL: to the junction, joins the camp there for 90 seconds, then on to the base, round and round.
@@ -118,6 +122,62 @@
             name: "raid",
             owner: 1,
             members: [("rifleman", 5), ("light_tank", 1)],
+            orders: [
+                SetVariable(variable: "raid_here", value: 1),
+                AttackMove(zone: "junction"),
+                AttackMove(zone: "sweep_1"),
+                AttackMove(zone: "sweep_2"),
+                AttackMove(zone: "sweep_3"),
+                AttackMove(zone: "sweep_4"),
+                AttackMove(zone: "sweep_5"),
+                AttackMove(zone: "sweep_6"),
+                AttackMove(zone: "sweep_7"),
+                Loop(to: 2),
+            ],
+        ),
+        // Easy: the patrol without its tank.
+        (
+            name: "patrol_easy",
+            owner: 1,
+            members: [("rifleman", 4)],
+            orders: [
+                AttackMove(zone: "junction"),
+                Guard(ticks: 1800),
+                SetVariable(variable: "patrol_marches", value: 1),
+                AttackMove(zone: "sweep_1"),
+                AttackMove(zone: "sweep_2"),
+                AttackMove(zone: "sweep_3"),
+                AttackMove(zone: "sweep_4"),
+                AttackMove(zone: "sweep_5"),
+                AttackMove(zone: "sweep_6"),
+                AttackMove(zone: "sweep_7"),
+                Loop(to: 3),
+            ],
+        ),
+        // Hard: two riflemen more.
+        (
+            name: "patrol_hard",
+            owner: 1,
+            members: [("rifleman", 6), ("light_tank", 1)],
+            orders: [
+                AttackMove(zone: "junction"),
+                Guard(ticks: 1800),
+                SetVariable(variable: "patrol_marches", value: 1),
+                AttackMove(zone: "sweep_1"),
+                AttackMove(zone: "sweep_2"),
+                AttackMove(zone: "sweep_3"),
+                AttackMove(zone: "sweep_4"),
+                AttackMove(zone: "sweep_5"),
+                AttackMove(zone: "sweep_6"),
+                AttackMove(zone: "sweep_7"),
+                Loop(to: 3),
+            ],
+        ),
+        // Hard: the follow-up group, the way of a later group.
+        (
+            name: "followup",
+            owner: 1,
+            members: [("rifleman", 4)],
             orders: [
                 SetVariable(variable: "raid_here", value: 1),
                 AttackMove(zone: "junction"),
@@ -210,6 +270,9 @@
             name: "patrol_comes",
             lifetime: Once,
             events: [Time(ticks: 6000)],
+            conditions: [
+                VariableIs(variable: "difficulty", value: 1),
+            ],
             actions: [
                 SpawnTeam(team: "patrol", zone: "east_entry"),
                 RevealZone(zone: "east_road", player: 0),
@@ -221,6 +284,9 @@
             name: "patrol_falls",
             lifetime: Once,
             events: [TeamDestroyed(team: "patrol")],
+            conditions: [
+                VariableIs(variable: "difficulty", value: 1),
+            ],
             actions: [
                 SetVariable(variable: "patrol_down", value: 1),
             ],
@@ -498,6 +564,71 @@
             ],
             actions: [
                 Message(text: "Objective: Secure the road junction. Both groups from the east are beaten, the camp still stands."),
+            ],
+        ),
+        // The other levels (WP12.8-9), at the end so the triggers above keep their places.
+        // TR_05 on Easy: 6:30.
+        (
+            name: "patrol_comes_easy",
+            lifetime: Once,
+            events: [Time(ticks: 7800)],
+            conditions: [
+                VariableIs(variable: "difficulty", value: 0),
+            ],
+            actions: [
+                SpawnTeam(team: "patrol_easy", zone: "east_entry"),
+                RevealZone(zone: "east_road", player: 0),
+                Message(text: "MIRA: Captain, a second patrol is coming down the eastern road. Not from the camp. They were already on their way before we arrived."),
+                Message(text: "CAPTAIN ELIAN: Let them come to us. Keep the infantry together at the base, and the harvester out of their line."),
+            ],
+        ),
+        (
+            name: "patrol_falls_easy",
+            lifetime: Once,
+            events: [TeamDestroyed(team: "patrol_easy")],
+            conditions: [
+                VariableIs(variable: "difficulty", value: 0),
+            ],
+            actions: [
+                SetVariable(variable: "patrol_down", value: 1),
+            ],
+        ),
+        // TR_05 on Hard: 4:00.
+        (
+            name: "patrol_comes_hard",
+            lifetime: Once,
+            events: [Time(ticks: 4800)],
+            conditions: [
+                VariableIs(variable: "difficulty", value: 2),
+            ],
+            actions: [
+                SpawnTeam(team: "patrol_hard", zone: "east_entry"),
+                RevealZone(zone: "east_road", player: 0),
+                Message(text: "MIRA: Captain, a second patrol is coming down the eastern road. Not from the camp. They were already on their way before we arrived."),
+                Message(text: "CAPTAIN ELIAN: Let them come to us. Keep the infantry together at the base, and the harvester out of their line."),
+            ],
+        ),
+        (
+            name: "patrol_falls_hard",
+            lifetime: Once,
+            events: [TeamDestroyed(team: "patrol_hard")],
+            conditions: [
+                VariableIs(variable: "difficulty", value: 2),
+            ],
+            actions: [
+                SetVariable(variable: "patrol_down", value: 1),
+            ],
+        ),
+        // Hard: one group more, at 8:00, before those of TR_10. The win does not wait for it.
+        (
+            name: "followup_comes",
+            lifetime: Once,
+            events: [Time(ticks: 9600)],
+            conditions: [
+                VariableIs(variable: "difficulty", value: 2),
+            ],
+            actions: [
+                SpawnTeam(team: "followup", zone: "east_entry"),
             ],
         ),
     ],
