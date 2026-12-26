@@ -621,59 +621,18 @@ fn joined(p: &[Piece], n: usize) -> Vec<Piece> {
     out.into_iter().map(|q| q.0).collect()
 }
 
-/// Whether the structure is built of timber: charred planks and roof sheets, no brick.
+/// Whether the structure is built of timber: it burns down to the brick stubs under its planks and its roof sheets.
 fn timber(set: &Setup) -> bool {
     set.c.record(set.s.record).wreck == Wreck::Timber
 }
 
-/// The stumps of a timber wall: boards side by side, each broken off at its own height to a splinter.
-fn boards(set: &Setup, lod: Lod) -> Mesh {
-    let char = set.pal.mat("ruin_char");
-    let whole = set.finished();
-    let mut m = Mesh::new();
-    let wide = [350, 750, 100_000][usize::from(lod.0)];
-    for (i, p) in pieces(set, lod).iter().enumerate() {
-        let l = p.line;
-        let o = l.k ^ 2;
-        let frame = whole.frames.iter().find(|f| f.vol == l.vol);
-        let t = frame.map_or_else(|| set.k.d("wall.thick"), |f| f.wall);
-        // The heights are over the floor: under it the bed would hide them.
-        let floor = frame.map_or(0, |f| f.floor);
-        let ((a0, a1), (h0, h1)) = (p.a, p.h);
-        let n = ((a1 - a0 + wide / 2) / wide).max(1);
-        for j in 0..n {
-            let s = set.seed() ^ (i as u32 * 613 + j as u32 * 47 + 41);
-            let (b0, b1) = (a0 + (a1 - a0) * j / n, a0 + (a1 - a0) * (j + 1) / n);
-            let h = h0 + (h1 - h0) * (2 * j + 1) / (2 * n);
-            // The ends of the wall keep their height: the corner posts.
-            let post = (j == 0 && a0 == l.lo) || (j == n - 1 && a1 == l.hi);
-            let h = if post {
-                h
-            } else {
-                h * span(s, (550, 1150)) / 1000
-            };
-            let tip = span(s ^ 0x5, (-260, 260));
-            let (y0, y1) = ((h + tip).max(60) + floor, (h - tip).max(60) + floor);
-            let gap = if lod.0 == 0 { 18 } else { 0 };
-            let c = std::array::from_fn(|c| {
-                let a = if c & 1 == 0 { b0 + gap } else { b1 - gap };
-                let y = match (c & 2 != 0, c & 1 == 0) {
-                    (false, _) => 0,
-                    (true, true) => y0,
-                    (true, false) => y1,
-                };
-                let mut q = [0, y, 0];
-                q[l.k] = a;
-                q[o] = l.at - l.sign * if c & 4 == 0 { 0 } else { t };
-                q
-            });
-            let mat = if hash(s ^ 0x9) < 450 { char } else { l.mat };
-            let mut b = hull8(c, mat);
-            b.tris.retain(|t| t.normal()[1] >= 0);
-            m.add(b.toned(hashed_tone(s ^ 0xb, (640, 1000))));
-        }
-    }
-    m
+/// The wood that lies about: burnt black; of a timber building weathered planks, or the whole ruin reads as a black hole.
+fn wood(set: &Setup) -> Mat {
+    set.pal.mat(if timber(set) {
+        "arch_planks_old"
+    } else {
+        "ruin_char"
+    })
 }
 
 /// The stumps: every piece a closed block with a slanted top as wide as the wall is thick.
@@ -689,7 +648,10 @@ fn stumps(set: &Setup, lod: Lod) -> Mesh {
         let l = p.line;
         let o = l.k ^ 2;
         let thick = whole.frames.iter().find(|f| f.vol == l.vol).map(|f| f.wall);
-        let t = thick.unwrap_or_else(|| set.k.d("wall.thick"));
+        // A timber wall leaves the brick it stood on, as thick as a brick wall.
+        let t = thick
+            .filter(|_| !timber(set))
+            .unwrap_or_else(|| set.k.d("wall.thick"));
         let s = set.seed() ^ (i as u32 * 613 + 41);
         let tone = hashed_tone(s, w.tone);
         // `out` 0 on the outer face, 1 on the inner one.
@@ -706,7 +668,8 @@ fn stumps(set: &Setup, lod: Lod) -> Mesh {
         };
         let plaster = plastered.contains(&l.mat);
         // What the wall is of under its plaster.
-        let core = if plaster { brick } else { l.mat };
+        let core = if plaster || timber(set) { brick } else { l.mat };
+        let face = if timber(set) { brick } else { l.mat };
         let mut b = Mesh::new();
         let ((a0, a1), (h0, h1)) = (p.a, p.h);
         let bare = |salt: u32, h: i32| {
@@ -717,7 +680,7 @@ fn stumps(set: &Setup, lod: Lod) -> Mesh {
             }
         };
         for (side, mat, sign) in [
-            (0, l.mat, l.sign),
+            (0, face, l.sign),
             (1, if plaster { inner } else { core }, -l.sign),
         ] {
             let (b0, b1) = (bare(0x61 + side, h0), bare(0x71 + side, h1));
@@ -772,7 +735,7 @@ fn stumps(set: &Setup, lod: Lod) -> Mesh {
 /// The charred beams across the shells: from the top of a wall down onto the rubble on the other side.
 fn beams(set: &Setup, bed: &Mesh, lod: Lod) -> Mesh {
     let r = &set.c.remains;
-    let char = set.pal.mat("ruin_char");
+    let char = wood(set);
     let whole = set.finished();
     let vols = volumes(&whole);
     let near = pieces(set, Lod(0));
@@ -1027,14 +990,9 @@ fn placed(at: (i32, i32), turn: i32, p: P) -> P {
 
 /// One wrecked thing, standing on y = 0.
 fn wrecked(set: &Setup, l: &Litter, seed: u32, lod: Lod) -> Mesh {
-    let [char, rust, olive, dark, ash] = [
-        "ruin_char",
-        "ruin_rust",
-        "st_olive",
-        "arch_dark",
-        "ruin_ash",
-    ]
-    .map(|n| set.pal.mat(n));
+    let char = wood(set);
+    let [rust, olive, dark, ash] =
+        ["ruin_rust", "st_olive", "arch_dark", "ruin_ash"].map(|n| set.pal.mat(n));
     let r = |salt: u32| hash(seed ^ (salt * 131)) as i32;
     let mut m = Mesh::new();
     match *l {
@@ -1436,14 +1394,14 @@ fn bed(set: &Setup, lod: Lod) -> Mesh {
     }
     let mut m = rubble_of(set, &whole, &volumes(&whole), lod, &r.bed, r.spill_mm);
     let (dust, ash) = (set.pal.mat("ruin_rubble"), set.pal.mat("ruin_ash"));
-    let masonry = ["ruin_brick", "ruin_concrete", "ruin_plaster"].map(|n| set.pal.mat(n));
-    let (wood, char) = (timber(set), set.pal.mat("ruin_char"));
-    let earth = set.pal.mat("st_earth");
+    let (earth, char) = (set.pal.mat("st_earth"), set.pal.mat("ruin_char"));
     for t in &mut m.tris {
-        if t.mat == dust || (wood && t.mat == earth) {
-            t.mat = ash;
-        } else if wood && masonry.contains(&t.mat) {
-            t.mat = char;
+        // A timber building has earth where a brick one has its dust.
+        if t.mat == dust || (timber(set) && t.mat == earth) {
+            // Not darkened again as the earth of the heavy state is.
+            (t.mat, t.tone) = (ash, PLAIN);
+        } else if t.mat == char {
+            t.mat = wood(set);
         }
     }
     m
@@ -1453,11 +1411,7 @@ fn bed(set: &Setup, lod: Lod) -> Mesh {
 /// lower one inside, its rim running in and out, and loose brick on it and past it.
 fn skirt(set: &Setup, lod: Lod) -> Mesh {
     let r = &set.c.remains;
-    let dust = set.pal.mat(if timber(set) {
-        "ruin_ash"
-    } else {
-        "ruin_rubble"
-    });
+    let dust = set.pal.mat("ruin_rubble");
     let mats = [
         "ruin_brick",
         "ruin_brick",
@@ -1466,19 +1420,6 @@ fn skirt(set: &Setup, lod: Lod) -> Mesh {
         "ruin_concrete",
     ]
     .map(|n| set.pal.mat(n));
-    let wood = timber(set);
-    let mats = if wood {
-        [
-            "ruin_char",
-            "arch_planks_old",
-            "ruin_char",
-            "ruin_rust",
-            "ruin_char",
-        ]
-        .map(|n| set.pal.mat(n))
-    } else {
-        mats
-    };
     let whole = set.finished();
     let vols = volumes(&whole);
     let lines = wall_lines(set);
@@ -1583,13 +1524,7 @@ fn skirt(set: &Setup, lod: Lod) -> Mesh {
             p[k] = p[k].clamp(2 * half - f, f - 2 * half);
         }
         p[1] = surface_at(&slope.tris, p[0], p[2]).unwrap_or(0) - 30;
-        // Of timber: broken boards in place of lumps.
-        let body = if wood {
-            board(p, half, s)
-        } else {
-            brick(p, half, s)
-        };
-        let mut b = hull8(body, mats[i as usize % 5]);
+        let mut b = hull8(brick(p, half, s), mats[i as usize % 5]);
         b.tris.retain(|t| t.normal()[1] >= 0);
         m.add(b.toned(hashed_tone(s ^ 0x9, (700, 1000))));
     }
@@ -1612,28 +1547,11 @@ fn brick(p: P, l: i32, seed: u32) -> [P; 8] {
     })
 }
 
-/// The corners of a broken board about three times `l` long, lying at `p`.
-fn board(p: P, l: i32, seed: u32) -> [P; 8] {
-    let turn = span(seed ^ 0x15, (0, 63));
-    std::array::from_fn(|i| {
-        let sx = if i & 1 == 0 { -1 } else { 1 };
-        let sz = if i & 4 == 0 { -1 } else { 1 };
-        let up = if i & 2 == 0 { 0 } else { 70 };
-        let y = p[1] + up + if sx > 0 { l / 2 } else { 0 };
-        let q = placed((p[0], p[2]), turn, [sx * l * 2, y, sz * l / 3]);
-        [q[0], y.max(0), q[2]]
-    })
-}
-
 /// The ruin of `set` at `lod` and its anchors, `fx_fire_<n>` and `fx_smoke_<n>` on the bed of the finest level.
 pub fn ruin(set: &Setup, lod: Lod) -> (Mesh, Vec<(String, P)>) {
     let r = &set.c.remains;
     let ground = bed(set, lod);
-    let mut m = if timber(set) {
-        boards(set, lod)
-    } else {
-        stumps(set, lod)
-    };
+    let mut m = stumps(set, lod);
     m.add(beams(set, &ground, lod));
     m.add(skirt(set, lod));
     if let Some(y) = yard_of(set) {
@@ -1675,8 +1593,10 @@ pub fn ruin(set: &Setup, lod: Lod) -> (Mesh, Vec<(String, P)>) {
 pub fn scorch(set: &Setup) -> Vec<Spot> {
     let r = &set.c.remains;
     let whole = set.finished();
+    // No scorched floor under a timber building: between its narrow walls it turned the ruin black.
     let mut v: Vec<Spot> = volumes(&whole)
         .iter()
+        .filter(|_| !timber(set))
         .map(|(lo, hi)| {
             let half = (hi[0] - lo[0]).max(hi[2] - lo[2]) / 2;
             Spot::Ball {

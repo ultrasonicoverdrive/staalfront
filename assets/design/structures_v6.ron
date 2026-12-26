@@ -890,7 +890,8 @@
                 slab: None,
                 // One fragment of the back hut and half a one of the front hut.
                 tall: [(0, 0, 850), (1, 3, 640)],
-                scorch: [(-2000, -1100, 2600), (2100, 200, 2600), (0, 4800, 1900), (-2200, -5200, 1600), (1800, 5200, 1500), (0, -3000, 1500)],
+                // Small marks only: large ones turned the narrow huts into two black frames.
+                scorch: [(-2200, -5200, 1300), (1800, 5200, 1200), (0, -3000, 1000)],
                 litter: [
                     // The corrugated roofs, fallen in and blown off.
                     (2, Sheet(at: (-2100, -2600), turn: 3, size: (1100, 700))),
@@ -974,6 +975,82 @@
                     (1, Planks(at: (-300, 5100), reach: 600, n: 6)),
                     (1, Ash(at: (1600, 2200), radius: 1600, height: 200)),
                     (0, Ash(at: (-2400, 2800), radius: 1100, height: 40)),
+                ],
+            ),
+            (
+                id: "ore_silo",
+                slab: Some(((-3450, 3450), (-3450, 3450), 100)),
+                // The back corner of the loading shed.
+                tall: [(0, 0, 850), (0, 2, 640)],
+                scorch: [(-1800, -1800, 2100), (1600, -300, 2100), (2600, 2400, 1400), (400, -2800, 1200)],
+                litter: [
+                    // The torn feet of the two silos, their cones burst open.
+                    (2, Ring(at: (-1800, -1800), radius: 1450, height: 2900)),
+                    (2, Ring(at: (1600, -300), radius: 1450, height: 1600)),
+                    (1, Lumps(at: (1600, -300), reach: 1000, n: 9)),
+                    // The walkway and the top pipe, down between and past them.
+                    (2, Lattice(from: (-700, -3100), to: (3200, 2700), half: 450, bays: 4)),
+                    (1, Bar(from: (-2900, 70, -300), knee: (-200, 600, -1000), to: (600, 90, 1900), half: 110)),
+                    (2, Drum(at: (2300, 2800), turn: 5, len: 2000, radius: 560)),
+                    (2, Sheet(at: (-2100, 2000), turn: 4, size: (1100, 800))),
+                    (1, Sheet(at: (200, 3000), turn: 52, size: (800, 550))),
+                    (1, Planks(at: (2300, -2500), reach: 700, n: 7)),
+                    (1, Ash(at: (-100, 1500), radius: 1100, height: 140)),
+                    (0, Ash(at: (-2600, -2900), radius: 800, height: 60)),
+                ],
+            ),
+            (
+                id: "radar",
+                slab: Some(((-3450, 3450), (-3450, 3450), 80)),
+                // The bunker's back corner stands, a part of the other.
+                tall: [(0, 0, 850), (0, 1, 640)],
+                scorch: [(-1300, -100, 2200), (-1400, 2700, 1700), (2500, 600, 1600), (1800, -2900, 1300)],
+                litter: [
+                    // The dish, fallen in front, its ribs bare; the foot of its pedestal on the bunker's floor.
+                    (2, Ring(at: (-1600, 2500), radius: 1350, height: 550)),
+                    (2, Rib(at: (-1600, 2500), turn: 3, half: 1350, rise: 900, upto: 1000, tilt: 520)),
+                    (1, Rib(at: (-1600, 2500), turn: 19, half: 1350, rise: 800, upto: 800, tilt: 640)),
+                    (2, Ring(at: (-1300, -100), radius: 600, height: 1200)),
+                    // The mast, broken off and lying along the back.
+                    (2, Lattice(from: (3000, -3100), to: (-2600, -2900), half: 480, bays: 5)),
+                    (1, Bar(from: (1200, 60, -3300), knee: (400, 500, -2500), to: (-900, 70, -2400), half: 50)),
+                    (2, Sheet(at: (2500, 900), turn: 2, size: (900, 700))),
+                    (1, Sheet(at: (2400, -600), turn: 55, size: (800, 600))),
+                    (2, Engine(at: (300, 2600), turn: 5, size: (1100, 800, 900))),
+                    (1, Planks(at: (2500, 3200), reach: 600, n: 6)),
+                    (1, Ash(at: (2500, 700), radius: 1000, height: 160)),
+                    (0, Ash(at: (-700, 800), radius: 1200, height: 200)),
+                ],
+            ),
+            (
+                id: "refinery",
+                slab: Some(((-3200, 6000), (-1600, 7500), 100)),
+                tall: [(0, 0, 850), (0, 1, 640)],
+                scorch: [(-4200, -5400, 2200), (-1300, -5400, 2200), (2400, 2000, 2400), (-1800, 1200, 2000), (3900, 6600, 1600), (-4200, 3000, 1500)],
+                litter: [
+                    // The torn feet of the two ore silos and the two stacks.
+                    (2, Ring(at: (-4200, -5400), radius: 1300, height: 3200)),
+                    (2, Ring(at: (-1300, -5400), radius: 1300, height: 1700)),
+                    (2, Ring(at: (1800, -6500), radius: 300, height: 2200)),
+                    (1, Ring(at: (2700, -6500), radius: 300, height: 900)),
+                    (1, Lumps(at: (-2700, -4200), reach: 1500, n: 10)),
+                    // The conveyor, down from the silos; the crusher; the hopper, burst.
+                    (2, Lattice(from: (-1800, 1700), to: (-2600, -4000), half: 520, bays: 5)),
+                    (2, Engine(at: (-1800, 2100), turn: 4, size: (1900, 1300, 1500))),
+                    (2, Engine(at: (2300, 2000), turn: 62, size: (2500, 1500, 2900))),
+                    (2, Beam(from: (600, 120, 300), to: (3900, 500, 3900), half: 180)),
+                    (1, Beam(from: (4200, 100, 400), to: (3000, 200, 4400), half: 140)),
+                    (1, Bar(from: (-1700, 60, 3600), knee: (-500, 400, 3000), to: (900, 70, 3900), half: 90)),
+                    (2, Sheet(at: (3800, -1200), turn: 4, size: (1300, 800))),
+                    (1, Sheet(at: (500, 5400), turn: 50, size: (900, 650))),
+                    // The tanks, the net, barrels and crates in front.
+                    (2, Drum(at: (-4400, 2600), turn: 17, len: 2400, radius: 650)),
+                    (1, Drum(at: (3900, 6800), turn: 2, len: 2200, radius: 600)),
+                    (1, Planks(at: (-4300, 6400), reach: 1100, n: 8)),
+                    (1, Ash(at: (-500, 5200), radius: 1300, height: 300)),
+                    (0, Ash(at: (3000, 3400), radius: 1400, height: 120)),
+                    (0, Bar(from: (-2600, 60, 7200), knee: (-600, 260, 6800), to: (900, 60, 7300), half: 60)),
+                    (0, Lumps(at: (1500, 600), reach: 1600, n: 9)),
                 ],
             ),
         ],

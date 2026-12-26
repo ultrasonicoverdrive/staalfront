@@ -11,8 +11,8 @@ use sf_model_gen::v6::structures::ruin::surface_at;
 use sf_model_gen::v6::structures::states::{Setup, State, derive, level};
 use sf_model_gen::v6::structures::{
     Config, Palette, Structure, barracks::BARRACKS, config::STRUCTURES_RON,
-    construction_center::CONSTRUCTION_CENTER, power_plant::POWER_PLANT,
-    vehicle_factory::VEHICLE_FACTORY,
+    construction_center::CONSTRUCTION_CENTER, ore_silo::ORE_SILO, power_plant::POWER_PLANT,
+    radar::RADAR, refinery::REFINERY, vehicle_factory::VEHICLE_FACTORY,
 };
 
 struct Fixture {
@@ -29,7 +29,14 @@ fn fixture() -> Fixture {
 }
 
 /// The other structures with a yard of their own.
-const MORE: [Structure; 3] = [BARRACKS, VEHICLE_FACTORY, POWER_PLANT];
+const MORE: [Structure; 6] = [
+    BARRACKS,
+    VEHICLE_FACTORY,
+    POWER_PLANT,
+    ORE_SILO,
+    RADAR,
+    REFINERY,
+];
 
 impl Fixture {
     fn of<'a>(&'a self, s: &'a Structure) -> Setup<'a> {
@@ -404,18 +411,28 @@ fn the_further_ruins_keep_the_rules() {
     }
 }
 
-/// A timber ruin has no brick or concrete on its walls and in its rubble; the masonry ones have.
+/// A timber building burns down to brick stubs: brick stands along its walls, and no plank does.
 #[test]
-fn a_timber_ruin_has_no_brick() {
+fn a_timber_ruin_stands_on_brick() {
     let f = fixture();
-    let mats = ["ruin_brick", "ruin_concrete", "arch_brick"].map(|n| f.pal.mat(n));
-    let count = |st: &Structure| {
-        let body = level(&f.of(st), State::Ruin, Lod(0)).0;
-        // The chips and lumps of a slab are not asked about: the barracks has none.
-        body.tris.iter().filter(|t| mats.contains(&t.mat)).count()
-    };
-    assert_eq!(count(&BARRACKS), 0);
-    assert!(count(&VEHICLE_FACTORY) > 100);
+    let set = f.of(&BARRACKS);
+    let (body, _) = level(&set, State::Ruin, Lod(0));
+    let brick = f.pal.mat("arch_brick");
+    for l in wall_lines(&set) {
+        let on = |t: &&Tri| {
+            t.mat == brick
+                && t.v
+                    .iter()
+                    .all(|p| p[l.k ^ 2] == l.at && (l.lo..=l.hi).contains(&p[l.k]))
+        };
+        assert!(body.tris.iter().filter(on).count() > 0, "{l:?}");
+    }
+    let planks = f.pal.mat("arch_planks");
+    let walls = wall_lines(&set);
+    let boards = body.tris.iter().filter(|t| {
+        t.mat == planks && walls.iter().any(|l| t.v.iter().all(|p| p[l.k ^ 2] == l.at))
+    });
+    assert_eq!(boards.count(), 0);
 }
 
 /// Writes the painted ruin of every structure with a yard into `SF_OUT` (a look, not part of the set).

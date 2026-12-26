@@ -479,7 +479,7 @@ rafters are level 0 only.
 ## The cold ruin (WP11.14l-5, generator only)
 
 Code `structures/remains.rs`, numbers `remains` in the RON, tests `tests/fast/structures_remains.rs`. What a destroyed
-structure leaves, in place of the neutral heap of its footprint. The construction center, barracks, vehicle factory and power plant have a yard; no file is
+structure leaves, in place of the neutral heap of its footprint. The construction center, barracks, vehicle factory, power plant, ore silo, radar and refinery have a yard; no file is
 written to the set and the game does not use it.
 
 - **Built new, not cut.** `wall_lines` asks the finished building where most of the outward wall of each side of a volume
@@ -502,13 +502,10 @@ written to the set and the game does not use it.
 
 The construction center: 3855 / 1283 / 308 triangles (budget 4000 / 1600 / 400), about 17 texels a metre.
 
-Gaps: the other six structures have no yard yet, and their walls (planks, sheet, vaults, tanks) were not looked at; a
+Gaps: the other three structures have no yard yet, and their walls (planks, sheet, vaults, tanks) were not looked at; a
 recipe without `volumes` takes the hull of its body; the rim of the rubble and the bed of the slab end without a fade on the grass.
 
-- **Timber** (`wreck: Timber`, the barracks): the stumps are boards side by side, each broken at its own height, charred
-  (some still wood); the skirt has broken boards for lumps and the bed char for brick; no brick or concrete.
-- **Vaults** (factory, power plant): `Rib` litter, bent arcs standing or laid over by `tilt`; `Ring`, the torn foot of a
-  round tank or stack; `Sheet`, a bent roof sheet.
-- **A dirty slab** (all yards with a slab): darker plates (`slab.tone`) on a dark bed in wider cracks, painted dirt
-  (`dirt_spots`), chips and cracks on top (`chips`, `cracks`, levels 0 and 1).
+- **Timber** (`wreck: Timber`, the barracks): the planks are gone and the stumps are the brick the wall stood on, brick
+  on both faces and as thick as `wall.thick`; the wood that lies about is weathered (`arch_planks_old`), not charred, and
+  the floor under it is not scorched. A charred timber ruin read as two black frames.
 
