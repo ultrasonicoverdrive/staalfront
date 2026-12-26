@@ -294,14 +294,28 @@ From the repository root, after `cargo build --release -p sf_headless`:
 target/release/sf_headless tournament assets/matches/<map>_duel.ron --games 200 --profiles normal,normal --seed <seed>
 ```
 
+## With props (WP15.1f)
+
+The `_ai` matches name `props.ron` ([`props.md`](props.md)); the `_duel` files do not. Measured with a scratch copy of
+the duel file that names the props, `--profiles normal,normal`, seeds 3002, 458758, 777 and 999; the share is of the
+decided games.
+
+| map | games | site 0 : site 1 | site 0 share | undecided | without props |
+|---|---|---|---|---|---|
+| m3 | 800 | 323 : 435 | 42.6 % | 42 | 47.6 % |
+| m4 | 600 (no seed 3002) | 302 : 291 | 50.9 % | 7 | 58.1 % (200 games) |
+| m5 | 800 | 347 : 369 | 48.5 % | 84 | 52.7 % |
+| m6 | 408 | 228 : 152 | 60.0 % | 28 | 48.8 % |
+| m7 | 800 | 415 : 364 | 53.3 % | 21 | 48.7 % |
+
+`m3` and `m6` are outside the 45 to 55 % target above; `m6` is the farther one. `m6` is very sensitive to props: a full
+scatter (the numbers of the other maps) gave site 0 89.2 % of 557 decided games, so it has a thin scatter (`seeded: 200`)
+and woods, farms and fields by hand round the border.
+
 ## Gaps
 
 - On `m6` 10 of 800 fresh games stand still (WP15.1e), not looked into. The computer builds no shipyard, so the water of `m7` is untested in play.
-- The maps have no trees, hedges, farms or other props; large grass areas are left open for them. The fairness
-  numbers hold for the maps as they are; props that block ground will change them.
-- For the props: `gen_map_props` knows the half turn and both mirrors ([`props.md`](props.md)), so `m4` can get
-  mirrored props; the fairness numbers come from the `_duel` files, so the new measurement needs the props in those
-  files too.
+- The fairness numbers of the sections above are of the maps without props; with props see "With props (WP15.1f)".
 - Measured only computer against computer with the `normal` profile on both sides. Nothing is measured for a
   human player or for the other profiles.
 - The computer player builds no shipyard, so `m5`'s water is untested in play; the tests check only that a
