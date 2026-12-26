@@ -21,7 +21,7 @@ use super::*;
 
 mod fires;
 use fires::Fires;
-pub(super) use fires::{Burn, On};
+pub(super) use fires::{Burn, Idle, On};
 mod collapse;
 use collapse::Clouds;
 pub(super) use collapse::Falling;
@@ -218,7 +218,7 @@ pub struct SpriteBook {
     max_lights: usize,
     max_light_screens: f32,
     /// Grey, black: linear colour and opacity.
-    smokes: [([f32; 3], f32); 2],
+    smokes: [([f32; 3], f32); 3],
     weapons: Vec<WeaponRows>,
     miss: Row,
     /// Infantry, small, vehicle, structure.
@@ -241,6 +241,8 @@ pub struct SpriteBook {
     dropped: u64,
     /// What burns while it stands.
     pub(super) fires: Fires,
+    /// What working buildings give off, and from which anchors.
+    pub(super) working: sf_data::sprite_table::Working,
     /// The dust of structures that come down.
     clouds: Clouds,
 }
@@ -392,7 +394,8 @@ impl SpriteBook {
             max_fill_screens: table.fill.max_fill_screens,
             max_lights: table.lights.max_lights as usize,
             max_light_screens: table.lights.max_light_screens,
-            smokes: [&table.smoke.grey, &table.smoke.black].map(|s| (linear(s.colour), s.opacity)),
+            smokes: [&table.smoke.grey, &table.smoke.black, &table.smoke.white]
+                .map(|s| (linear(s.colour), s.opacity)),
             weapons,
             miss: burst(&table.miss)?,
             deaths: [
@@ -418,6 +421,7 @@ impl SpriteBook {
             lit: Vec::with_capacity(LIVE_LIGHTS),
             dropped: 0,
             fires: Fires::new(table, entries)?,
+            working: table.working.clone(),
             splinters: pieces(&crate::tree_fire::TreeFireCfg::shipped().splinters)?,
             clouds: Clouds::new(&crate::wreck_looks::WreckLooks::shipped().collapse, entries)?,
             entries: entries.to_vec(),
@@ -810,6 +814,10 @@ impl SpriteBook {
         let steady = self.fires.lights();
         self.lit.truncate(self.max_lights - steady.len());
         self.lit.extend_from_slice(steady);
+        // Lamps last, into what is left: they push nothing out.
+        let room = self.max_lights.saturating_sub(self.lit.len());
+        let lamps = self.fires.lamps();
+        self.lit.extend_from_slice(&lamps[..lamps.len().min(room)]);
     }
 }
 
@@ -899,7 +907,7 @@ fn spawn(
     list: &[PieceDef],
     first: usize,
     place: &Place,
-    smokes: &[([f32; 3], f32); 2],
+    smokes: &[([f32; 3], f32); 3],
     entries: &[SpriteEntry],
     share: &dyn Fn(u32) -> u32,
     (live, dropped): (&mut Vec<Live>, &mut u64),
@@ -912,6 +920,7 @@ fn spawn(
             Tint::Ground => (place.tint, 1.0),
             Tint::GreySmoke => smokes[0],
             Tint::BlackSmoke => smokes[1],
+            Tint::WhiteSteam => smokes[2],
         };
         // What stands has its foot just in the ground when it starts there, and never lower: the ground would cut it off.
         let foot = if e.turn == Turn::Upright {

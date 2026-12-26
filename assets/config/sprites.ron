@@ -71,6 +71,7 @@
     smoke: (
         grey:  (colour: (150, 150, 150), opacity: 0.4),
         black: (colour: (40, 38, 36), opacity: 0.85),
+        white: (colour: (232, 236, 240), opacity: 0.55),
     ),
 
     // A shot, by the damage type of the weapon (the names of unit_classes.ron); `by_weapon` replaces it for one weapon
@@ -341,5 +342,24 @@
                 (at: 0.88, fire: 0.0, smoke: 0.0, thick: 0.2),
             ],
         ),
+    ),
+
+    // Finished, living buildings in sight (WP11.12v), from the anchors of their models: smoke out of `fx_chimney*`,
+    // steam out of `fx_steam*`, a steady lamp at `light_door*` and `light_flood*`. The pieces are let go as a fire's
+    // and share its fill, and are the first to go. The lamps take only the light slots that flashes and fires leave.
+    working: (
+        max_anchors: 4,
+        // The small soft disc at a lamp's head. Its `glow_opacity` and the ground light are both times the `flash`
+        // of the light preset, so a lamp is quiet by day.
+        glow: "dot",
+        chimney: (anchor: "fx_chimney", emitter: (entry: "wisp", per_s: 6.0, size: 0.6, time_ms: 3600, tint: GreySmoke, grow: 3.2, motion: (spread_mps: 0.3, rise_mps: 1.7, gravity_mps2: 0.0, drag_per_s: 0.15, drift: 1.0))),
+        steam: (anchor: "fx_steam", emitter: (entry: "wisp", per_s: 6.0, size: 0.6, time_ms: 3200, tint: WhiteSteam, grow: 3.0, motion: (spread_mps: 0.45, rise_mps: 2.6, gravity_mps2: 0.0, drag_per_s: 0.3, drift: 0.8))),
+        // A steam anchor lower than `tall_from_m` above the ground is a vent and gives `vent`, a thin wisp.
+        tall_from_m: 4.5,
+        vent: (entry: "wisp", per_s: 3.0, size: 0.22, time_ms: 1500, tint: WhiteSteam, grow: 2.2, motion: (spread_mps: 0.15, rise_mps: 1.0, gravity_mps2: 0.0, drag_per_s: 0.3, drift: 0.6)),
+        door: (anchor: "light_door", radius_m: 9.0, colour: (255, 172, 80), strength: 8.0, glow_size: 1.5, glow_opacity: 0.75),
+        flood: (anchor: "light_flood", radius_m: 13.0, colour: (255, 200, 130), strength: 6.0, glow_size: 1.9, glow_opacity: 0.75),
+        max_lamps: 24,
+        max_lamp_screens: 1.0,
     ),
 )
