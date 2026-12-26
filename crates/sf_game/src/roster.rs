@@ -2866,9 +2866,9 @@ mod tests {
         assert!(roster.wreck_way(&heavy).is_some());
     }
 
-    /// WP11.12n-3, -5 and -5b: every entry of the shipped `by_unit` table loads without a warning, and the heavy and
-    /// light tank, siege artillery and harvester of each faction leave their own model (eight different shapes, all apart
-    /// from the size classes); the other vehicles and the rubble are as before.
+    /// WP11.12n-3, -5, -5b and -6: every entry of the shipped `by_unit` table loads without a warning, and every
+    /// listed unit of each faction leaves its own model (fourteen different shapes, all apart from the size
+    /// classes); an owner without a faction takes the size class, and rubble is as before.
     #[test]
     fn the_shipped_by_unit_entries_load_and_each_faction_has_its_own() {
         let (defs, roster) = built(true);
