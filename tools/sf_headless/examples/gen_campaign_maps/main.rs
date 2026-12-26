@@ -1,10 +1,11 @@
 //! The maps of the campaign missions with the props that stand on them (WP12.8-1, docs/rules/mission_f1_m01.md).
 //!
-//! `cargo run -p sf_headless --example gen_campaign_maps -- f1_m01 assets/maps/f1_m01` writes the map files and
+//! `cargo run -p sf_headless --example gen_campaign_maps -- f1_m01 assets/maps/f1_m01` (or `f1_m02`) writes the map files and
 //! `props.ron`. A map is a module with its layout as data; the outlines come from fixed noise (`shape.rs`), in
 //! integers, so the files are the same on every machine. The tests include this file and draw the map again.
 
 mod f1_m01;
+pub mod f1_m02;
 mod shape;
 
 use std::path::PathBuf;
@@ -16,7 +17,7 @@ use sf_data::map::Map;
 pub use f1_m01::GAPS;
 
 /// The maps of this generator, by name.
-pub const MAPS: [&str; 1] = ["f1_m01"];
+pub const MAPS: [&str; 2] = ["f1_m01", "f1_m02"];
 
 /// The map `name` (one of [`MAPS`]) as it is drawn, and the text of its props file.
 pub fn draw(name: &str) -> (Map, String) {
@@ -25,6 +26,11 @@ pub fn draw(name: &str) -> (Map, String) {
             let ids = f1_m01::terrain();
             let props = f1_m01::props(&ids);
             (f1_m01::map(ids), f1_m01::render(&props))
+        }
+        "f1_m02" => {
+            let ids = f1_m02::terrain();
+            let props = f1_m02::props(&ids);
+            (f1_m02::map(ids), f1_m02::render(&props))
         }
         _ => panic!("no map named {name}; the maps are {MAPS:?}"),
     }
