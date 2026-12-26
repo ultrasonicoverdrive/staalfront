@@ -345,7 +345,10 @@ A route to a structure ends in the middle of a cell beside it, and there the uni
 must reach from that cell covers it. For a 2 x 2 structure the cell is 1.58 cells from its middle, so
 `transmitter_charge` has range 0.75 (WP12.9-5). `satchel_charge` has 1.5 (WP4.5-fix): a demolition team attacks any
 structure, and the farthest side cell of a shipped one (4 x 5) is 1.35 cells from its edge. At 0.5 the team stood
-there for ever from 198 of 292 starts around a 1 x 1, 2 x 2 and 3 x 4 structure (`demolition_charge.rs`).
+there for ever from 198 of 292 starts around a 1 x 1, 2 x 2 and 3 x 4 structure (a measurement on those three
+sizes; `demolition_charge.rs` runs 520 starts over five). The 1.5 also applies against units (reach 1.7 against
+infantry, was 0.7; 2.25 against a heavy tank or harvester, was 1.25), and the team is not used up by its charge
+(`consumed_on_use` is not yet read by the sim).
 
 `transmitter_charge` (WP12.9-1) is the weapon of the demolition_engineer. Its damage type does 100 percent
 against the armor type `transmitter` and nothing against anything else, so it takes down a transmitter (400 hit

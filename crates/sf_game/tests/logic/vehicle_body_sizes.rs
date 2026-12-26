@@ -21,7 +21,7 @@
 
 use std::path::{Path, PathBuf};
 
-use sf_data::units::{Category, Model, UnitDefs};
+use sf_data::units::{Category, DefFile, DefSources, Model, UnitDefs};
 use sf_math::{Fx, Vec2};
 use sf_render::glam::{Mat4, Vec3};
 use sf_render::glb::{self, AxisConvention};
@@ -136,6 +136,23 @@ fn vehicles(defs: &UnitDefs) -> Vec<Vehicle> {
 fn defs() -> UnitDefs {
     let a = assets();
     UnitDefs::load(&a.join("config"), &a).expect("unit definitions load")
+}
+
+/// The shipped definitions with only the satchel's range put back to 0.5 (its value before WP4.5-fix), so
+/// that the contact rule still decides a case.
+fn defs_with_a_short_satchel() -> UnitDefs {
+    let mut sources = DefSources::embedded();
+    let long = "id: \"satchel_charge\", range: 1.5,";
+    assert!(sources.weapons.text.contains(long), "the satchel's line");
+    let text = sources
+        .weapons
+        .text
+        .replace(long, "id: \"satchel_charge\", range: 0.5,");
+    sources.weapons = DefFile {
+        name: sources.weapons.name,
+        text: &text,
+    };
+    UnitDefs::from_sources(&sources, None).expect("unit definitions with a short satchel")
 }
 
 /// The `size` and the collision body of the vehicles, in thousandths of a cell, as shipped (the body is the
@@ -429,7 +446,8 @@ fn satchel_run(defs: &UnitDefs, target: &str, attack: bool) -> (Fx, Option<u32>)
 /// WP11.12p round 3: the satchel charge of the demolition team against the widest bodies, which the crowd pass
 /// holds at the sum of the two bodies' radii. Measured: the team gets to 1.22 cells of a heavy tank and to 1.32
 /// of a harvester. Since WP4.5-fix (range 1.5 to the edge of the `size`, reach 2.25 against both) the range alone
-/// covers both, and the contact rule (`sf_sim::weapons::reach_to`, tested in `sf_sim`) changes no shipped pair.
+/// covers both, and the contact rule (`sf_sim::weapons::reach_to`) changes no shipped pair (the test below drives
+/// it with a short satchel).
 /// The heavy tank is measured with a move, as it kills the team before it gets there.
 #[test]
 fn a_satchel_charge_reaches_a_heavy_tank_and_a_harvester() {
@@ -442,6 +460,22 @@ fn a_satchel_charge_reaches_a_heavy_tank_and_a_harvester() {
     assert!(rest <= reach, "harvester: {rest:?}");
     let (_, hit) = satchel_run(&defs, "harvester", true);
     assert!(hit.is_some(), "the satchel reaches the harvester");
+}
+
+/// The contact rule in play: with the satchel's range at 0.5 (in this test's table only) the team rests against a
+/// harvester beyond that range, and still hits it because the two bodies touch.
+#[test]
+fn a_short_satchel_reaches_the_harvester_it_touches() {
+    let defs = defs_with_a_short_satchel();
+    let reach = Fx::from_ratio(5, 10) + Fx::from_ratio(75, 100);
+    let contact = Fx::from_ratio(25, 100) + Fx::from_ratio(110, 100);
+    let (rest, _) = satchel_run(&defs, "harvester", false);
+    assert!(rest > reach && rest <= contact, "harvester: {rest:?}");
+    let (_, hit) = satchel_run(&defs, "harvester", true);
+    assert!(
+        hit.is_some(),
+        "the satchel reaches the harvester it touches"
+    );
 }
 
 /// WP0.109 (final review B2): a unit scans for a target of its own within its farthest range plus the widest
