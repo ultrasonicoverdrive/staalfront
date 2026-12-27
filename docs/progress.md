@@ -6270,3 +6270,8 @@ A stepped concrete keep with sloped buttresses, a closed control cab, a garage w
 
 * The fourth Veyran structure in the set and the game, all states and a cold ruin: a long assembly hall with a closed mansard roof and four leaning concrete frames, gate on +x under a canopy, an open south door for the camera, a parts annex, a crane yard. Recipe `v6/structures/veyran_factory.rs`, numbers `veyran_factory` of `structures_v6.ron`; rules in `docs/rules/structures_v6.md`.
 * Gaps: small detail offsets (roof fittings, yard pieces) are literals in the recipe; the sim lets vehicles out on +x (`exit_side: PosX`), which the game camera does not face, so the open south door is for show only; no run of the game itself. As of `tools/sf_model_gen/src/v6/structures/mod.rs::SET` (after `WP11.14v5` and `WP11.14v6`), six Veyran structures are in set v6 (power plant, barracks, refinery, construction center, vehicle factory, radar); only the ore silo remains in set v5.
+
+### WP11.14v8 note: Veyran power plant and barracks polish (`wp/11.14v8-veyran-v1v2-polish`)
+
+* Windows as flat panes on both, a second flood light on the power plant, a yard lamp, kitchen steam point and yard clutter at the barracks; new places in `structures_v6.ron`. Pictures: `docs/screenshots/wp11.14v8/`.
+* Gaps: sizes of the new pieces (pane size, lamp arm, conduit radii) stay literals in the recipes; no run of the game itself; no before/after frame timing.

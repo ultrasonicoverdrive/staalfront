@@ -581,6 +581,7 @@ probes themselves are in neither the set nor the game. Numbers: `veyran` of
 - Kind 3, 2 x 3. `unit_defs.ron` names `set_v6/veyran_barracks.glb`; `wrecks.ron` `ruins` names its cold ruin (last entry).
 - A two-storey concrete dormitory with two rows of windows, a saw-tooth plate mess wing, a steel watch tower and a drill yard. Numbers `veyran_barracks` of `structures_v6.ron`.
 - Anchors: `fx_chimney_0`, `light_door`, `light_flood_0` on the tower, `light_flood_1` on the yard lamp, `fx_steam_0` over a roof vent (pinned by `the_veyran_barracks_names_its_points`).
+- Places (11.14v8), all in `structures_v6.ron`: `yard_lamp_mm`, `barrels_at_mm`, `crates_at_mm`, `cable_tray_z_mm`; the power plant's `clerestory_mm`, `monitor_slits_mm`, `jumpers_mm`. Pinned and range-checked by `the_veyran_detail_places_are_pinned_and_checked`.
 - Windows (11.14v8): side windows stand at `side_windows_mm`, on the flat wall and clear of the buttresses; the front keeps one over the door; the tower slit lights too.
 - Damaged holes both roofs and breaks windows; heavily damaged opens them wide and takes the tower cabin.
 - Team colour: slanted stencil bands on the walls and the tower cabin, warning stripes on the parapet cap and one painted bay in the yard.
