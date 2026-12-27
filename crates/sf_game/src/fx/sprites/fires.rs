@@ -163,6 +163,8 @@ pub(in crate::fx) struct Fires {
     lamp_heads: Vec<(Vec3, usize)>,
     lamp_scored: Vec<(f32, u16)>,
     lamp_lit: Vec<FxLight>,
+    /// Of each lamp glow at the end of `out`: its place in `out` (before the dropped pieces go) and in `lamp_lit`.
+    glow_ranks: Vec<(usize, usize)>,
 }
 
 /// How much is left of a piece of this `worth` when the line is drawn at `line`.
@@ -267,6 +269,7 @@ impl Fires {
             lamp_heads: Vec::with_capacity(MOST_FIRES),
             lamp_scored: Vec::with_capacity(MOST_FIRES),
             lamp_lit: Vec::with_capacity(LIVE_LIGHTS),
+            glow_ranks: Vec::with_capacity(LIVE_LIGHTS),
             fires: [
                 fire(&f.damage_vehicle)?,
                 fire(&f.damage_structure)?,
@@ -319,6 +322,7 @@ impl Fires {
             + self.lamp_glows.capacity()
             + self.lamp_scored.capacity()
             + self.lamp_lit.capacity()
+            + self.glow_ranks.capacity()
     }
 
     /// The `nth` thing (chimney, steam vent or lamp) of the building `seed`, at its anchor `at`.
@@ -579,6 +583,7 @@ impl Fires {
             v,
         );
         let next = self.lamp_scored.get(self.max_lamps).map_or(0.0, |s| s.0);
+        let smoke = self.idle_pieces.len();
         for &(score, i) in self.lamp_scored.iter().take(self.max_lamps) {
             if self.idle_pieces.len() == MOST {
                 break;
@@ -593,9 +598,13 @@ impl Fires {
         let wind = v.wind.map(|w| w * self.wind_times);
         let burning = self.firsts.iter().chain(&self.standing).chain(&self.loose);
         let mut fire_sprites = 0;
-        for (p, idle) in burning
+        // The glows come last, in the order of `lamp_lit`.
+        let first_glow = self.firsts.len() + self.standing.len() + self.loose.len() + smoke;
+        self.glow_ranks.clear();
+        for (n, (p, idle)) in burning
             .map(|p| (p, false))
             .chain(self.idle_pieces.iter().map(|p| (p, true)))
+            .enumerate()
         {
             let mut live = p.live;
             let i = usize::from(live.entry);
@@ -614,6 +623,9 @@ impl Fires {
                 self.out.push(sprite);
                 self.of.push((p.worth, px));
                 fire_sprites += usize::from(!idle);
+                if let Some(rank) = n.checked_sub(first_glow) {
+                    self.glow_ranks.push((self.out.len() - 1, rank));
+                }
             }
         }
         let screen = v.viewport[0] * v.viewport[1];
@@ -636,6 +648,8 @@ impl Fires {
                 self.px += px * part;
             }
         }
+        let out = &self.out;
+        self.glow_ranks.retain(|&(i, _)| out[i].anim[0] >= 0.0);
         self.out.retain(|s| s.anim[0] >= 0.0);
         self.lit_screens = pick_lights(
             &self.glows,
@@ -689,6 +703,11 @@ impl Fires {
     /// The lamps of working buildings, nearest to the middle of the screen first.
     pub(super) fn lamps(&self) -> &[FxLight] {
         &self.lamp_lit
+    }
+
+    /// How many sprites at the end of [`Fires::sprites`] are glows of lamps past the first `room` of [`Fires::lamps`].
+    pub(super) fn glows_past(&self, room: usize) -> usize {
+        self.glow_ranks.iter().filter(|g| g.1 >= room).count()
     }
 
     /// The screens the lights cover.

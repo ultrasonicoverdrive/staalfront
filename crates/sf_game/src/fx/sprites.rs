@@ -818,6 +818,9 @@ impl SpriteBook {
         let room = self.max_lights.saturating_sub(self.lit.len());
         let lamps = self.fires.lamps();
         self.lit.extend_from_slice(&lamps[..lamps.len().min(room)]);
+        // A lamp that got no light has no glow either: the glows are the last of the standing sprites, so of `out`.
+        self.out
+            .truncate(self.out.len() - self.fires.glows_past(room));
     }
 }
 

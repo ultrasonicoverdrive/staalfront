@@ -2042,7 +2042,7 @@ mod working_pins {
                 v.time_ms,
                 v.tint
             ),
-            (4.5, "wisp", 3.0, 0.22, 1500, Tint::WhiteSteam)
+            (5.5, "wisp", 3.0, 0.22, 1500, Tint::WhiteSteam)
         );
         for (i, anchor, per_s, size, time_ms, tint) in [
             (&w.chimney, "fx_chimney", 6.0, 0.6, 3600, Tint::GreySmoke),

@@ -95,6 +95,65 @@ fn lamps_keep_to_their_budget_and_push_no_flash_out() {
     assert_eq!(lights[0].pos_radius, flash[0].pos_radius, "the flash stays");
 }
 
+/// A lamp whose light finds no slot has no glow either.
+#[test]
+fn a_lamp_without_a_light_slot_has_no_glow() {
+    for max in 2..=4 {
+        let mut t = roomy();
+        t.lights.max_lights = max;
+        t.lights.max_flame_lights = 2;
+        let given = |snap: &SimSnapshot| {
+            let mut p = player_of(&t);
+            p.push_events(&[fire(weapon("cannon"))]);
+            p.frame_with(snap, &FlatGround::default(), &TALL, &now());
+            (p.sprites_and_lights().1.len(), count(&p, "dot"))
+        };
+        let mut snap = world("power_plant", 500);
+        snap.set_tick_for_test(1);
+        let (shot, shot_dots) = given(&snapshot_at(1));
+        assert_eq!(shot, 1, "the shot alone");
+        let (lights, dots) = given(&snap);
+        assert_eq!(lights, max as usize);
+        assert_eq!(dots - shot_dots, lights - shot, "{max} slots");
+    }
+}
+
+/// A glow is as much faded as the light of its lamp.
+#[test]
+fn a_glow_fades_with_its_lamp() {
+    // Two floods, the second `step` metres farther from the middle of the screen than the first.
+    let given = |step: f32, max: u32| {
+        let mut t = roomy();
+        t.working.max_lamps = max;
+        let mut p = player_of(&t);
+        let anchors = Pair(step);
+        p.frame_with(&plants(2, 500), &FlatGround::default(), &anchors, &now());
+        let lights = p.sprites_and_lights().1;
+        let light = lights.iter().map(|l| l.light[0]).fold(0.0f32, f32::max);
+        let dots = of(&p, "dot");
+        let dot = dots.iter().map(|s| s.colour[0]).fold(0.0f32, f32::max);
+        (light, dot)
+    };
+    let mut part_way = 0;
+    for step in [0.1, 0.25, 0.5, 1.0, 1.5, 2.0, 3.0] {
+        let (full_light, full_dot) = given(step, 24);
+        let (light, dot) = given(step, 1);
+        let (light, dot) = (light / full_light, dot / full_dot);
+        assert!((light - dot).abs() < 0.01, "{step}: {light} {dot}");
+        part_way += u32::from((0.05..0.95).contains(&light));
+    }
+    assert!(part_way > 0, "no step shows a lamp part way out");
+}
+
+/// One flood lamp on each of two slots, the second the given way farther along x.
+struct Pair(f32);
+
+impl Anchors for Pair {
+    fn anchor(&self, slot: u32, prefix: &str, _: usize, _: f32) -> Option<[f32; 3]> {
+        (prefix == "light_flood").then(|| [12.0 + self.0 * slot as f32, 0.0, 12.0])
+    }
+}
+
 /// A steam anchor near the ground is a vent and gives a thin wisp, not the plume of a tower.
 #[test]
 fn a_low_steam_anchor_gives_less_than_a_tall_one() {

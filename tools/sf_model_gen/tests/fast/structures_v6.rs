@@ -1564,3 +1564,76 @@ const ANCHORS: [(&str, [i32; 3]); 5] = [
     ("light_flood_1", [-4600, 2980, 7300]),
     ("light_door", [3500, 2800, 2000]),
 ];
+
+/// WP11.14v3: the ramp of the Veyran refinery runs down to the `+x` edge on the harvester's dock row (`unit_defs.ron`:
+/// exit_side PosX, `sf_sim::placement::exit_cell`), and nothing stands on it below the lamp over the bay.
+#[test]
+fn the_veyran_ramp_is_on_the_dock_row_and_clear() {
+    use sf_model_gen::v6::structures::veyran_refinery::VEYRAN_REFINERY;
+    let defs = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/config/unit_defs.ron"),
+    )
+    .unwrap();
+    let at = defs.find("id: \"refinery\"").unwrap();
+    let rec = &defs[at..at + 400];
+    assert!(rec.contains("exit_side: PosX"), "{rec}");
+    assert!(rec.contains("footprint: (width: 3, height: 4)"), "{rec}");
+    let f = fixture();
+    // exit_cell (x + w, y + h / 2), its middle half a cell further, from the footprint's middle.
+    let (w, h) = (3, 4);
+    let dock = (
+        (2 * w + 1 - w) * f.c.cell_mm / 2,
+        (2 * (h / 2) + 1 - h) * f.c.cell_mm / 2,
+    );
+    assert_eq!(dock, (8000, 2000));
+    let p = &f.c.veyran_refinery;
+    let (end_x, top, wide) = p.ramp_mm;
+    let sill = p.bay_mm.2;
+    let (za, zb) = (dock.1 - wide / 2, dock.1 + wide / 2);
+    // The footprint's +x edge, and the foot on the apron (100 mm).
+    assert_eq!(end_x, 3 * f.c.cell_mm / 2);
+    let foot = 120;
+    let set = Setup {
+        k: &f.k,
+        c: &f.c,
+        pal: &f.pal,
+        s: &VEYRAN_REFINERY,
+    };
+    let (body, _) = level(&set, State::Finished, Lod(0));
+    let plate = f.pal.mat("st_plate");
+    let face: std::collections::BTreeSet<[i32; 3]> = body
+        .tris
+        .iter()
+        .filter(|t| {
+            t.mat == plate
+                && t.v.iter().all(|&v| {
+                    [
+                        [sill, top, za],
+                        [sill, top, zb],
+                        [end_x, foot, za],
+                        [end_x, foot, zb],
+                    ]
+                    .contains(&v)
+                })
+        })
+        .flat_map(|t| t.v)
+        .collect();
+    assert_eq!(face.len(), 4, "the ramp's face: {face:?}");
+    for state in [State::Finished, State::Damaged, State::Heavy] {
+        let (body, _) = level(&set, state, Lod(0));
+        for t in &body.tris {
+            let middle: [i32; 3] =
+                std::array::from_fn(|i| t.v.iter().map(|v| v[i]).sum::<i32>() / 3);
+            for [x, y, z] in t.v.into_iter().chain([middle]) {
+                // Inside the rails; the ore spilt on the ramp and its ribs are lower than 250 mm.
+                let over = x > sill + 100 && x < end_x - 100 && z > za + 150 && z < zb - 150;
+                let surface = top + (foot - top) * (x - sill) / (end_x - sill);
+                assert!(
+                    !(over && y > surface + 250 && y < 2800),
+                    "{state:?}: {:?} stands on the ramp",
+                    t.v
+                );
+            }
+        }
+    }
+}
