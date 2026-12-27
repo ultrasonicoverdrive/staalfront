@@ -192,6 +192,22 @@ fn the_shipped_file_has_these_numbers() {
                 Foundation::Slab,
                 (8000, 2400, 500)
             ),
+            rec(
+                6,
+                "defence_tower",
+                (1, 1),
+                80,
+                Foundation::Slab,
+                (8000, 2400, 500)
+            ),
+            rec(
+                9,
+                "decoy_emplacement",
+                (1, 1),
+                80,
+                Foundation::Slab,
+                (8000, 2400, 500)
+            ),
         ]
     );
     assert_eq!(

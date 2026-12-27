@@ -844,7 +844,10 @@ fn every_role_is_wired_to_its_art_set() {
             ];
             // WP11.12b: the vehicles are the painted set v6 (same file names as set v5).
             // WP11.13a, WP11.13b-1: so are the four roles of the infantry that have a figure per faction.
-            if infantry.contains(&id) || v6_roles.contains(&id) || v6_pairs.contains(&(faction, id))
+            if infantry.contains(&id)
+                || v6_roles.contains(&id)
+                || v6_pairs.contains(&(faction, id))
+                || id == "defence_tower"
             {
                 "set_v6"
             } else if v5_pairs.contains(&(faction, id)) || structure.contains(&id) {
@@ -872,7 +875,7 @@ fn every_role_is_wired_to_its_art_set() {
 
     // A role of one faction, or a neutral one: its file is the model.
     for (id, file) in [
-        ("decoy_emplacement", "set_v5/meridian_decoy_emplacement"),
+        ("decoy_emplacement", "set_v6/meridian_decoy_emplacement"),
         ("fortified_bunker", "set_v6/veyran_fortified_bunker"),
         ("sniper", "set_v6/meridian_sniper"),
         ("medic", "set_v6/veyran_medic"),
@@ -961,7 +964,7 @@ fn every_role_is_wired_to_its_art_set() {
     // WP12.9-1: the guarded_transmitter names the relay_transmitter's set v5 file (1 more in the v5 count).
     assert_eq!(
         counted[3],
-        10 + 6 + 1 + 2 + 1 + 3 + 2 + 6 + 7 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 2,
+        10 + 6 + 1 + 2 + 1 + 3 + 2 + 6 + 7 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 2 + 3,
         "the set v6 files"
     );
     assert_eq!(
@@ -974,7 +977,8 @@ fn every_role_is_wired_to_its_art_set() {
             - 1
             - 1
             - 1
-            - 2, // WP11.14b1: the bunker. WP11.14v2..v7: the Veyran barracks, refinery, vehicle factory, center, radar and ore silo left; WP11.14s1: the two shipyards
+            - 2
+            - 3, // WP11.14t1: the two towers and the decoy. WP11.14b1: the bunker. WP11.14v2..v7: the Veyran barracks, refinery, vehicle factory, center, radar and ore silo left; WP11.14s1: the two shipyards
         "the set v5 files"
     );
 }

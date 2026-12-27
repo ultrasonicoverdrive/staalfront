@@ -627,5 +627,6 @@ pub fn build(cx: &Ctx) -> Built {
             vault: true,
             loft: false,
         }],
+        mount: None,
     }
 }

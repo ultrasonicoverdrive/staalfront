@@ -642,5 +642,6 @@ pub fn build(cx: &Ctx) -> Built {
         standing,
         rubble: vec![brick, corr, k.mat("arch_stone")],
         frames,
+        mount: None,
     }
 }

@@ -234,7 +234,7 @@ fn trial_role_shapes(r: &Runner) -> (u16, u16) {
 /// barracks, refinery, power plant, radar and ore silo with their two damage stages each (WP11.12l-2 to l-5), and the
 /// foundation and scaffolding of all but the center (built on the field; the deployed center has no build stages in the list), sorted: every one
 /// carries a texture.
-const PAINTED_UNITS_AND_STRUCTURES: [&str; 150] = [
+const PAINTED_UNITS_AND_STRUCTURES: [&str; 168] = [
     "meridian_amphibious_transport",
     "meridian_barracks",
     "meridian_barracks_damaged",
@@ -246,6 +246,18 @@ const PAINTED_UNITS_AND_STRUCTURES: [&str; 150] = [
     "meridian_construction_center_damaged",
     "meridian_construction_center_heavily_damaged",
     "meridian_construction_center_ruin",
+    "meridian_decoy_emplacement",
+    "meridian_decoy_emplacement_damaged",
+    "meridian_decoy_emplacement_foundation",
+    "meridian_decoy_emplacement_heavily_damaged",
+    "meridian_decoy_emplacement_ruin",
+    "meridian_decoy_emplacement_scaffolding",
+    "meridian_defence_tower",
+    "meridian_defence_tower_damaged",
+    "meridian_defence_tower_foundation",
+    "meridian_defence_tower_heavily_damaged",
+    "meridian_defence_tower_ruin",
+    "meridian_defence_tower_scaffolding",
     "meridian_engineer",
     "meridian_harvester",
     "meridian_heavy_tank",
@@ -324,6 +336,12 @@ const PAINTED_UNITS_AND_STRUCTURES: [&str; 150] = [
     "veyran_construction_center_damaged",
     "veyran_construction_center_heavily_damaged",
     "veyran_construction_center_ruin",
+    "veyran_defence_tower",
+    "veyran_defence_tower_damaged",
+    "veyran_defence_tower_foundation",
+    "veyran_defence_tower_heavily_damaged",
+    "veyran_defence_tower_ruin",
+    "veyran_defence_tower_scaffolding",
     "veyran_demolition_team",
     "veyran_engineer",
     "veyran_fortified_bunker",

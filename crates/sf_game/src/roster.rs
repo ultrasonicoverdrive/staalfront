@@ -1538,7 +1538,7 @@ mod tests {
         // transport truck the repair truck's (the testpack ones they had).
         let (defs, roster) = built_with(|text| {
             text.replace(
-                "set_v5/meridian_decoy_emplacement.glb",
+                "set_v6/meridian_decoy_emplacement.glb",
                 "testpack_v1/models/verdedigingstoren.glb",
             )
             .replace(
@@ -2726,7 +2726,7 @@ mod tests {
             assert_eq!(of(unit, meridian).0, ruin_wreck_kind(14 + 2 * i), "{unit}");
             assert_eq!(of(unit, veyran).0, ruin_wreck_kind(15 + 2 * i), "{unit}");
         }
-        let (kind, rubble) = of("defence_tower", meridian);
+        let (kind, rubble) = of("advanced_defences", meridian);
         assert_eq!(kind, rubble);
         assert!(roster.wreck_looks().any(|(k, _)| k == ruin_wreck_kind(13)));
         assert_eq!(ruin_wreck_kind(0), Kind(0xFF40));

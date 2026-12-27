@@ -221,6 +221,7 @@ pub fn hall(cx: &Ctx) -> Built {
         standing: Mesh::new(),
         rubble: vec![s.concrete, s.concrete, s.plate, s.dark],
         frames: Vec::new(),
+        mount: None,
     }
 }
 
@@ -317,6 +318,7 @@ pub fn shed(cx: &Ctx) -> Built {
         standing: Mesh::new(),
         rubble: vec![s.plate, s.plate, s.concrete, s.dark],
         frames: Vec::new(),
+        mount: None,
     }
 }
 

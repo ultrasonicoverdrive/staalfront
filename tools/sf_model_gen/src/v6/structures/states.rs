@@ -143,6 +143,17 @@ impl Setup<'_> {
         })
     }
 
+    /// The turret `state` carries: none while there is no roof to turn on, none on a cold ruin.
+    fn mount(&self, state: State, lod: Lod) -> Option<super::Mount> {
+        let wear = match state {
+            State::Finished => 0,
+            State::Damaged => 1,
+            State::Heavy => 2,
+            State::Foundation | State::Scaffolding | State::Ruin => return None,
+        };
+        self.build(lod, wear).mount
+    }
+
     /// The finished building at the finest level: what every break is measured on.
     pub fn finished(&self) -> Built {
         self.build(Lod(0), 0)
@@ -187,6 +198,11 @@ pub fn derive(set: &Setup, state: State) -> Model {
     Model::new(&stem, set.pal.materials.clone(), |lod| {
         let (body, anchors) = level(set, state, lod);
         let mut n = Node::part("body", [0, 0, 0], body);
+        if let Some(m) = set.mount(state, lod) {
+            let muzzle = Node::empty("muzzle", m.muzzle_at);
+            let barrel = Node::part("barrel", m.barrel_at, m.barrel).child(muzzle);
+            n = n.child(Node::part("turret", m.at, m.turret).child(barrel));
+        }
         for (name, at) in anchors {
             n = n.child(Node::empty(&name, at));
         }

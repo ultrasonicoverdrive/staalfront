@@ -948,5 +948,6 @@ pub fn build(cx: &Ctx) -> Built {
         standing: Mesh::new(),
         rubble: vec![s.concrete, s.plate, s.concrete, s.dark],
         frames: Vec::new(),
+        mount: None,
     }
 }
