@@ -271,3 +271,37 @@ fn bad_numbers_are_refused_by_name() {
         assert!(e.contains("collapse.") && e.contains(name), "{to}: {e}");
     }
 }
+
+/// Mutation: the dim left out of `wreck_motion`, or applied to rubble too.
+#[test]
+fn a_vehicle_wreck_is_dim_by_its_stage_and_rubble_is_not() {
+    use crate::wreck_looks::{WreckStage, stage_of};
+    let looks = sandbox_looks();
+    let dims = &WreckLooks::shipped().stages.dim;
+    let mut seen = Vec::new();
+    for age in [0, 100, 300, 500] {
+        let mut w = rubble(0, 4, age);
+        w.kind = WreckKind::Vehicle;
+        w.footprint = None;
+        w.anchor = None;
+        w.size = sf_math::Fx::from_int(1);
+        w.unit = Kind(UnitDefs::embedded().kind_of("heavy_tank").unwrap());
+        w.lifetime = 600;
+        w.ticks_left = 600 - age;
+        let m = looks.wreck_motion(&w, 5).expect("a wreck");
+        let want = match stage_of(&w) {
+            WreckStage::Blast => dims.blast,
+            WreckStage::FierceFire => dims.fierce,
+            WreckStage::Smoulder => dims.smoulder,
+            WreckStage::Cold => dims.cold,
+        };
+        assert_eq!(m.dim(), want, "age {age}");
+        seen.push(m.dim());
+    }
+    assert_eq!(seen, [0.5, 0.55, 0.75, 1.0]);
+    // Rubble keeps its light, at every age after it is up.
+    for age in [30, 300, 900] {
+        let m = looks.wreck_motion(&rubble(0, 4, age), 5).expect("rubble");
+        assert_eq!(m.dim(), 1.0, "rubble at {age}");
+    }
+}

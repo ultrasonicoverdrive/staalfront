@@ -17,7 +17,9 @@
 
 use sf_math::render_bridge::{METRES_PER_CELL, vec2_cells_to_metres};
 use sf_render::Ground;
-use sf_render::decal::{DecalAtlas, DecalBook, DecalInstance, crater_size, scorch_size};
+use sf_render::decal::{
+    DecalAtlas, DecalBook, DecalInstance, crater_size, scorch_size, wreck_scorch_size,
+};
 use sf_render::frustum::Frustum;
 use sf_render::tufts::TuftBlocker;
 use sf_sim::{EntityView, PlayerId};
@@ -34,6 +36,9 @@ pub fn marks_of(look: &sf_data::decal_look::DecalLook, ev: &FxEvent) -> [Option<
             Some((true, look.crater.structure_m)),
             scorch_size(look, ev.size).map(|s| (false, s)),
         ],
+        FxKind::Death { wreck: true, .. } => {
+            [wreck_scorch_size(look, ev.size).map(|s| (false, s)), None]
+        }
         FxKind::Death { .. } => [scorch_size(look, ev.size).map(|s| (false, s)), None],
         FxKind::Impact { .. } => [crater_size(look, ev.size).map(|s| (true, s)), None],
         FxKind::Fire { .. } => [None, None],

@@ -97,6 +97,89 @@ pub struct Ruin {
     pub model: String,
 }
 
+/// How far a vehicle wreck is gone, from its age (WP11.12n-7).
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum WreckStage {
+    /// The first moments: darkest, still blown apart.
+    Blast,
+    /// Burning fiercely.
+    FierceFire,
+    /// The fire is down to embers and smoke.
+    Smoulder,
+    /// Nothing burns any more; the rust shows.
+    Cold,
+}
+
+/// The share of its light a vehicle wreck shows in each stage.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct StageDim {
+    pub blast: f32,
+    pub fierce: f32,
+    pub smoulder: f32,
+    pub cold: f32,
+}
+
+/// Where the stages of a vehicle wreck end, in permille of its lifetime, and how dark each is.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct StageLooks {
+    pub blast_to: u32,
+    pub fierce_to: u32,
+    pub smoulder_to: u32,
+    pub dim: StageDim,
+}
+
+impl StageLooks {
+    fn check(&self) -> Result<(), String> {
+        let (a, b, c) = (self.blast_to, self.fierce_to, self.smoulder_to);
+        if a == 0 || a >= b || b >= c || c >= 1000 {
+            return Err(format!(
+                "stages: blast_to {a}, fierce_to {b}, smoulder_to {c} must rise from above 0 to under 1000"
+            ));
+        }
+        let d = self.dim;
+        for (name, v) in [
+            ("blast", d.blast),
+            ("fierce", d.fierce),
+            ("smoulder", d.smoulder),
+            ("cold", d.cold),
+        ] {
+            if !(0.2..=1.0).contains(&v) {
+                return Err(format!("stages.dim.{name}: {v} is not 0.2 to 1"));
+            }
+        }
+        Ok(())
+    }
+
+    /// The share of light of a stage.
+    pub fn dim_of(&self, stage: WreckStage) -> f32 {
+        match stage {
+            WreckStage::Blast => self.dim.blast,
+            WreckStage::FierceFire => self.dim.fierce,
+            WreckStage::Smoulder => self.dim.smoulder,
+            WreckStage::Cold => self.dim.cold,
+        }
+    }
+}
+
+/// The stage of the wreck `w`, from its age alone (no memory), in integers. A lifetime of 0 is cold.
+pub fn stage_of(w: &WreckView) -> WreckStage {
+    let s = &WreckLooks::shipped().stages;
+    let age = u128::from(w.lifetime.saturating_sub(w.ticks_left));
+    let at = |permille: u32| u128::from(permille) * u128::from(w.lifetime);
+    let age = age * 1000;
+    if w.lifetime == 0 || age >= at(s.smoulder_to) {
+        WreckStage::Cold
+    } else if age >= at(s.fierce_to) {
+        WreckStage::Smoulder
+    } else if age >= at(s.blast_to) {
+        WreckStage::FierceFire
+    } else {
+        WreckStage::Blast
+    }
+}
+
 /// The whole of `wrecks.ron`, checked.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -109,6 +192,8 @@ pub struct WreckLooks {
     pub by_unit: Vec<ByUnit>,
     /// How far each way of breaking goes (WP11.12n-4).
     pub poses: PoseLooks,
+    /// The time stages of a vehicle wreck (WP11.12n-7).
+    pub stages: StageLooks,
     /// The rubble models by footprint.
     pub rubble: Vec<Rubble>,
     /// The ruins of single structures; a structure not listed leaves the rubble of its footprint.
@@ -198,6 +283,7 @@ impl WreckLooks {
             }
         }
         self.poses.check().map_err(|e| format!("poses.{e}"))?;
+        self.stages.check()?;
         if self.rubble.is_empty() {
             return Err("rubble: no models".to_owned());
         }
@@ -712,4 +798,87 @@ mod tests {
         WreckWay::TurretOff,
         WreckWay::BarrelDroop,
     ];
+
+    fn wreck_aged(lifetime: u64, age: u64) -> WreckView {
+        WreckView {
+            kind: sf_sim::WreckKind::Vehicle,
+            unit: sf_sim::Kind(0),
+            owner: sf_sim::PlayerId(0),
+            pos: sf_math::Vec2::from_ints(3, 3),
+            facing: sf_math::Facing::default(),
+            size: sf_math::Fx::from_int(1),
+            footprint: None,
+            anchor: None,
+            born: sf_sim::Tick(10),
+            ticks_left: lifetime.saturating_sub(age),
+            lifetime,
+        }
+    }
+
+    /// Mutation: a bound moved, `>` for `>=`, stages out of order, no guard for a lifetime of 0.
+    #[test]
+    fn the_stages_follow_the_age_at_their_pinned_bounds() {
+        let s = WreckLooks::shipped().stages;
+        assert_eq!((s.blast_to, s.fierce_to, s.smoulder_to), (50, 300, 650));
+        assert_eq!(
+            (s.dim.blast, s.dim.fierce, s.dim.smoulder, s.dim.cold),
+            (0.5, 0.55, 0.75, 1.0)
+        );
+        // 600 ticks: bounds at 30, 180 and 390.
+        for (age, want) in [
+            (0, WreckStage::Blast),
+            (29, WreckStage::Blast),
+            (30, WreckStage::FierceFire),
+            (179, WreckStage::FierceFire),
+            (180, WreckStage::Smoulder),
+            (389, WreckStage::Smoulder),
+            (390, WreckStage::Cold),
+            (600, WreckStage::Cold),
+        ] {
+            assert_eq!(stage_of(&wreck_aged(600, age)), want, "age {age}");
+        }
+        let mut last = WreckStage::Blast;
+        for age in 0..=600 {
+            let now = stage_of(&wreck_aged(600, age));
+            assert!(now >= last, "never back at {age}");
+            last = now;
+        }
+        // No lifetime: cold, no division by zero. An odd lifetime stays in order.
+        assert_eq!(stage_of(&wreck_aged(0, 0)), WreckStage::Cold);
+        assert_eq!(stage_of(&wreck_aged(7, 0)), WreckStage::Blast);
+        // The stage is a function of the record alone: the same record gives the same stage again (a paused game).
+        let w = wreck_aged(600, 200);
+        assert_eq!(stage_of(&w), stage_of(&w.clone()));
+    }
+
+    /// Mutation: stage bounds that drift from the fire of sprites.ron (`flames.wreck.life`).
+    #[test]
+    fn the_stages_line_up_with_the_fire_of_the_wreck() {
+        let table =
+            sf_data::sprite_table::SpriteTable::parse(sf_data::sprite_table::EMBEDDED_SPRITES)
+                .expect("sprites.ron");
+        let life = &table.flames.wreck.life;
+        let full_to = life.iter().rev().find(|r| r.fire >= 1.0).unwrap().at;
+        let cold_from = life.iter().find(|r| r.fire <= 0.0).unwrap().at;
+        let s = WreckLooks::shipped().stages;
+        assert_eq!(s.fierce_to as f32 / 1000.0, full_to);
+        assert_eq!(s.smoulder_to as f32 / 1000.0, cold_from);
+    }
+
+    /// Mutation: a stage table that is not checked.
+    #[test]
+    fn bad_stages_are_refused() {
+        for (from, to, name) in [
+            ("blast_to: 50", "blast_to: 0", "stages"),
+            ("blast_to: 50", "blast_to: 300", "stages"),
+            ("smoulder_to: 650", "smoulder_to: 1000", "stages"),
+            ("blast: 0.5", "blast: 0.1", "stages.dim.blast"),
+            ("cold: 1.0", "cold: 1.5", "stages.dim.cold"),
+        ] {
+            let text = EMBEDDED_WRECK_LOOKS.replacen(from, to, 1);
+            assert_ne!(text, EMBEDDED_WRECK_LOOKS, "{from}");
+            let e = WreckLooks::from_ron(&text).expect_err(to);
+            assert!(e.contains(name), "{to}: {e}");
+        }
+    }
 }

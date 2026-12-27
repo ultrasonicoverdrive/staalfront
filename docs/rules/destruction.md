@@ -222,6 +222,30 @@ shapes-only roster the game falls back to after such a refusal) the models and t
 wreck takes its size class, no wreck has a way, and an entry with a bad model is no error. The block `collapse` holds there
 too. Presentation only: `sf_sim` and the checksum are untouched.
 
+### The time stages of a vehicle wreck (WP11.12n-7)
+
+A vehicle wreck goes through four stages, worked out in integers from its age (`lifetime - ticks_left`) alone
+(`wreck_looks::stage_of`), so a paused game, a replay and a loaded game show the same one. The bounds are in
+`wrecks.ron` `stages`, permille of the lifetime; with the shipped 600 ticks:
+
+| Stage | Age, ticks | Light shown | Fire (`flames.wreck.life`, `sprites.ron`) |
+|---|---|---|---|
+| blast | under 30 (50 permille) | 0.5 | full |
+| fierce fire | 30 to 179 | 0.55 | full (to `at: 0.3`) |
+| smoulder | 180 to 389 | 0.75 | dying; gone at `at: 0.65` |
+| cold | 390 and on | 1.0 | none |
+
+The light is the share of its light the model shows (`Motion::with_dim`, in `Looks::wreck_motion`); rubble has none of
+this. A lifetime of 0 is cold. The fire and smoke keep their own `life` table; a test holds the two bounds equal to it.
+A vehicle wreck **stays solid** to its last tick: it does not sink or fade (rubble does), it just leaves the list.
+
+The scorch under a vehicle that leaves a wreck has its own factor (`wreck_size_factor` of `decal_look.ron`, 1.7
+against 1.3, same `min_m` and `max_m`), so the burnt ground reaches past the hull; it lives 90 s against the wreck's
+30 s. Tests: `the_stages_follow_the_age_at_their_pinned_bounds`, `the_stages_line_up_with_the_fire_of_the_wreck`,
+`bad_stages_are_refused`, `a_vehicle_wreck_is_dim_by_its_stage_and_rubble_is_not`,
+`a_vehicle_wreck_has_a_wider_scorch_that_outlasts_it`. Pictures: the ignored test `a_wreck_at_its_four_time_stages`
+(`tests/effects_screenshot.rs`, `SF_SAVE_SHOTS`).
+
 ### How a structure comes down (WP11.14l-3)
 
 `sf_game::collapse`, numbers in the block `collapse` of `wrecks.ron`. Presentation only. Everything follows from the record of

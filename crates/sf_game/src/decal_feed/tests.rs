@@ -72,8 +72,8 @@ fn an_event_leaves_what_the_file_says() {
             "{got:?} vs {want:?}"
         );
     };
-    // A tank (4 m) dies: a scorch mark of 4 x 1.3 = 5.2 m, no crater.
-    is(m(&death(4.0, false)), [Some((false, 5.2)), None]);
+    // A tank (4 m) dies and leaves a wreck: a scorch mark of 4 x 1.7 = 6.8 m, no crater.
+    is(m(&death(4.0, false)), [Some((false, 6.8)), None]);
     // Infantry (0.8 m) dies: nothing.
     is(m(&death(0.8, false)), [None, None]);
     // A structure falls: a crater of 6 m and a scorch mark of its size, capped at 7 m.
@@ -386,4 +386,30 @@ fn a_shell_in_the_water_leaves_nothing_in_the_book() {
             assert_eq!(fire(32.3, 2.0), bank);
         }
     }
+}
+
+/// Mutation: a vehicle's scorch with the common factor (3.9 m), or a mark that ends before the wreck does.
+#[test]
+fn a_vehicle_wreck_has_a_wider_scorch_that_outlasts_it() {
+    let l = look();
+    let wide = marks_of(&l, &death(3.0, false));
+    let (crater, size) = wide[0].expect("a mark");
+    assert!(!crater);
+    assert!((size - 5.1).abs() < 1e-5, "{size}");
+    // A death that left no wreck keeps the common factor.
+    let none = ev(
+        FxKind::Death {
+            wreck: false,
+            structure: false,
+        },
+        3.0,
+        [1.0, 1.0],
+    );
+    assert!((marks_of(&l, &none)[0].unwrap().1 - 3.9).abs() < 1e-5);
+    let wreck_s = sf_data::sim_settings::SimSettings::embedded().wreck_ticks as f32
+        / sf_math::TICKS_PER_SECOND as f32;
+    assert_eq!(wreck_s, 30.0);
+    // The mark is still at full strength when the wreck goes.
+    assert!(l.scorch.lifetime_s - l.scorch.fade_s >= wreck_s);
+    assert_eq!(l.scorch.lifetime_s, 90.0);
 }
