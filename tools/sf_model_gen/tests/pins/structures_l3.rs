@@ -797,8 +797,8 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
         .filter(|(n, _)| !n.contains("_ruin"))
         .collect();
     // Six files a structure: the center, these two, the refinery (WP11.12l-4).
-    // WP11.14s1: twelve more for the two shipyards.
-    assert_eq!(written.len(), 96);
+    // WP11.14s1: twelve more for the two shipyards; WP11.14b1: six more for the Veyran bunker.
+    assert_eq!(written.len(), 102);
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/set_v6");
     let got: Vec<(String, usize, u64)> = written[6..18]
         .iter()
