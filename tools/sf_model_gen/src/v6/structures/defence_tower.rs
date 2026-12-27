@@ -56,6 +56,8 @@ pub struct Tower {
     pub bastion_mm: (i32, i32, i32, i32),
     /// The roof lip: overhang past the bastion top and thickness.
     pub lip_mm: (i32, i32),
+    /// The team ring's width: on the roof lip, and round the turret's roof.
+    pub team_ring_mm: (i32, i32),
     /// A buttress: width, how far it juts from the wall at the foot, height.
     pub buttress_mm: (i32, i32, i32),
     /// The firing slit: width, height, height of its middle.
@@ -97,6 +99,12 @@ impl Tower {
                 top > 0 && top <= foot && foot <= self.apron_mm.0 && c > 0 && c < top && h > 500,
             ),
             ("lip_mm", self.lip_mm.0 >= 0 && self.lip_mm.1 > 0),
+            (
+                "team_ring_mm",
+                (100..=400).contains(&self.team_ring_mm.0)
+                    && self.team_ring_mm.1 > 0
+                    && self.team_ring_mm.1 < self.turret_mm.1,
+            ),
             (
                 "buttress_mm",
                 self.buttress_mm.0 > 0 && self.buttress_mm.1 > 0 && self.buttress_mm.2 < h,
@@ -208,6 +216,27 @@ fn band((a, y0): (i32, i32), (b, y1): (i32, i32), c: i32, mat: Mat, tone: Tone) 
     toned(m, tone)
 }
 
+/// A flat ring facing up at height `y`: the octagon of half size `a` and chamfer `c`, `width` wide inwards.
+fn ring(a: i32, c: i32, width: i32, y: i32, mat: Mat) -> Mesh {
+    let at = |h: i32| chamfered((-h, -h, h, h), c * h / a);
+    let (out, inn) = (at(a), at(a - width));
+    let mut m = Mesh::new();
+    for i in 0..8 {
+        let j = (i + 1) % 8;
+        m.face(
+            &[
+                [out[i].0, y, out[i].1],
+                [out[j].0, y, out[j].1],
+                [inn[j].0, y, inn[j].1],
+                [inn[i].0, y, inn[i].1],
+            ],
+            mat,
+            [0, 1, 0],
+        );
+    }
+    m
+}
+
 fn build(cx: &Ctx, p: &Tower, paint: Paint, veyran: bool) -> Built {
     let lod = cx.lod;
     let team = cx.pal.team();
@@ -269,6 +298,8 @@ fn build(cx: &Ctx, p: &Tower, paint: Paint, veyran: bool) -> Built {
             paint.lip,
             900,
         ));
+        // The owner's ring round the roof, seen from above at any turn of the turret.
+        body.add(ring(lip, c, p.team_ring_mm.0, roof + 12, team));
     }
     // ---- Buttresses on the four diagonal faces (and, on a Veyran one, their bolts).
     let (bw, jut, bh) = p.buttress_mm;
@@ -536,10 +567,19 @@ fn mount(cx: &Ctx, p: &Tower, paint: Paint, veyran: bool, roof: i32) -> Mount {
             1000,
         ));
     }
-    // A short team stripe on the roof at the back.
+    // The team mark on the turret's roof: a ring round the Meridian dome, a broad band across the back of the wedge.
     let ry = y0 + th + 15;
-    let back = if veyran { -a * 3 / 4 } else { -b * 3 / 4 };
-    t.add(strip((back, back + 220), (-b * 2 / 3, b * 2 / 3), ry, team));
+    let wide = p.team_ring_mm.1;
+    if veyran {
+        t.add(strip(
+            (-a, -a + wide * 2),
+            (-a * 3 / 4, a * 3 / 4),
+            ry,
+            team,
+        ));
+    } else {
+        t.add(ring(b, b / 2, wide, ry, team));
+    }
     if lod.0 == 0 {
         t.add(prism(
             &chamfered((-260, 120, 140, 460), 90),

@@ -314,9 +314,9 @@ const UNCHANGED: [(&str, u64); 20] = [
     // WP11.14b1: new with the Veyran bunker; the sixteen above did not move.
     ("veyran_fortified_bunker", 0x82581597bb0d1791),
     // WP11.14t1: new with the two towers and the decoy; the seventeen above did not move.
-    ("meridian_defence_tower", 0xc4f73a4b169d278d),
-    ("veyran_defence_tower", 0xf79256d0f521694d),
-    ("meridian_decoy_emplacement", 0xc4f73a4b169d278d),
+    ("meridian_defence_tower", 0xaefff20169bae5f5),
+    ("veyran_defence_tower", 0x55e33e2fad52a139),
+    ("meridian_decoy_emplacement", 0xaefff20169bae5f5),
 ];
 
 /// The owner shows in both damaged states of every structure, at every level: at least the floor of the team rules.

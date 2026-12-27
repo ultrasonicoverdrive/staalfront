@@ -1976,3 +1976,10 @@ fn the_veyran_bunker_numbers_are_pinned_and_checked() {
             .map(|f| format!("veyran_bunker.{f}: out of range"))
     );
 }
+
+#[test]
+fn the_towers_team_rings_are_these_widths() {
+    let c = Config::parse(RON).expect("parses");
+    assert_eq!(c.defence_tower.meridian.team_ring_mm, (260, 170));
+    assert_eq!(c.defence_tower.veyran.team_ring_mm, (300, 260));
+}

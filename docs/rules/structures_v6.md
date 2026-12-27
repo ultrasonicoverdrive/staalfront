@@ -638,3 +638,5 @@ probes themselves are in neither the set nor the game. Numbers: `veyran` of
 - An octagonal bastion on a slab with buttresses, a firing slit and a ladder, a turret with twin cannons and a searchlight. Meridian: sand concrete, olive turret, sandbags. Veyran: blue-grey plate, louvres, fixed red diagonals, a wedge turret. Numbers are `defence_tower` of `structures_v6.ron`.
 - The decoy is the Meridian tower with wood-coloured barrels: the same shape and node tree.
 - Damaged: scars and soot. Heavily damaged: the bastion broken, the turret down in it, no searchlight, the barrels drooping.
+- Team colour: a flat ring on the roof lip (`team_ring_mm` first number), and on the turret roof a ring (Meridian dome) or a band across the back (Veyran wedge), `team_ring_mm` second number. With it the finished and damaged towers and decoy no longer have the checker's top-down team finding; their foundation, scaffolding and heavily damaged states still do.
+- Pictures on map `m2` by the pontoon bridge, software adapter: `docs/screenshots/wp11.14t1/`.
