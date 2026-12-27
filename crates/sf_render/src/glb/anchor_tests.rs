@@ -294,3 +294,20 @@ fn set_v4_anchor_counts_are_these_numbers() {
     );
     assert_eq!((files, with_muzzle, with_fx, anchors), (194, 44, 119, 283));
 }
+
+/// Lamps are anchors, a part that begins with `light_` is not (WP11.12v).
+#[test]
+fn lamp_nodes_are_anchors_and_light_parts_are_not() {
+    for name in [
+        "light_door",
+        "light_door_1",
+        "light_flood_0",
+        "fx_chimney_0",
+        "fx_steam_1",
+    ] {
+        assert!(crate::glb::is_anchor_name(name), "{name}");
+    }
+    for name in ["light_hull", "light_mast", "light_shed"] {
+        assert!(!crate::glb::is_anchor_name(name), "{name}");
+    }
+}

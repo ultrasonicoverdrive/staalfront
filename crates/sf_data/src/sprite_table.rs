@@ -52,6 +52,8 @@ pub enum Tint {
     GreySmoke,
     /// [`Smoke::black`], multiplied into a lit entry.
     BlackSmoke,
+    /// [`Smoke::white`], multiplied into a lit entry: steam.
+    WhiteSteam,
 }
 
 /// How a piece moves after it has started. All zero, or left out of a piece: it stays where it is.
@@ -309,6 +311,53 @@ pub struct FlameTable {
     pub rubble: Flames,
 }
 
+/// What a finished building gives off while it stands (WP11.12v): from the anchors whose names start with `anchor`,
+/// the first `max_anchors` of them.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct IdleSmoke {
+    pub anchor: String,
+    pub emitter: Emitter,
+}
+
+/// A steady lamp at every anchor whose name starts with `anchor`.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Lamp {
+    pub anchor: String,
+    /// `0.5..=30.0` metres.
+    pub radius_m: f32,
+    /// sRGB bytes.
+    pub colour: (u8, u8, u8),
+    /// As [`Light::strength`], `0.05..=8.0`.
+    pub strength: f32,
+    /// Times the glow entry's world size, `0.05..=8.0`.
+    pub glow_size: f32,
+    /// Of the glow at its head in a light preset of `flash` 1, `0.05..=1.0`.
+    pub glow_opacity: f32,
+}
+
+/// The smoke, steam and lamps of working buildings.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Working {
+    /// Anchors of one prefix on one building that are used, `1..=8`.
+    pub max_anchors: u32,
+    /// The entry of the small glow at a lamp's head (the light on the ground alone is hard to see).
+    pub glow: String,
+    pub chimney: IdleSmoke,
+    pub steam: IdleSmoke,
+    /// A steam anchor lower than this above the ground is a vent, `0.5..=30.0` metres.
+    pub tall_from_m: f32,
+    pub vent: Emitter,
+    pub door: Lamp,
+    pub flood: Lamp,
+    /// Lamp lights in a frame, `0..=64`: they take only what flashes and fires leave of `lights.max_lights`.
+    pub max_lamps: u32,
+    /// They cover at most this many screens of area together, `0.05..=4.0`, apart from `lights.max_light_screens`.
+    pub max_lamp_screens: f32,
+}
+
 /// The fill an event frame may cost and what goes first when it is over.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -343,6 +392,7 @@ pub struct SmokeColour {
 pub struct Smoke {
     pub grey: SmokeColour,
     pub black: SmokeColour,
+    pub white: SmokeColour,
 }
 
 /// The size of one sprite on the screen, physical pixels.
@@ -384,6 +434,7 @@ pub struct SpriteTable {
     pub streaks: Streaks,
     pub projectile: Projectile,
     pub flames: FlameTable,
+    pub working: Working,
 }
 
 /// Reads a map and refuses a key that is written twice: a plain map keeps the last one without a word.
@@ -608,6 +659,21 @@ impl SpriteTable {
         )?;
         range_f("smoke.grey.opacity", t.smoke.grey.opacity, 0.05, 1.0)?;
         range_f("smoke.black.opacity", t.smoke.black.opacity, 0.05, 1.0)?;
+        range_f("smoke.white.opacity", t.smoke.white.opacity, 0.05, 1.0)?;
+        let w = &t.working;
+        range_u("working.max_anchors", w.max_anchors, 1, 8)?;
+        check_emitter("working.chimney", &w.chimney.emitter)?;
+        check_emitter("working.steam", &w.steam.emitter)?;
+        range_f("working.tall_from_m", w.tall_from_m, 0.5, 30.0)?;
+        check_emitter("working.vent", &w.vent)?;
+        for (at, l) in [("working.door", &w.door), ("working.flood", &w.flood)] {
+            range_f(&format!("{at} radius_m"), l.radius_m, 0.5, 30.0)?;
+            range_f(&format!("{at} strength"), l.strength, 0.05, 8.0)?;
+            range_f(&format!("{at} glow_size"), l.glow_size, 0.05, 8.0)?;
+            range_f(&format!("{at} glow_opacity"), l.glow_opacity, 0.05, 1.0)?;
+        }
+        range_u("working.max_lamps", w.max_lamps, 0, MAX_LIGHTS)?;
+        range_f("working.max_lamp_screens", w.max_lamp_screens, 0.05, 4.0)?;
         for (k, b) in &t.fire.by_damage_type {
             check_burst(&format!("fire.by_damage_type \"{k}\""), b)?;
         }
@@ -687,6 +753,14 @@ impl SpriteTable {
                 u.push((format!("{at} emitter"), e.entry.as_str()));
             }
         }
+        for (at, i) in [
+            ("working.chimney", &self.working.chimney),
+            ("working.steam", &self.working.steam),
+        ] {
+            u.push((at.into(), i.emitter.entry.as_str()));
+        }
+        u.push(("working.vent".into(), self.working.vent.entry.as_str()));
+        u.push(("working.glow".into(), self.working.glow.as_str()));
         u
     }
 
@@ -990,6 +1064,10 @@ mod tests {
                 black: SmokeColour {
                     colour: (40, 38, 36),
                     opacity: 0.85
+                },
+                white: SmokeColour {
+                    colour: (232, 236, 240),
+                    opacity: 0.55
                 }
             }
         );
@@ -1940,5 +2018,59 @@ mod tests {
             }
         }
         assert!(shipped().check_atlas(&atlas).unwrap_err().contains("loops"));
+    }
+}
+
+#[cfg(test)]
+mod working_pins {
+    use super::*;
+
+    /// The shipped numbers of the working buildings (WP11.12v).
+    #[test]
+    fn the_shipped_working_numbers() {
+        let t = SpriteTable::embedded();
+        let w = &t.working;
+        assert_eq!((w.max_anchors, w.glow.as_str()), (4, "dot"));
+        assert_eq!((w.max_lamps, w.max_lamp_screens), (24, 1.0));
+        let v = &w.vent;
+        assert_eq!(
+            (
+                w.tall_from_m,
+                v.entry.as_str(),
+                v.per_s,
+                v.size,
+                v.time_ms,
+                v.tint
+            ),
+            (4.5, "wisp", 3.0, 0.22, 1500, Tint::WhiteSteam)
+        );
+        for (i, anchor, per_s, size, time_ms, tint) in [
+            (&w.chimney, "fx_chimney", 6.0, 0.6, 3600, Tint::GreySmoke),
+            (&w.steam, "fx_steam", 6.0, 0.6, 3200, Tint::WhiteSteam),
+        ] {
+            let e = &i.emitter;
+            assert_eq!((i.anchor.as_str(), e.entry.as_str()), (anchor, "wisp"));
+            assert_eq!(
+                (e.per_s, e.size, e.time_ms, e.tint),
+                (per_s, size, time_ms, tint)
+            );
+        }
+        for (l, anchor, radius, colour, strength, glow) in [
+            (&w.door, "light_door", 9.0, (255, 172, 80), 8.0, 1.5),
+            (&w.flood, "light_flood", 13.0, (255, 200, 130), 6.0, 1.9),
+        ] {
+            assert_eq!(
+                (l.anchor.as_str(), l.radius_m, l.colour),
+                (anchor, radius, colour)
+            );
+            assert_eq!(
+                (l.strength, l.glow_size, l.glow_opacity),
+                (strength, glow, 0.75)
+            );
+        }
+        assert_eq!(
+            (t.smoke.white.colour, t.smoke.white.opacity),
+            ((232, 236, 240), 0.55)
+        );
     }
 }

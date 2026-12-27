@@ -228,6 +228,7 @@ fn earth_and_dust_have_the_colour_of_the_ground_under_them() {
         let mut p = player_of(&roomy());
         p.push_events(&[hit(weapon("howitzer"), true, true)]);
         let scene = FxScene {
+            flash: 1.0,
             // Only the ground of the hit has it.
             terrain_at: &|x, z| (x == 12.0 && z == 12.0).then_some(id),
             light: [0.5, 0.5, 0.5],
