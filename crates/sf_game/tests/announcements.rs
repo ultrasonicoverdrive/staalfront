@@ -513,22 +513,17 @@ fn the_shipped_brake_thins_a_long_attack_to_one_announcement_every_20_seconds() 
         .map(|(t, _)| *t)
         .collect();
     // Pinned (the world is deterministic): the tank shoots at a structure from tick 1289 until it is destroyed
-    // (a "structure lost" at 2969); then it turns on the harvester ("harvester under attack" at 3009, 3328,
-    // 3648, and "unit lost" at 3888). So the five base attacks are 400 ticks (20 s) apart and the attack on the
+    // (a "structure lost" at 2969). So the five base attacks are 400 ticks (20 s) apart and the attack on the
     // base did not stop early because of the brake: the structure it shot at was gone.
+    // WP15.2a re-pin: no "harvester under attack" or "unit lost" (3888 before) follows within the run.
+    // Measured: with the refinery storage back at 2000 the old pin holds; the defence cutoff does not move it.
     assert_eq!(base, [1289, 1689, 2089, 2489, 2889]);
     let lost: Vec<(u64, &str)> = heard
         .iter()
         .filter(|(_, n)| n.ends_with("_lost"))
         .copied()
         .collect();
-    assert_eq!(
-        lost,
-        [
-            (2969, "announce.structure_lost"),
-            (3888, "announce.unit_lost")
-        ]
-    );
+    assert_eq!(lost, [(2969, "announce.structure_lost")]);
     assert!(
         base.windows(2).all(|w| w[1] - w[0] >= 400),
         "20 s = 400 ticks: {base:?}"

@@ -195,7 +195,8 @@ fn a_press_on_a_unit_queues_it_and_a_right_press_cancels_one() {
             kind: f.kind("rifleman")
         })]
     );
-    // With nothing queued a right press only keeps the click from the map.
+    // With nothing queued a right press sends no command (the game says "nothing to cancel", WP11.2e) and keeps
+    // the click from the map.
     let out = run(
         &f,
         &mut state,
@@ -203,7 +204,7 @@ fn a_press_on_a_unit_queues_it_and_a_right_press_cancels_one() {
         press(at(x, y), MouseButton::Right),
         SIZE,
     );
-    assert!(out.actions.is_empty());
+    assert_eq!(out.actions, [Action::NothingToCancel]);
     assert!(out.ui.press_consumed(MouseButton::Right));
 }
 

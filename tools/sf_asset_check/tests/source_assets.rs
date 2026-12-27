@@ -148,6 +148,17 @@ fn no_committed_model_has_a_top_down_mask_finding() {
         "meridian_ore_silo_scaffolding",
         "meridian_ore_silo_damaged",
         "meridian_ore_silo_heavily_damaged",
+        // The shipyards of both factions (WP11.14s1).
+        "meridian_shipyard",
+        "meridian_shipyard_damaged",
+        "meridian_shipyard_foundation",
+        "meridian_shipyard_heavily_damaged",
+        "meridian_shipyard_scaffolding",
+        "veyran_shipyard",
+        "veyran_shipyard_damaged",
+        "veyran_shipyard_foundation",
+        "veyran_shipyard_heavily_damaged",
+        "veyran_shipyard_scaffolding",
         // The rifleman of both factions (WP11.13a).
         "meridian_rifleman",
         "veyran_rifleman",

@@ -16,7 +16,7 @@ use sf_sim::{
 
 const SIDE: u32 = 96;
 const P0: PlayerId = PlayerId(0);
-const REFINERY_STORES: u64 = 2000;
+const REFINERY_STORES: u64 = 4000;
 const SILO_STORES: u64 = 1500;
 
 fn world(defs: &UnitDefs) -> World {

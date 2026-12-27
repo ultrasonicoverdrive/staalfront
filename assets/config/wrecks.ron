@@ -95,6 +95,11 @@
         (unit: "vehicle_factory", faction: Veyran, model: "set_v6/veyran_vehicle_factory_ruin.glb"),
         (unit: "radar", faction: Veyran, model: "set_v6/veyran_radar_ruin.glb"),
         (unit: "ore_silo", faction: Veyran, model: "set_v6/veyran_ore_silo_ruin.glb"),
+        // WP12.9-10: the relay mast lies in its own rubble, whichever side owned it.
+        (unit: "relay_transmitter", faction: Meridian, model: "set_v5/neutral_relay_transmitter_rubble.glb"),
+        (unit: "relay_transmitter", faction: Veyran, model: "set_v5/neutral_relay_transmitter_rubble.glb"),
+        (unit: "guarded_transmitter", faction: Meridian, model: "set_v5/neutral_relay_transmitter_rubble.glb"),
+        (unit: "guarded_transmitter", faction: Veyran, model: "set_v5/neutral_relay_transmitter_rubble.glb"),
         (unit: "shipyard", faction: Meridian, model: "set_v6/meridian_shipyard_ruin.glb"),
         (unit: "shipyard", faction: Veyran, model: "set_v6/veyran_shipyard_ruin.glb"),
         (unit: "fortified_bunker", faction: Veyran, model: "set_v6/veyran_fortified_bunker_ruin.glb"),

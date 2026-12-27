@@ -137,6 +137,8 @@ struct TerrainParams {
     /// Offset 1296: how much further out than `bed_hidden` the bed is left out for every metre the look goes aside while it goes a metre down,
     /// and that ratio where there is no eye ([`crate::water::BedCut`]).
     bed_view: [f32; 4],
+    /// Standing water in a ditch, offset 1312 (see [`standing_numbers`]).
+    standing: [[f32; 4]; 3],
 }
 
 /// What the terrain shader needs besides the fog texture (WP8.3): the look of `fog_look.ron` as linear
@@ -585,6 +587,18 @@ fn lay_numbers(o: &GroundLay, texels_per_m: f32, layer: usize) -> [[f32; 4]; 6] 
             1.0 / (o.far_until_lod - o.far_from_lod),
         ],
         [patches, o.min_roughness, o.vary_amount, layer as f32],
+    ]
+}
+
+/// `standing_deep`, `standing_silt` and `standing_scum` of `terrain.wgsl`.
+fn standing_numbers(w: &crate::terrain_look::StandingWater) -> [[f32; 4]; 3] {
+    let [r, g, b] = w.deep;
+    let [sr, sg, sb] = w.silt;
+    let [cr, cg, cb] = w.scum;
+    [
+        [r, g, b, w.ripple],
+        [sr, sg, sb, w.sheen],
+        [cr, cg, cb, 0.0],
     ]
 }
 
@@ -1668,6 +1682,7 @@ pub fn build(
             [1.0, w.line.tear_m, w.line.mud_m, w.line.mud_torn_m]
         }),
         bed_view: [0.0; 4],
+        standing: splat_active.map_or([[0.0; 4]; 3], |(_, sl)| standing_numbers(&sl.standing)),
     };
     let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("terrain params"),
@@ -1939,7 +1954,8 @@ mod photo_tests {
     #[test]
     fn the_params_struct_has_the_layout_of_the_shader() {
         use std::mem::offset_of;
-        assert_eq!(std::mem::size_of::<TerrainParams>(), 1312);
+        assert_eq!(std::mem::size_of::<TerrainParams>(), 1360);
+        assert_eq!(offset_of!(TerrainParams, standing), 1312);
         assert_eq!(offset_of!(TerrainParams, bed_view), 1296);
         assert_eq!(offset_of!(TerrainParams, shore_line), 1280);
         assert_eq!(offset_of!(TerrainParams, photo_layer), 128);
@@ -2029,6 +2045,9 @@ mod photo_tests {
                 "deck_foot: vec4<f32>,",
                 "shore_line: vec4<f32>,",
                 "bed_view: vec4<f32>,",
+                "standing_deep: vec4<f32>,",
+                "standing_silt: vec4<f32>,",
+                "standing_scum: vec4<f32>,",
             ]
         );
         let types = |wgsl: &str| -> Vec<String> {

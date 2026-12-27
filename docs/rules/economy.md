@@ -531,14 +531,14 @@ store ore. The store has a **capacity**; a refinery takes off a harvester only w
 * **The data:** the building block of a structure in `unit_defs.ron` has `storage`, the units of
   ore one such standing building holds for its owner (a whole number, default 0, at most
   `MAX_STORAGE` = 1 000 000; `sf_data::units::building`, refused at the line otherwise). As
-  shipped the **refinery** stores **2000** and the **ore silo** 1500 (placeholders for phase 15; the refinery's is ten harvester loads).
+  shipped the **refinery** stores **4000** (2000 before WP15.2a) and the **ore silo** 1500 (placeholders for phase 15; the refinery's is twenty harvester loads).
   The **ore silo** (WP7.3b, `ore_silo`, **1500**, place in the tree approved 08-11-2026, `buildings.md`) is such a
   record: a `storage` number and no Rust change. Pinned: `sf_data/tests/buildings.rs`
   (`only_the_refinery_stores_ore_and_it_stores_the_shipped_amount`,
   `storage_is_a_whole_number_up_to_the_maximum`); the frozen copies have no `storage` and store
   nothing (`the_frozen_copies_store_nothing`).
 * **To the world:** `sf_bridge::storage_capacities(defs)` gives `(kind, units)` for every structure
-  with `storage` above zero, ascending (pinned with the literal `[(Kind(2), 2000)]` in
+  with `storage` above zero, ascending (pinned with the literal `[(Kind(2), 4000), (Kind(43), 1500)]` in
   `sf_bridge/tests/harvest.rs`), and `World::with_storage(&table)` turns storage on. It must come
   after `World::with_harvest` and before the world starts, once, with kinds of the building table,
   each once and above zero (`ConfigError::Storage` otherwise;
@@ -586,7 +586,7 @@ bar as the refinery (`silo_screenshot.rs`). The sandbox of `sf_game` places one 
 approved; `sandbox::LEFT_OUT` is gone). A silo shot to zero by a weapon lowers the owner's capacity by what it stored,
 at the next sync (`a_silo_destroyed_by_damage_lowers_the_capacity`: six Veyran heavy tanks destroy Meridian's silo in
 the sandbox world with its weapons, and the capacity falls by exactly 1500); sold or despawned it did already
-(`the_silo_adds_its_storage_only_while_it_stands`, the scenario `silo`). Tests: `sf_bridge/tests/harvest.rs` (`the_shipped_storage_reaches_the_world` pins `[(Kind(2), 2000), (Kind(43), 1500)]`),
+(`the_silo_adds_its_storage_only_while_it_stands`, the scenario `silo`). Tests: `sf_bridge/tests/harvest.rs` (`the_shipped_storage_reaches_the_world` pins `[(Kind(2), 4000), (Kind(43), 1500)]`),
 `sf_bridge/tests/silo.rs` (`the_silo_needs_a_standing_refinery`, `the_silo_adds_its_storage_only_while_it_stands`), and the scenario `silo`.
 Its cost and place in the tree are proposals (`buildings.md`).
 
@@ -640,8 +640,8 @@ rise ever ends above the capacity and the store never falls. Pinned in
 
 ### Not done
 
-* Nothing spends the store in a world without money rules. With the shipped 2000 and no spending, such a
-  world's store fills after ten loads and the harvesters then wait at the refinery for good; with money
+* Nothing spends the store in a world without money rules. With the shipped 4000 and no spending, such a
+  world's store fills after twenty loads and the harvesters then wait at the refinery for good; with money
   rules (WP7.4) spending frees room, see "Money".
 * The silo is WP7.3b (above). The construction centre stores nothing.
 * The storage readout is in the F1 debug panel; the player HUD (WP7.4) shows the credits, not the capacity.
@@ -1045,3 +1045,125 @@ Release, alternating runs on one machine (load average 1.2 to 3 from other work,
 * Queue spots are not checked for passability (a spot can land on rock or a building; the harvester
   then stands where its walk stopped), and the map-edge clamp in `queue_point` can put a spot back
   on the approach. Nobody gets stuck: the grant always sends the harvester to the dock point.
+
+## Economy probe (WP15.2b)
+
+A headless count of what two computer players (level `normal`) do with their economy on the seven skirmish maps,
+run before and after WP15.2a. The ore amount is decided from the two sets of tables.
+
+```text
+cargo run --release -p sf_headless --example economy_probe            # 12000 ticks (10 minutes)
+cargo run --release -p sf_headless --example economy_probe -- 24000   # another window
+```
+
+It plays `assets/matches/m1_duel.ron` to `m7_duel.ron` (the computer-against-computer files of the maps) with the
+file's factions and start sites, world and AI seed `seeds_for(458758, 0)` (the tournament's game 0 under the base
+seed 458758), and stops early when a match is decided (`ticks` shows it). The code is `sf_headless::probe`; it only
+reads the world. `tools/sf_headless/tests/economy_probe.rs` runs it for 4000 ticks on `m1_duel` and checks that
+the numbers are not zero; the values themselves are not pinned. One game per map is a sample, not a distribution.
+
+### Columns
+
+Map table: `ore cells` and `ore total` are the cells with ore and their sum at the start; `refinery storage`,
+`silo storage` and `defence cutoff` (thousandths) are read from the world that was played.
+
+Seat table (one row per map and player):
+
+| column | meaning |
+|---|---|
+| near ore | ore at the start on cells strictly nearer (straight line) to this seat's start building than to the other's |
+| start credits | credits after the first tick |
+| min, max (peak stored) | least and most credits held after any step; credits are the store, so `max` is the peak stored, starting credits included |
+| delivered | ore delivered to refineries (`World::ore_delivered`) |
+| spent | credits spent (`World::credits_spent`) |
+| at cap | ticks with a capacity above zero and the store at or above it (starting credits above the capacity count) |
+| short | ticks with less power made than used |
+| below700 | ticks with the power speed below 700 thousandths |
+| defences off | ticks on which `World::defences_powered` is false |
+| peak made, peak used | most power made and used |
+| refinery, factory, tank | tick of the first standing refinery, standing vehicle factory, and light or heavy tank; `-` for never |
+
+There is no "lost ore" column: a full store loses nothing (the harvester waits with its load, "When the store is full"
+above), so `at cap` is the measure of pressure on storage.
+
+### Shipped numbers at the time of writing (before WP15.2a)
+
+| file | value |
+|---|---|
+| `ore.ron` | `start` 120, `max` 160, `regrow_amount` 1, `regrow_period` 200 |
+| `harvest.ron` | `capacity` 200, `mine_amount` 4 per `mine_period` 8, `unload_amount` 10 per `unload_period` 4, `search_radius` 40 |
+| `money.ron` | `credits_per_ore` 1, `starting_credits` 1000 (the duel files give each seat 4000 instead) |
+| `power.ron` | `shortage_floor_permille` 250, `defence_cutoff_permille` 1000 |
+| `unit_defs.ron` storage | refinery 2000, ore silo 1500 |
+| `unit_defs.ron` cost / power | power plant 300 / +100, refinery 1200 / -30, ore silo 250 / -10 |
+
+### Before WP15.2a
+
+Measured on `main` at `7421bdb2`, 12000 ticks.
+
+| match | ticks | ore cells | ore total | refinery storage | silo storage | defence cutoff |
+|---|---|---|---|---|---|---|
+| m1_duel | 12000 | 174 | 20881 | 2000 | 1500 | 1000 |
+| m2_duel | 12000 | 174 | 20881 | 2000 | 1500 | 1000 |
+| m3_duel | 12000 | 266 | 31922 | 2000 | 1500 | 1000 |
+| m4_duel | 12000 | 290 | 34802 | 2000 | 1500 | 1000 |
+| m5_duel | 12000 | 298 | 35762 | 2000 | 1500 | 1000 |
+| m6_duel | 12000 | 1274 | 152887 | 2000 | 1500 | 1000 |
+| m7_duel | 12000 | 1180 | 141606 | 2000 | 1500 | 1000 |
+
+| match | seat | near ore | start credits | min | max (peak stored) | delivered | spent | at cap | short | below700 | defences off | peak made | peak used | refinery | factory | tank |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| m1_duel | 0 | 10440 | 4000 | 0 | 4000 | 4000 | 7600 | 249 | 0 | 0 | 0 | 200 | 90 | 795 | 1488 | 7297 |
+| m1_duel | 1 | 10441 | 4000 | 0 | 4000 | 4200 | 7200 | 249 | 0 | 0 | 0 | 200 | 90 | 792 | 1485 | 7334 |
+| m2_duel | 0 | 10441 | 4000 | 0 | 4000 | 4200 | 7200 | 249 | 0 | 0 | 0 | 200 | 90 | 795 | 1488 | 7217 |
+| m2_duel | 1 | 10440 | 4000 | 0 | 4000 | 4200 | 7537 | 249 | 0 | 0 | 0 | 200 | 90 | 792 | 1485 | 7694 |
+| m3_duel | 0 | 16321 | 4000 | 0 | 4000 | 4200 | 7600 | 249 | 0 | 0 | 0 | 200 | 90 | 795 | 1488 | 7777 |
+| m3_duel | 1 | 15481 | 4000 | 0 | 4000 | 3800 | 7500 | 249 | 0 | 0 | 0 | 200 | 90 | 792 | 1485 | 8134 |
+| m4_duel | 0 | 17401 | 4000 | 0 | 4000 | 3800 | 7500 | 249 | 0 | 0 | 0 | 200 | 90 | 795 | 1488 | 8137 |
+| m4_duel | 1 | 17401 | 4000 | 0 | 4000 | 4200 | 7600 | 249 | 0 | 0 | 0 | 200 | 90 | 792 | 1485 | 7854 |
+| m5_duel | 0 | 17521 | 4000 | 0 | 4000 | 4800 | 7912 | 249 | 0 | 0 | 0 | 200 | 90 | 795 | 1488 | 7017 |
+| m5_duel | 1 | 17521 | 4000 | 0 | 4000 | 4600 | 8558 | 249 | 0 | 0 | 0 | 200 | 120 | 792 | 1485 | 6974 |
+| m6_duel | 0 | 75843 | 4000 | 0 | 4000 | 4400 | 7332 | 249 | 0 | 0 | 0 | 200 | 90 | 795 | 1488 | 7537 |
+| m6_duel | 1 | 75844 | 4000 | 0 | 4000 | 4000 | 7200 | 249 | 0 | 0 | 0 | 200 | 90 | 792 | 1485 | 8254 |
+| m7_duel | 0 | 70442 | 4000 | 0 | 4000 | 4200 | 7200 | 249 | 0 | 0 | 0 | 200 | 90 | 795 | 1488 | 7697 |
+| m7_duel | 1 | 71164 | 4000 | 0 | 4000 | 4200 | 7200 | 249 | 0 | 0 | 0 | 200 | 90 | 792 | 1485 | 7654 |
+
+### After WP15.2a
+
+The same seeds and window with refinery storage 4000 and defence cutoff 700.
+
+| match | ticks | ore cells | ore total | refinery storage | silo storage | defence cutoff |
+|---|---|---|---|---|---|---|
+| m1_duel | 12000 | 174 | 20881 | 4000 | 1500 | 700 |
+| m2_duel | 12000 | 174 | 20881 | 4000 | 1500 | 700 |
+| m3_duel | 12000 | 266 | 31922 | 4000 | 1500 | 700 |
+| m4_duel | 12000 | 290 | 34802 | 4000 | 1500 | 700 |
+| m5_duel | 12000 | 298 | 35762 | 4000 | 1500 | 700 |
+| m6_duel | 12000 | 1274 | 152887 | 4000 | 1500 | 700 |
+| m7_duel | 12000 | 1180 | 141606 | 4000 | 1500 | 700 |
+
+| match | seat | near ore | start credits | min | max (peak stored) | delivered | spent | at cap | short | below700 | defences off | peak made | peak used | refinery | factory | tank |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| m1_duel | 0 | 10440 | 4000 | 0 | 4000 | 4000 | 7600 | 0 | 0 | 0 | 0 | 200 | 90 | 795 | 1488 | 7297 |
+| m1_duel | 1 | 10441 | 4000 | 0 | 4000 | 4200 | 7200 | 0 | 0 | 0 | 0 | 200 | 90 | 792 | 1485 | 7334 |
+| m2_duel | 0 | 10441 | 4000 | 0 | 4000 | 4200 | 7200 | 0 | 0 | 0 | 0 | 200 | 90 | 795 | 1488 | 7217 |
+| m2_duel | 1 | 10440 | 4000 | 0 | 4000 | 4200 | 7537 | 0 | 0 | 0 | 0 | 200 | 90 | 792 | 1485 | 7694 |
+| m3_duel | 0 | 16321 | 4000 | 0 | 4000 | 4200 | 7600 | 0 | 0 | 0 | 0 | 200 | 90 | 795 | 1488 | 7777 |
+| m3_duel | 1 | 15481 | 4000 | 0 | 4000 | 3800 | 7500 | 0 | 0 | 0 | 0 | 200 | 90 | 792 | 1485 | 8134 |
+| m4_duel | 0 | 17401 | 4000 | 0 | 4000 | 3800 | 7500 | 0 | 0 | 0 | 0 | 200 | 90 | 795 | 1488 | 8137 |
+| m4_duel | 1 | 17401 | 4000 | 0 | 4000 | 4200 | 7600 | 0 | 0 | 0 | 0 | 200 | 90 | 792 | 1485 | 7854 |
+| m5_duel | 0 | 17521 | 4000 | 0 | 4000 | 4800 | 7912 | 0 | 0 | 0 | 0 | 200 | 90 | 795 | 1488 | 7017 |
+| m5_duel | 1 | 17521 | 4000 | 0 | 4000 | 4600 | 8558 | 0 | 0 | 0 | 0 | 200 | 120 | 792 | 1485 | 6974 |
+| m6_duel | 0 | 75843 | 4000 | 0 | 4000 | 4400 | 7332 | 0 | 0 | 0 | 0 | 200 | 90 | 795 | 1488 | 7537 |
+| m6_duel | 1 | 75844 | 4000 | 0 | 4000 | 4000 | 7200 | 0 | 0 | 0 | 0 | 200 | 90 | 792 | 1485 | 8254 |
+| m7_duel | 0 | 70442 | 4000 | 0 | 4000 | 4200 | 7200 | 0 | 0 | 0 | 0 | 200 | 90 | 795 | 1488 | 7697 |
+| m7_duel | 1 | 71164 | 4000 | 0 | 4000 | 4200 | 7200 | 0 | 0 | 0 | 0 | 200 | 90 | 792 | 1485 | 7654 |
+
+### What WP15.2a changed in these tables
+
+* **At cap:** 249 ticks on every seat before, 0 after. Peak stored is 4000 (the duel files' starting credits) in both.
+* **Headroom:** with one refinery the capacity is 4000, equal to the starting credits (2000 before).
+* **Defences off:** 0 ticks on every seat in both, and no seat was ever short of power, so these games do not
+  exercise the cutoff. Its rule is covered by `sf_sim/src/power/tests.rs`, the shipped value by
+  `the_shipped_numbers_are_pinned`.
+* **Everything else** in both tables is identical: delivered, spent and the refinery, factory and tank ticks.

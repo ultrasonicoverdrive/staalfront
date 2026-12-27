@@ -169,6 +169,7 @@ pub mod prop_events;
 pub mod prop_fx;
 pub mod prop_looks;
 pub mod prop_view;
+pub mod queue_notice;
 pub mod quick_save;
 pub mod radar_look;
 pub mod rally;

@@ -573,6 +573,16 @@ fn the_shipped_splat_look_is_pinned() {
     );
     assert_eq!(s.mud_sheen, [0.55, 0.36, 0.22]);
     assert_eq!(
+        s.standing,
+        StandingWater {
+            deep: [0.022, 0.028, 0.012],
+            silt: [0.095, 0.064, 0.020],
+            scum: [0.060, 0.085, 0.020],
+            ripple: 0.20,
+            sheen: 0.35,
+        }
+    );
+    assert_eq!(
         s.ruts,
         Ruts {
             gauge_m: 2.1,
@@ -634,6 +644,15 @@ fn splat_look_validation_rejects_bad_values_and_names() {
     assert!(bad("amount: 4.0)", "amount: 4.1)").is_err());
     assert!(bad("field_end: 0.35", "field_end: 0.0").is_err());
     assert!(bad("mud_sheen: (0.55", "mud_sheen: (1.1").is_err());
+    for (from, to) in [
+        ("deep: (0.022", "deep: (1.1"),
+        ("silt: (0.095", "silt: (-0.1"),
+        ("scum: (0.060", "scum: (1.1"),
+        ("ripple: 0.20", "ripple: 1.1"),
+        ("sheen: 0.35", "sheen: -0.1"),
+    ] {
+        assert!(bad(from, to).is_err(), "{to}");
+    }
     assert!(bad("terrain/splat/splat_manifest.ron", "../bad.ron").is_err());
     assert!(bad(r#"family: ["grass"]"#, "family: []").is_err());
     assert!(bad(r#"family: ["grass"]"#, r#"family: ["grass", "grass"]"#).is_err());

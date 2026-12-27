@@ -1489,7 +1489,9 @@ mod tests {
         let bank_text = std::fs::read_to_string(assets().join("audio/bank.ron")).unwrap();
         let names: Vec<&str> = bank_text
             .split('"')
-            .filter(|t| t.starts_with("announce."))
+            // `announce.refused` is a tone, not a spoken line: it has its own, lower volume (WP11.2e,
+            // pinned by `announce::tests`).
+            .filter(|t| t.starts_with("announce.") && *t != "announce.refused")
             .collect();
         assert_eq!(names.len(), 19, "{names:?}");
         let bank = shipped_bank();

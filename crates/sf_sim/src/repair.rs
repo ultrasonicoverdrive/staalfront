@@ -87,6 +87,8 @@ pub enum RepairError {
     AlreadyRepairing,
     /// A stop was asked for a structure that is not repairing.
     NotRepairing,
+    /// A cancel was asked for a structure that is not under construction.
+    NotUnderConstruction,
 }
 
 /// A refused repair or sell command.
@@ -372,7 +374,35 @@ impl World {
         Ok(())
     }
 
-    /// Runs a repair or sell command of `player`. False when there are no repair rules, and when
+    /// Cancels the structure `id` of `player` while it goes up (WP6.12): it is removed like any
+    /// despawned structure and what was paid for it so far goes back.
+    fn cancel_command(&mut self, player: PlayerId, id: EntityId) -> Result<(), RepairError> {
+        let i = self
+            .live_index(id)
+            .filter(|&i| self.entities.cell[i] != NO_CELL && self.stats_at(i).is_some())
+            .ok_or(RepairError::NoSuchStructure)?;
+        if self.entities.owner[i] != player {
+            return Err(RepairError::NotYours);
+        }
+        if self.entities.build_left[i] == 0 {
+            return Err(RepairError::NotUnderConstruction);
+        }
+        // A scaffold shot to zero is a wreck: what was paid for it is lost.
+        if !self.has_hit_points(i) {
+            return Err(RepairError::NotStanding);
+        }
+        let paid = self.construction_paid(i);
+        self.despawn(id);
+        // It may have failed to pay earlier in this step.
+        self.stalled.retain(|&s| s != id);
+        // Undoes the spending, as a cancelled unit does (`credits_spent` goes down too).
+        if paid > 0 {
+            self.refund(player, paid);
+        }
+        Ok(())
+    }
+
+    /// Runs a repair, sell or cancel command of `player`. False when there are no repair rules, and when
     /// it is refused (then it is listed in [`World::repair_rejections`]).
     pub(crate) fn apply_repair(&mut self, player: PlayerId, command: Command) -> bool {
         if self.repair.is_none() {
@@ -383,6 +413,9 @@ impl World {
                 (structure, self.repair_command(player, structure, on))
             }
             Command::Sell { structure } => (structure, self.sell_command(player, structure)),
+            Command::CancelStructure { structure } => {
+                (structure, self.cancel_command(player, structure))
+            }
             _ => return false,
         };
         match result {

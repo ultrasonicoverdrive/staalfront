@@ -688,7 +688,7 @@ See §9 for the design.
   - WP15.1h (12-2026): trees, farms, hedges and rocks on `m3`, `m4`, `m5` and `m7`; `m6` stays bare (60.0 % for one site with props). `m3` is outside the fairness target with props (42.6 %), accepted for now (`docs/rules/maps.md` "With props"). Open: the first view of `m3` is nearly bare.
 - Balance rounds with headless AI tournaments + own play sessions.
   - WP15.2a Refinery storage 2000 to 4000 and the defence cutoff from any shortage to 700 permille power (decisions Tijmen 18-12-2026; data edits plus re-pins). Planned, no branch yet.
-  - WP15.2b Economy probe (headless) and a budget doc, run before and after WP15.2a; the ore amount is decided from its two tables. Planned, no branch yet.
+  - WP15.2b Economy probe (headless) and a budget doc, run before and after WP15.2a; the ore amount is decided from its two tables. The probe and its page are merged (#417, `docs/rules/economy.md` "Economy probe"); its before and after tables are still pending measurement.
 
 **Milestone M2 — playable alpha:** skirmish against AI on all maps, first 3 campaign missions with cartoon briefings.
 

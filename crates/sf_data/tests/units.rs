@@ -805,6 +805,7 @@ fn every_role_is_wired_to_its_art_set() {
         "siege_artillery",
         "repair_truck",
         "rifleman",
+        "shipyard",
     ];
     // A role of both factions: a model each, the generic model stays behind.
     for id in [
