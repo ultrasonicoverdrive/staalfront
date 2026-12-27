@@ -6229,7 +6229,8 @@ not judged by ear in this package. The image budget test of the briefings is rem
 
 * The third Veyran structure in the set and the game, all states and a cold ruin: crusher hall with the dock bay on +x, plant block with a stack, two silos, a conveyor, a service wing. Recipe `v6/structures/veyran_refinery.rs`, numbers `veyran_refinery` of `structures_v6.ron`; rules in `docs/rules/structures_v6.md`.
 * A new material `st_ore` (warm orange), last in the palette so no index moves.
-* Gaps: window, ramp rail, team stencil and lamp offsets are literals in the recipe; no run of the game itself; four Veyran structures are still set v5.
+* Look round 2: low long halls with closed roofs, a few large team bands, silos and wing moved off the card's right side (the low far end of the wing is still cut by the card).
+* Gaps: window, ramp rail, roof box, duct and part of the band offsets are literals in the recipe; no run of the game itself; four Veyran structures are still set v5.
 
 ### WP11.14v2 note: the Veyran barracks (26-12-2026, `wp/11.14v2-veyran-barracks`)
 

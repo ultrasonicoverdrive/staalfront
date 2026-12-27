@@ -14,9 +14,8 @@ use crate::kit::{Mat, Mesh, P, PLAIN};
 use crate::v6::kit::props::{barrel_pile, crate_pile};
 use crate::v6::props::geo::{block, tube};
 
-use super::veyran::{Skin, concrete_hall, flat_roof, ladder, prism, stencil, vent};
-use super::veyran_power::wall_band;
-use super::yard::{Belt, SiloForm, cone_band, conveyor, dirt, flat, pipe_run, silo, stain, torn_floor};
+use super::veyran::{Skin, chamfered, concrete_hall, flat_roof, ladder, prism, stencil, vent};
+use super::yard::{Belt, SiloForm, conveyor, dirt, flat, pipe_run, silo, stain, torn_floor};
 use super::{Built, Ctx, Faction, Structure};
 
 /// The Veyran refinery on the refinery's record.
@@ -54,15 +53,7 @@ fn lamp_post(cx: &Ctx, s: Skin, (x, z): (i32, i32), (dx, dz): (i32, i32), h: i32
     let mut m = Mesh::new();
     let (hx, hz) = (x + dx, z + dz);
     if cx.lod.0 < 2 {
-        m.add(tube(
-            [x, APRON, z],
-            [x, h, z],
-            80,
-            60,
-            4,
-            s.dark,
-            PLAIN,
-        ));
+        m.add(tube([x, APRON, z], [x, h, z], 80, 60, 4, s.dark, PLAIN));
         m.add(tube([x, h, z], [hx, h, hz], 45, 45, 4, s.dark, PLAIN));
         m.add(block(
             [hx - 200, h - 160, hz - 200],
@@ -100,12 +91,15 @@ fn bay(cx: &Ctx, s: Skin) -> (Mesh, Vec<(P, i32)>) {
         880,
     ));
     // The dark back of the bay and its floor.
-    m.add(block(
-        [x0 + t, 0, z0 + t],
-        [x0 + t + 60, h - 200, z1 - t],
-        s.void,
-        PLAIN,
-    ));
+    // Far off the floor alone is dark.
+    if lod < 2 {
+        m.add(block(
+            [x0 + t, 0, z0 + t],
+            [x0 + t + 60, h - 200, z1 - t],
+            s.void,
+            PLAIN,
+        ));
+    }
     m.add(flat((x0 + t, z0 + t, x1, z1 - t), APRON + 20, s.void, 1200));
     // Sloped buttresses at the mouth and along the front wall.
     let tall = h * 9 / 10;
@@ -145,6 +139,19 @@ fn bay(cx: &Ctx, s: Skin) -> (Mesh, Vec<(P, i32)>) {
             holes,
         );
         m.add(roof);
+        // The low parapet round the roof.
+        let (top, w) = (h + p.parapet_mm, p.strip_mm);
+        for (a, b) in [
+            ((x0, z0), (x1, z0 + w)),
+            ((x0, z1 - w), (x1, z1)),
+            ((x0, z0 + w), (x0 + w, z1 - w)),
+            ((x1 - w, z0 + w), (x1, z1 - w)),
+        ]
+        .into_iter()
+        .filter(|_| lod < 2)
+        {
+            m.add(block([a.0, h, a.1], [b.0, top, b.1], s.concrete, 850));
+        }
         scars.extend(sc);
     }
     (m, scars)
@@ -196,8 +203,23 @@ pub fn build(cx: &Ctx) -> Built {
             ));
         }
     }
+    // The plant, the wing and the roofs have sharper corners and a lower parapet than the other halls.
+    let mut sharp_c = cx.c.clone();
+    sharp_c.veyran.chamfer_mm = p.chamfer_mm;
+    sharp_c.veyran.parapet_mm = p.parapet_mm;
+    if cx.wear >= 2 {
+        sharp_c.veyran.lift_mm = p.broken_lift_mm;
+    }
+    let sharp = &Ctx {
+        k: cx.k,
+        c: &sharp_c,
+        pal: cx.pal,
+        lod: cx.lod,
+        wear: cx.wear,
+        bare: cx.bare,
+    };
     // ---- The crusher hall with the dock.
-    let (hall, hall_scars) = bay(cx, s);
+    let (hall, hall_scars) = bay(sharp, s);
     body.add(hall);
     scars.extend(hall_scars);
     // The ore heaped in the bay, spilling onto the ramp.
@@ -291,37 +313,66 @@ pub fn build(cx: &Ctx) -> Built {
             body.add(crate::stages::chunk([x, yy, z], 150, 120, 91 + i, ore, lod));
         }
     }
-    // The plant and the wing have sharper corners than the other halls.
-    let mut sharp_c = cx.c.clone();
-    sharp_c.veyran.chamfer_mm = p.chamfer_mm;
-    let sharp = &Ctx {
-        k: cx.k,
-        c: &sharp_c,
-        pal: cx.pal,
-        lod: cx.lod,
-        wear: cx.wear,
-        bare: cx.bare,
+    // A hall going up has no crimson trim yet: the scaffolding's cut runs through it and the two cut faces fight.
+    let hall_skin = Skin {
+        trim: if cx.bare { s.concrete } else { s.trim },
+        ..s
     };
     // ---- The plant block behind the hall, its stack and roof vent.
+    let wall = cx.c.veyran.wall_mm;
     let (px0, pz0, px1, pz1) = p.plant_mm;
     let ph = p.plant_h_mm;
-    body.add(concrete_hall(sharp, s, p.plant_mm, ph, p.plant_gate_mm));
     let holes: &[i32] = match cx.wear {
         0 => &[],
         1 => &[2],
         _ => &[0, 2, 3],
     };
+    // Far off a standing hall is one closed block; its holes are dark patches on the top.
+    let far = lod.0 >= 2 && !cx.bare;
+    if lod.0 < 2 {
+        body.add(concrete_hall(
+            sharp,
+            hall_skin,
+            p.plant_mm,
+            ph,
+            p.plant_gate_mm,
+        ));
+    } else if cx.bare {
+        // Going up, far off: the block alone (the walls of the shell are over the far budget).
+        body.add(prism(
+            &chamfered(p.plant_mm, p.chamfer_mm),
+            0,
+            |_| ph,
+            s.concrete,
+            850,
+        ));
+    }
     let (roof, sc) = flat_roof(
         sharp,
         s,
-        (px0 + 300, pz0 + 300, px1 - 300, pz1 - 300),
-        ph,
+        (px0 + wall, pz0 + wall, px1 - wall, pz1 - wall),
+        ph + p.parapet_mm,
         (2, 2),
         holes,
     );
     if !cx.bare {
-        body.add(roof);
+        if far {
+            let top = ph + p.parapet_mm + 140;
+            body.add(far_hall(s, p.plant_mm, p.chamfer_mm, ph, top));
+            body.add(far_holes(s, px0, pz0, px1, pz1, (2, 2), holes, top + 10));
+        } else {
+            body.add(roof);
+        }
         scars.extend(sc);
+        if lod.0 == 0 && cx.wear < 2 {
+            // The duct along the roof from the stack to the dock hall.
+            body.add(block(
+                [px0 + 1900, ph, pz0 + 700],
+                [px1 - 500, ph + 750, pz0 + 1700],
+                s.plate,
+                900,
+            ));
+        }
         let (sx, sz, sr, sh) = p.stack_mm;
         let high = if cx.wear >= 2 { sh / 3 } else { sh };
         let sides = if lod.0 == 0 { 10 } else { 5 };
@@ -365,7 +416,7 @@ pub fn build(cx: &Ctx) -> Built {
             }
             anchors.push(("fx_steam_0".into(), [vx, ph + 950, vz]));
         }
-        if lod.0 < 2 && cx.wear < 2 {
+        if lod.0 == 0 && cx.wear < 2 {
             body.add(ladder(cx, s, px1, pz1 - 700, ph, 1));
         }
     }
@@ -396,35 +447,65 @@ pub fn build(cx: &Ctx) -> Built {
         }
     }
     // ---- The service wing in front on -x.
-    body.add(concrete_hall(sharp, s, p.wing_mm, wh, p.wing_gate_mm));
     let holes: &[i32] = match cx.wear {
         0 => &[],
         1 => &[1],
         _ => &[0, 1, 3],
     };
+    // Far off a standing hall is one closed block; its holes are dark patches on the top.
+    let far = lod.0 >= 2 && !cx.bare;
+    if lod.0 < 2 {
+        body.add(concrete_hall(
+            sharp,
+            hall_skin,
+            p.wing_mm,
+            wh,
+            p.wing_gate_mm,
+        ));
+    } else if cx.bare {
+        // Going up, far off: the block alone (the walls of the shell are over the far budget).
+        body.add(prism(
+            &chamfered(p.wing_mm, p.chamfer_mm),
+            0,
+            |_| wh,
+            s.concrete,
+            850,
+        ));
+    }
     let (roof, sc) = flat_roof(
         sharp,
         s,
-        (wx0 + 300, wz0 + 300, wx1 - 300, wz1 - 300),
-        wh,
+        (wx0 + wall, wz0 + wall, wx1 - wall, wz1 - wall),
+        wh + p.parapet_mm,
         (3, 2),
         holes,
     );
     if !cx.bare {
-        body.add(roof);
+        if far {
+            let top = wh + p.parapet_mm + 140;
+            body.add(far_hall(s, p.wing_mm, p.chamfer_mm, wh, top));
+            body.add(far_holes(s, wx0, wz0, wx1, wz1, (3, 2), holes, top + 10));
+        } else {
+            body.add(roof);
+        }
         scars.extend(sc);
-        if lod.0 < 2 && cx.wear < 2 {
-            for x in [wx0 + 1100, wx0 + 2500] {
+        if lod.0 == 0 && cx.wear < 2 {
+            let y = wh + p.parapet_mm;
+            let zm = (wz0 + wz1) / 2;
+            for x in [wx0 + 800, wx0 + 3000] {
                 body.add(block(
-                    [x - 450, wh, wz0 + 800],
-                    [x + 450, wh + 420, wz0 + 2000],
+                    [x, y - 100, zm - 700],
+                    [x + 1400, y + 450, zm + 700],
                     s.plate,
                     900,
                 ));
             }
-            if lod.0 == 0 {
-                body.add(vent(cx, s, [wx1 - 900, wh, wz0 + 1300], 600, 400));
-            }
+            body.add(block(
+                [wx0 + 4400, y - 100, zm - 250],
+                [wx1 - 700, y + 300, zm + 250],
+                s.plate,
+                860,
+            ));
         }
     }
     // ---- The silos.
@@ -494,12 +575,14 @@ pub fn build(cx: &Ctx) -> Built {
             ],
             s.dark,
         ));
-        body.add(pipe_run(
-            &y.pipe,
-            lod,
-            &[[b.0, 2400, b.1 + r - 100], [b.0, 2400, pz0 + 200]],
-            s.plate,
-        ));
+        if lod.0 == 0 {
+            body.add(pipe_run(
+                &y.pipe,
+                lod,
+                &[[b.0, 2400, b.1 + r - 100], [b.0, 2400, pz0 + 200]],
+                s.plate,
+            ));
+        }
     }
     // ---- The conveyor from the hall's roof up to the silos.
     if !cx.bare {
@@ -518,7 +601,12 @@ pub fn build(cx: &Ctx) -> Built {
             (s.dark, s.void),
         ));
         if cx.wear == 0 {
-            body.add(casing([cx0, cy0, cz0], [cx1, cy1, cz1], p.casing_mm, s.plate));
+            body.add(casing(
+                [cx0, cy0, cz0],
+                [cx1, cy1, cz1],
+                p.casing_mm,
+                s.plate,
+            ));
         }
         if lod.0 < 2 && cx.wear < 2 {
             let (mx, my, mz) = ((cx0 + cx1) / 2, (cy0 + cy1) / 2, (cz0 + cz1) / 2);
@@ -561,69 +649,58 @@ pub fn build(cx: &Ctx) -> Built {
         }
         anchors.push(("light_door".into(), [x1 + 200, y0, zc]));
         if lod.0 == 0 {
-            body.add(crate_pile(cx.k, lod).moved([-4600, APRON, -6200]));
-            body.add(barrel_pile(cx.k, lod).moved([-2700, APRON, -6000]));
-            body.add(barrel_pile(cx.k, lod).moved([-1600, APRON, -6600]));
+            let [a, b, c] = p.clutter_mm;
+            body.add(crate_pile(cx.k, lod).moved([a.0, APRON, a.1]));
+            body.add(barrel_pile(cx.k, lod).moved([b.0, APRON, b.1]));
+            body.add(barrel_pile(cx.k, lod).moved([c.0, APRON, c.1]));
         }
     }
-    // ---- Team: red slanted stencil bands, the upright ones first (the build card looks at them).
+    // ---- Team: a few large bands: one round each silo, long strips on the halls' parapets (the upright ones first,
+    // the build card looks at them).
     let mut cands = Vec::new();
     let c = p.chamfer_mm;
     let o = 35;
+    let bh2 = p.band_mm;
     if !cx.bare {
-        // The hall: over the mouth and along its front.
-        cands.push(wall_band(
-            (x1 + o, z0 + 100),
-            (x1 + o, z1 - 100),
-            (bh - 650, bh - 100),
-            (1, 0),
-            team,
-        ));
-        cands.push(wall_band(
-            (x0 + 100, z1 + o),
-            (x1 - 100, z1 + o),
-            (bh - 1100, bh - 450),
-            (0, 1),
-            team,
-        ));
-        for (a, b, out) in [
-            ((px1 - c, pz0 - o), (px0 + c, pz0 - o), (0, -1)),
-            ((px1 + o, pz0 + c), (px1 + o, pz1 - c), (1, 0)),
-        ] {
-            cands.push(wall_band(a, b, (ph - 750, ph - 250), out, team));
-        }
-        for (a, b, out) in [
-            ((wx1 - c, wz0 - o), (wx0 + c, wz0 - o), (0, -1)),
-            ((wx1 + o, wz0 + c), (wx1 + o, wz1 - c), (1, 0)),
-            ((wx0 + c, wz1 + o), (wx1 - c, wz1 + o), (0, 1)),
-        ] {
-            cands.push(wall_band(a, b, (wh - 700, wh - 200), out, team));
-        }
         for (i, &(x, z)) in p.silos_mm.iter().enumerate() {
             if cx.wear < 2 || i == 0 {
                 cands.push(silo_band(cx, (x, z), team));
             }
         }
-        // The rings on the silo cones, then roof stencils.
-        for (i, &(x, z)) in p.silos_mm.iter().enumerate() {
-            if cx.wear < 2 || i == 0 {
-                let m = cone_band(&y.silo, (r, legs + h, cone), (p.cone_band_mm, 16, 40), team);
-                cands.push(m.moved([x, 0, z]));
-            }
+        // Along the wing's long wall and over the dock mouth.
+        cands.push(long_band(
+            (wx0 + c, wz0 - o),
+            (wx1 - c, wz0 - o),
+            (wh - 200 - bh2, wh - 200),
+            (0, -1),
+            team,
+        ));
+        cands.push(long_band(
+            (x1 + o, z0 + 100),
+            (x1 + o, z1 - 100),
+            (bh - 100 - bh2, bh - 100),
+            (1, 0),
+            team,
+        ));
+        // The strips on the parapets' caps.
+        let w = p.strip_mm;
+        let lift = p.parapet_mm + 160;
+        for (ax, bx, z, y) in [
+            (wx0 + c, wx1 - c, wz0 - 60, wh + lift),
+            (wx0 + c, wx1 - c, wz1 - w + 60, wh + lift),
+            (px0 + c, px1 - c, pz0 - 60, ph + lift),
+            (px0 + c, px1 - c, pz1 - w + 60, ph + lift),
+            (x0 + 50, x1 - 50, z0, bh + p.parapet_mm + 20),
+            (x0 + 50, x1 - 50, z1 - w, bh + p.parapet_mm + 20),
+        ] {
+            cands.push(strip((ax, bx), (z, z + w), y, team));
         }
-        cands.push(stencil(lod.0, x0 + 1900, z0 + 500, 1100, 2400, bh + 180, team));
-        cands.push(stencil(lod.0, px1 - 1500, pz0 + 600, 1100, 1800, ph + 45, team));
-        cands.push(stencil(lod.0, wx0 + 500, wz0 + 600, 3300, 1100, wh + 45, team));
-        cands.push(stencil(lod.0, x0 + 500, z0 + 500, 1100, 2400, bh + 180, team));
-        cands.push(stencil(lod.0, px0 + 500, pz0 + 600, 1100, 1800, ph + 45, team));
-        cands.push(stencil(lod.0, wx0 + 500, wz0 + 2200, 1100, 1100, wh + 45, team));
-        cands.push(stencil(lod.0, wx1 - 1600, wz0 + 2200, 1100, 1100, wh + 45, team));
     }
-    cands.push(stencil(lod.0, 4000, z1 + 500, 1100, 900, APRON + 20, team));
-    cands.push(stencil(lod.0, 2400, z1 + 900, 1100, 900, APRON + 20, team));
-    cands.push(stencil(lod.0, -2400, -4600, 1100, 900, APRON + 20, team));
-    cands.push(stencil(lod.0, -1000, -4600, 1100, 900, APRON + 20, team));
-    cands.push(stencil(lod.0, 4200, 6200, 1100, 1100, APRON + 20, team));
+    if cx.bare || cx.wear >= 2 {
+        for &(x, z) in &p.marks_mm {
+            cands.push(stencil(lod.0, x, z, 1100, 900, APRON + 20, team));
+        }
+    }
     Built {
         fixtures: Vec::new(),
         body,
@@ -672,12 +749,89 @@ fn casing(a: P, b: P, (w, h): (i32, i32), plate: Mat) -> Mesh {
     m
 }
 
-/// The slanted stencil band round the upper part of a silo: one leaning bar on every side.
+/// A hall far off: the chamfered block up to `top` and the trim line on its two seen sides.
+fn far_hall(s: Skin, rect: (i32, i32, i32, i32), c: i32, h: i32, top: i32) -> Mesh {
+    let mut m = prism(&chamfered(rect, c), 0, |_| top, s.concrete, 850);
+    let (x0, z0, x1, z1) = rect;
+    let y = (h - 130, h);
+    m.add(long_band(
+        (x0 + c, z0 - 30),
+        (x1 - c, z0 - 30),
+        y,
+        (0, -1),
+        s.trim,
+    ));
+    m.add(long_band(
+        (x1 + 30, z0 + c),
+        (x1 + 30, z1 - c),
+        y,
+        (1, 0),
+        s.trim,
+    ));
+    m
+}
+
+/// The holed plates of a far hall's roof (index x + nx * z, as [`flat_roof`] counts them), as dark patches.
+#[allow(clippy::too_many_arguments)]
+fn far_holes(
+    s: Skin,
+    x0: i32,
+    z0: i32,
+    x1: i32,
+    z1: i32,
+    (nx, nz): (i32, i32),
+    holes: &[i32],
+    y: i32,
+) -> Mesh {
+    let mut m = Mesh::new();
+    for &k in holes {
+        let (i, j) = (k % nx, k / nx);
+        let (ax, bx) = (x0 + (x1 - x0) * i / nx, x0 + (x1 - x0) * (i + 1) / nx);
+        let (az, bz) = (z0 + (z1 - z0) * j / nz, z0 + (z1 - z0) * (j + 1) / nz);
+        m.add(strip((ax + 150, bx - 150), (az + 150, bz - 150), y, s.void));
+    }
+    m
+}
+
+/// A solid band along a wall from `a` to `b` between the heights, facing `out`.
+fn long_band(
+    a: (i32, i32),
+    b: (i32, i32),
+    (y0, y1): (i32, i32),
+    out: (i64, i64),
+    team: Mat,
+) -> Mesh {
+    let mut m = Mesh::new();
+    m.face(
+        &[
+            [a.0, y0, a.1],
+            [b.0, y0, b.1],
+            [b.0, y1, b.1],
+            [a.0, y1, a.1],
+        ],
+        team,
+        [out.0, 0, out.1],
+    );
+    m
+}
+
+/// A flat strip facing up.
+fn strip((x0, x1): (i32, i32), (z0, z1): (i32, i32), y: i32, team: Mat) -> Mesh {
+    let mut m = Mesh::new();
+    m.face(
+        &[[x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1]],
+        team,
+        [0, 1, 0],
+    );
+    m
+}
+
+/// The band round the upper part of a silo, one panel on every side (a hair apart, so no panel passes the cap).
 fn silo_band(cx: &Ctx, (x, z): (i32, i32), team: Mat) -> Mesh {
     let p = &cx.c.veyran_refinery;
     let (r, h, legs, _) = p.silo_mm;
     let n = [16, 8, 6][usize::from(cx.lod.0.min(2))];
-    let (y0, y1) = (legs + h - 1500, legs + h - 750);
+    let (y0, y1) = (legs + h - 900 - p.band_mm, legs + h - 900);
     let at = |k: i32, y: i32| -> P {
         let [a, b] = crate::kit::on_circle(r + 35, k * 64 / n, 64);
         [x + a, y, z + b]
@@ -693,7 +847,7 @@ fn silo_band(cx: &Ctx, (x, z): (i32, i32), team: Mat) -> Mesh {
             0,
             i64::from(a[2] + b[2] - 2 * z),
         ];
-        m.face(&[low(0), low(75), high(100), high(25)], team, out);
+        m.face(&[low(0), low(96), high(96), high(0)], team, out);
     }
     m
 }

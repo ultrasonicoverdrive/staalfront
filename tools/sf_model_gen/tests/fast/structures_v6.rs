@@ -1553,17 +1553,14 @@ fn the_veyran_refinery_names_its_points() {
     };
     let (_, anchors) = level(&set, State::Finished, Lod(0));
     let got: Vec<(String, [i32; 3])> = anchors.into_iter().collect();
-    let want: Vec<(String, [i32; 3])> = ANCHORS
-        .iter()
-        .map(|&(n, p)| (n.to_owned(), p))
-        .collect();
+    let want: Vec<(String, [i32; 3])> = ANCHORS.iter().map(|&(n, p)| (n.to_owned(), p)).collect();
     assert_eq!(got, want);
 }
 
 const ANCHORS: [(&str, [i32; 3]); 5] = [
-    ("fx_chimney_0", [-3000, 9500, 5600]),
-    ("fx_steam_0", [-1400, 6550, 4000]),
+    ("fx_chimney_0", [-4000, 8300, 5600]),
+    ("fx_steam_0", [-1600, 5150, 4000]),
     ("light_flood_0", [5000, 2980, -400]),
-    ("light_flood_1", [-4700, 2980, 6600]),
-    ("light_door", [3500, 3200, 2000]),
+    ("light_flood_1", [-4600, 2980, 7300]),
+    ("light_door", [3500, 2800, 2000]),
 ];

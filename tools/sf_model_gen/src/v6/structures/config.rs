@@ -1470,16 +1470,31 @@ pub struct VeyranRefinery {
     pub chamfer_mm: i32,
     /// The casing over the conveyor: width and height.
     pub casing_mm: (i32, i32),
-    /// The team ring on each silo cone.
-    pub cone_band_mm: i32,
+    /// The low parapet of the halls.
+    pub parapet_mm: i32,
+    /// The team strip along a parapet (width) and the team band on a wall or silo (height).
+    pub strip_mm: i32,
+    pub band_mm: i32,
+    /// The spacing of the lift lines once a hall is heavily damaged (wide: none, for the building budget).
+    pub broken_lift_mm: i32,
+    /// Where the crates and the two barrel piles stand.
+    pub clutter_mm: [(i32, i32); 3],
+    /// Team markers on the apron of a building going up or broken down.
+    pub marks_mm: [(i32, i32); 2],
 }
 
 impl VeyranRefinery {
     /// What is wrong (empty: nothing).
     pub fn check(&self) -> Vec<String> {
         [
-            ("bay_h_mm", self.lintel_mm > 0 && self.lintel_mm < self.bay_h_mm),
-            ("ramp_mm", self.ramp_mm.0 > self.bay_mm.2 && self.ramp_mm.1 > 0),
+            (
+                "bay_h_mm",
+                self.lintel_mm > 0 && self.lintel_mm < self.bay_h_mm,
+            ),
+            (
+                "ramp_mm",
+                self.ramp_mm.0 > self.bay_mm.2 && self.ramp_mm.1 > 0,
+            ),
             (
                 "ramp_mm.2",
                 self.ramp_mm.2 + 2 * self.bay_wall_mm <= self.bay_mm.3 - self.bay_mm.1,
@@ -1490,7 +1505,13 @@ impl VeyranRefinery {
             ("lamps_mm", self.lamps_mm.len() == 2),
             ("chamfer_mm", (100..=1100).contains(&self.chamfer_mm)),
             ("casing_mm", self.casing_mm.0 > 0 && self.casing_mm.1 > 0),
-            ("cone_band_mm", (1..=800).contains(&self.cone_band_mm)),
+            ("parapet_mm", (50..=600).contains(&self.parapet_mm)),
+            ("strip_mm", (100..=1200).contains(&self.strip_mm)),
+            ("band_mm", (100..=1200).contains(&self.band_mm)),
+            (
+                "broken_lift_mm",
+                (500..=4000).contains(&self.broken_lift_mm),
+            ),
         ]
         .into_iter()
         .filter(|(_, ok)| !ok)
