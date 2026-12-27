@@ -186,7 +186,7 @@ example `gen_map_props` scatters them from one rules file. The duels (`m1_duel` 
 because their results are pinned.
 
 Code: `tools/sf_headless/examples/gen_map_props.rs`. Data: `assets/design/map_props.ron` (the rules, the seeds, the list of maps; every number has
-its comment there), `assets/maps/m1/props.ron`, `assets/maps/m2/props.ron`. Tests: `tools/sf_headless/tests/map_props.rs`,
+its comment there), `assets/maps/m1/props.ron`, `assets/maps/m2/props.ron`, `assets/maps/m3/props.ron`, `assets/maps/m4/props.ron`, `assets/maps/m5/props.ron`, `assets/maps/m7/props.ron`. Tests: `tools/sf_headless/tests/map_props.rs`,
 `crates/sf_game/tests/logic/map_props_view.rs`, `crates/sf_game/tests/gpu/map_props_screenshot.rs` (pictures).
 
 `cargo run -p sf_headless --example gen_map_props` writes the files, `-- --check` compares them.
