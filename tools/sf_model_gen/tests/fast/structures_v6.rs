@@ -1659,17 +1659,44 @@ fn the_veyran_factory_names_its_points() {
     let (_, anchors) = level(&set, State::Finished, Lod(0));
     let got: Vec<(String, [i32; 3])> = anchors.into_iter().collect();
     let want: Vec<(String, [i32; 3])> = [
-        ("fx_chimney_0", [-4400, 6450, -6050]),
-        ("fx_chimney_1", [-3300, 6450, -6050]),
         ("fx_steam_0", [1700, 5800, 600]),
-        ("light_door", [3850, 2840, 2000]),
+        ("fx_chimney_0", [-2700, 6450, -4550]),
+        ("fx_chimney_1", [-1600, 6450, -4550]),
         ("light_flood_0", [4900, 2980, 4800]),
         ("light_flood_1", [-4800, 2980, 7000]),
+        ("light_door", [-850, 2700, 4650]),
     ]
     .iter()
     .map(|&(n, p)| (n.to_owned(), p))
     .collect();
     assert_eq!(got, want);
+}
+
+/// WP11.14v4: the open south door, which the game camera looks at, has nothing standing in front of it (only the low
+/// yard fence) in a finished or damaged factory.
+#[test]
+fn the_veyran_factory_south_door_is_not_hidden() {
+    use sf_model_gen::v6::structures::veyran_factory::VEYRAN_FACTORY;
+    let f = fixture();
+    let p = &f.c.veyran_factory;
+    let (dx0, dx1, dh) = p.door_south_mm;
+    let set = Setup {
+        k: &f.k,
+        c: &f.c,
+        pal: &f.pal,
+        s: &VEYRAN_FACTORY,
+    };
+    for state in [State::Finished, State::Damaged] {
+        let (body, _) = level(&set, state, Lod(0));
+        for t in &body.tris {
+            let middle: [i32; 3] =
+                std::array::from_fn(|i| t.v.iter().map(|v| v[i]).sum::<i32>() / 3);
+            for [x, y, z] in t.v.into_iter().chain([middle]) {
+                let over = x > dx0 + 100 && x < dx1 - 100 && z > p.hall_mm.3 + 400;
+                assert!(!(over && y > 900 && y < dh), "{state:?}: {:?}", t.v);
+            }
+        }
+    }
 }
 
 /// WP11.14v4: the lane out of the gate (the exit cell's row, model z +2000, `exit_side: PosX`) holds nothing that

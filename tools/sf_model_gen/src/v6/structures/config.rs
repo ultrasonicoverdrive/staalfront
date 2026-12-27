@@ -1537,6 +1537,11 @@ pub struct VeyranFactory {
     pub door_mm: i32,
     /// How far the canopy over the gate reaches past the hall.
     pub canopy_mm: i32,
+    /// The open door in the south wall: x0, x1, height; the team bands beside it: their x, width and heights.
+    pub door_south_mm: (i32, i32, i32),
+    pub door_bands_mm: [i32; 2],
+    pub door_band_w_mm: i32,
+    pub door_band_y_mm: (i32, i32),
     /// The frames: the x of each, their thickness, how far foot and shoulder lean out, how far proud of the roof.
     pub ribs_mm: Vec<i32>,
     pub rib_mm: i32,
@@ -1594,6 +1599,18 @@ impl VeyranFactory {
                 self.gate_deep_mm > 0 && self.gate_deep_mm < x1 - x0,
             ),
             ("door_mm", self.door_mm > 0 && self.door_mm < gh),
+            (
+                "door_south_mm",
+                x0 < self.door_south_mm.0
+                    && self.door_south_mm.0 < self.door_south_mm.1
+                    && self.door_south_mm.1 < x1
+                    && self.door_south_mm.2 < yw,
+            ),
+            (
+                "door_band_w_mm",
+                (100..=1200).contains(&self.door_band_w_mm)
+                    && self.door_band_y_mm.0 < self.door_band_y_mm.1,
+            ),
             (
                 "canopy_mm",
                 self.canopy_mm > 300 && x1 + self.canopy_mm <= self.apron_mm.0.1,

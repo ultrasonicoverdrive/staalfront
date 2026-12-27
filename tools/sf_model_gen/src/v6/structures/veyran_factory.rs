@@ -1,11 +1,12 @@
 //! The Veyran vehicle factory (WP11.14v4, `docs/rules/structures_v6.md`): one long concrete assembly hall with a closed
-//! mansard roof of plates, four heavy leaning concrete frames over it, a tall gate on +x, a low parts annex with two
+//! mansard roof of plates, four heavy leaning concrete frames over it, a tall gate on +x, a second wide
+//! open door in the south wall (the game camera looks from the south), a low parts annex with two
 //! goose-neck exhausts behind it and a crane yard in front. Sizes and places are `veyran_factory` of
 //! `assets/design/structures_v6.ron`; the shared pieces are [`super::veyran`].
 //!
 //! The game: kind 4, footprint 3 x 4, vehicles leave by the exit cell on `+x` at model z `+2000`, so the gate and the
 //! lane to the `+x` edge are on that row and hold nothing solid. Anchors: `fx_chimney_0` and `_1` over the exhausts,
-//! `fx_steam_0` over the ventilator of the hall roof, `light_door` over the gate, `light_flood_0` and `_1` on their
+//! `fx_steam_0` over the ventilator of the hall roof, `light_door` over the south door, `light_flood_0` and `_1` on their
 //! lamp posts. Wear: 1 opens one plate of the roof top and one of the slope, breaks windows; 2 opens the roof wide,
 //! drops the crane girder, breaks an exhaust and takes one lamp. Bare: walls and frames, no roof.
 
@@ -173,7 +174,43 @@ pub fn build(cx: &Ctx) -> Built {
     }
     // ---- The hall's walls: thick, so their inner faces look into the hall.
     body.add(block([x0, 0, z0], [x1, yw, z0 + t], s.concrete, PLAIN));
-    body.add(block([x0, 0, z1 - t], [x1, yw, z1], s.concrete, PLAIN));
+    // The south wall, open in its middle bay: the big vehicle door the game camera sees.
+    let (dx0, dx1, dh) = p.door_south_mm;
+    body.add(block([x0, 0, z1 - t], [dx0, yw, z1], s.concrete, PLAIN));
+    body.add(block([dx1, 0, z1 - t], [x1, yw, z1], s.concrete, PLAIN));
+    body.add(block([dx0, dh, z1 - t], [dx1, yw, z1], s.concrete, 880));
+    // The dark backs stand only while the hall does.
+    let shut = !cx.bare && cx.wear < 2;
+    if shut {
+        body.add(face_z(
+            z1 - p.gate_deep_mm,
+            (dx0, dx1),
+            (APRON, dh),
+            1,
+            s.void,
+        ));
+    }
+    if lod < 2 {
+        for (a, b) in [(dx0 - 180, dx0), (dx1, dx1 + 180)] {
+            body.add(block([a, 0, z1], [b, dh, z1 + 140], s.dark, PLAIN));
+        }
+        body.add(block(
+            [dx0 - 180, dh, z1],
+            [dx1 + 180, dh + 220, z1 + 200],
+            s.dark,
+            PLAIN,
+        ));
+    }
+    if !cx.bare {
+        // The curtain rolled up under the lintel.
+        body.add(face_z(
+            z1 - 100,
+            (dx0, dx1),
+            (dh - p.door_mm, dh),
+            1,
+            s.plate,
+        ));
+    }
     body.add(block(
         [x0, 0, z0 + t],
         [x0 + t, yw, z1 - t],
@@ -193,12 +230,14 @@ pub fn build(cx: &Ctx) -> Built {
     }
     // The dark inside behind the gate and its floor.
     body.add(face_up((x0 + t, x1), (z0 + t, z1 - t), APRON + 20, s.void));
-    body.add(face_x(
-        x1 - p.gate_deep_mm,
-        [(gz0, APRON), (gz1, APRON), (gz1, gh), (gz0, gh)],
-        1,
-        s.void,
-    ));
+    if shut {
+        body.add(face_x(
+            x1 - p.gate_deep_mm,
+            [(gz0, APRON), (gz1, APRON), (gz1, gh), (gz0, gh)],
+            1,
+            s.void,
+        ));
+    }
     // The roller door rolled most of the way up, its box and jambs.
     if !cx.bare {
         let low = if cx.wear >= 2 {
@@ -366,7 +405,15 @@ pub fn build(cx: &Ctx) -> Built {
             let mut x = ribs[bay] + p.rib_mm + 300;
             while x + 600 < ribs[bay + 1] - 100 {
                 k += 1;
-                body.add(face_z(z1 + 25, (x, x + 600), (wy, wy + tall(k)), 1, glass));
+                // Not over the door or a band beside it.
+                let free = |a: i32, b: i32| x + 700 < a || x > b + 100;
+                if free(dx0 - 180, dx1 + 180)
+                    && p.door_bands_mm
+                        .iter()
+                        .all(|&a| free(a, a + p.door_band_w_mm))
+                {
+                    body.add(face_z(z1 + 25, (x, x + 600), (wy, wy + tall(k)), 1, glass));
+                }
                 x += pitch;
             }
         }
@@ -588,7 +635,7 @@ pub fn build(cx: &Ctx) -> Built {
                     x += 1100;
                 }
                 // A vent box and pipes on the annex's side.
-                body.add(vent(cx, s, [bx1 + 500, APRON, bz0 + 2600], 700, 650));
+                body.add(vent(cx, s, [bx1 + 500, APRON, bz0 + 900], 700, 650));
             }
         }
         // ---- Lamps.
@@ -598,6 +645,7 @@ pub fn build(cx: &Ctx) -> Built {
             body.add(m);
             anchors.push((format!("light_flood_{i}"), at));
         }
+        // The lamp of the exit gate on +x, and the two lamps on the lintel of the south door.
         let y = gh + 40;
         if lod < 2 {
             body.add(block(
@@ -617,8 +665,23 @@ pub fn build(cx: &Ctx) -> Built {
                 1,
                 cx.k.mat("arch_lamp"),
             ));
+            for x in [dx0 + 350, dx1 - 350] {
+                body.add(block(
+                    [x - 250, dh + 220, z1],
+                    [x + 250, dh + 420, z1 + 320],
+                    s.dark,
+                    PLAIN,
+                ));
+                body.add(face_z(
+                    z1 + 330,
+                    (x - 190, x + 190),
+                    (dh + 240, dh + 360),
+                    1,
+                    cx.k.mat("arch_lamp"),
+                ));
+            }
         }
-        anchors.push(("light_door".into(), [x1 + 450, y, zc]));
+        anchors.push(("light_door".into(), [(dx0 + dx1) / 2, dh, z1 + 450]));
     }
     // ---- Team: a few large bands. The slashes on the gate frame, a band along the south wall, two strips on the
     // roof top, one on the annex.
@@ -636,6 +699,16 @@ pub fn build(cx: &Ctx) -> Built {
                     (out(yb), yb),
                     (z - o * 80, yb + 350),
                 ],
+                1,
+                team,
+            ));
+        }
+        for &x in &p.door_bands_mm {
+            let (ya, yb) = p.door_band_y_mm;
+            cands.push(face_z(
+                z1 + 40,
+                (x, x + p.door_band_w_mm),
+                (ya, yb),
                 1,
                 team,
             ));

@@ -535,6 +535,17 @@ probes themselves are in neither the set nor the game. Numbers: `veyran` of
 - Damaged breaks a tower lip and holes the hall roof; heavily damaged breaks both towers low and tears the stack.
 - **Rule:** in the damaged, heavy and ruin states of a Veyran structure brick, plaster, stone, timber, char and rust of the shared pieces become concrete and plate (`states.rs::veyran_rubble`).
 
+## The Veyran vehicle factory (WP11.14v4)
+
+- Kind 4, 3 x 4. `unit_defs.ron` names `set_v6/veyran_vehicle_factory.glb`; `wrecks.ron` `ruins` names its cold ruin (last entry).
+- One long concrete assembly hall with a closed mansard roof of plates and four leaning concrete frames, the gate on +x under a cantilevered canopy, a second wide open door in the south wall (the game camera looks from the south; `the_veyran_factory_south_door_is_not_hidden`), a low parts annex with two goose-neck exhausts behind, a yard in front with the crane to the east of the door and chassis and wheels to the west. Numbers `veyran_factory` of `structures_v6.ron` (small detail offsets are literals in the recipe).
+- Vehicles leave by the exit cell at model z +2000: the lane from the gate to the +x edge holds nothing solid up to the canopy (`the_veyran_factory_lane_is_clear`).
+- Named points of the finished building (empty nodes, pinned by `the_veyran_factory_names_its_points`; model mm, y up):
+  `fx_chimney_0` (-2700, 6450, -4550), `fx_chimney_1` (-1600, 6450, -4550), `fx_steam_0` (1700, 5800, 600), `light_flood_0` (4900, 2980, 4800), `light_flood_1` (-4800, 2980, 7000), `light_door` (-850, 2700, 4650, the south door).
+- Team: one broad band on each bay of the south slope, two strips on the canopy, one upright band each side of the south door, strips on the roof top and annex, slashes on the gate frame; apron markers only while going up or heavily damaged.
+- Damaged opens one slope bay and one roof plate and breaks windows; heavily damaged opens the roof wide, drops the crane girder, breaks an exhaust and takes one floodlight.
+- Windows are single flat quads in `arch_glass` (dark now).
+
 ## The Veyran refinery (WP11.14v3)
 
 - Kind 2, 3 x 4. `unit_defs.ron` names `set_v6/veyran_refinery.glb`; `wrecks.ron` `ruins` names its cold ruin (last entry).
