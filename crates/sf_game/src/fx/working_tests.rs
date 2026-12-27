@@ -341,3 +341,77 @@ fn nothing_works_at_strategic_zoom() {
     assert!(asked(1.0) > 0, "close: the buildings are looked at");
     assert_eq!(asked(0.0), 0, "strategic");
 }
+
+/// When a lamp goes out (its building is no longer seen, or is being built), its glow goes with it, in the same player.
+#[test]
+fn the_glow_goes_out_with_its_lamp() {
+    let mut p = player_of(&roomy());
+    let mut lit_and_glows = |snap: &SimSnapshot| {
+        p.frame_with(snap, &FlatGround::default(), &TALL, &now());
+        [p.sprites_and_lights().1.len(), count(&p, "dot")]
+    };
+    let lit = world("power_plant", 500);
+    let mut hidden = world("power_plant", 500);
+    hidden.set_seen_for_test(vec![false]);
+    let mut building = world("power_plant", 500);
+    let id = building.views()[0].id;
+    building.set_construction_for_test(id, Construction { left: 5, total: 10 }, false);
+    for out in [hidden, building] {
+        assert_eq!(lit_and_glows(&lit), [3, 3]);
+        assert_eq!(lit_and_glows(&out), [0, 0]);
+    }
+}
+
+/// However little room there is for sprites, a lamp has a light and a glow or neither.
+#[test]
+fn a_lamp_keeps_light_and_glow_together_when_the_sprites_are_full() {
+    let given = |t: &SpriteTable| {
+        let mut p = player_of(t);
+        p.frame_with(
+            &world("power_plant", 500),
+            &FlatGround::default(),
+            &TALL,
+            &now(),
+        );
+        [p.sprites_and_lights().1.len(), count(&p, "dot")]
+    };
+    // More smoke than the list of working pieces holds.
+    let mut t = roomy();
+    t.working.chimney.emitter.per_s = 4000.0;
+    assert_eq!(given(&t), [3, 3], "a full list of smoke");
+    // No fill left for anything: the glows are not thinned by it.
+    let mut t = roomy();
+    t.fill.max_fill_screens = 1e-6;
+    assert_eq!(given(&t), [3, 3], "no fill");
+    // Room for so many sprites only: smoke goes first, then lamps, light and glow alike.
+    let mut seen = [false; 4];
+    for sprites in 0..200 {
+        let mut t = roomy();
+        t.flames.share = (sprites as f32 + 0.5) / sf_render::sprite::SPRITE_CAPACITY as f32;
+        let [lights, glows] = given(&t);
+        assert_eq!(lights, glows, "{sprites} sprites");
+        seen[lights] = true;
+    }
+    assert_eq!([seen[0], seen[3]], [true, true], "{seen:?}");
+    assert!(
+        seen[1] || seen[2],
+        "no step cuts some of the lamps: {seen:?}"
+    );
+}
+
+/// The shipped glow only adds light: it has no cover, so nothing of the roof under it is painted over.
+#[test]
+fn the_shipped_glow_paints_over_nothing() {
+    let mut p = player_of(&roomy());
+    p.frame_with(
+        &world("power_plant", 500),
+        &FlatGround::default(),
+        &TALL,
+        &now(),
+    );
+    let dots = of(&p, "dot");
+    assert_eq!(dots.len(), 3);
+    for s in dots {
+        assert!(s.colour[0] > 0.0 && s.colour[3] == 0.0, "{:?}", s.colour);
+    }
+}

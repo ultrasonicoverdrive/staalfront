@@ -60,7 +60,7 @@ drop order. `entries` gives every entry that is drawn its size on the screen bet
 the light quads of a frame (64, what the renderer's buffer holds), of them those of steady fires (8), and the area they
 cover together (`max_light_screens`, 0.5 screens; standing fires at most `flames.light_share`, 0.4, of it, so that shots, hits
 and deaths always keep 0.3): a light costs what it covers. The lamps of working buildings are not part of it: they have
-`working.max_lamp_screens` (1.0) of their own, so all light quads together cover at most 1.5 screens.
+`working.max_lamp_screens` (1.8) of their own, so all light quads together cover at most 2.3 screens.
 
 One event makes at most 24 pieces, those on armour included; one burning object has at most 32 sprites at a time (its
 flames, and per emitter `per_s` times `time_ms`).
