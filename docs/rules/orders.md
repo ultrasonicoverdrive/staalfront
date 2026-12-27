@@ -48,6 +48,8 @@ when it:
 * is ordered to `Attack` and has no weapon (`UnitStats::weapon_range` is zero), or the
   target is itself or gone; an unarmed unit may still `AttackMove` (it simply walks) and
   `Guard`;
+* is used up by its charge (`consumed_on_use`, the demolition_team) and is ordered to `Attack` something the charge does
+  not go off against or do anything to (a unit, an object), or to `AttackGround` or `AttackProp`;
 * is ordered to `Guard` itself or a gone entity;
 * is given `Order::Idle`: that is not an order to give, use `Stop`;
 * is given a queued order while its queue is full.

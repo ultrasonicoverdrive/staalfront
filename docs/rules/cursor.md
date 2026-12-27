@@ -58,8 +58,8 @@ off the map the forbidden sign, with no command). The scroll cursor of row 1 win
 | R2 | the same selection, over the ground (or over anything of ours that is not a selected factory, or something unseen), on the map | **Rally** (a flag on a pole; the foot of the pole is the hotspot) | `SetRally { factory, cell: Some(cell) }` for **each** selected factory |
 | 2 | no selected unit can take an order (nothing, or only structures) and the mouse is over an enemy or neutral thing | **Inspect** | nothing (a left-click inspects) |
 | 3 | the same, over anything else (own thing, ground, sky) | **Select** | nothing |
-| 4 | over an **enemy** unit or structure and at least one selected unit has a weapon | **Attack** | `Attack(entity)` |
-| 4a | over a **neutral** unit or structure, **force fire** (ctrl) held, and at least one selected unit has a weapon | **Attack** | `Attack(entity)` |
+| 4 | over an **enemy** unit or structure and at least one selected unit has a weapon that does something to it | **Attack** | `Attack(entity)` |
+| 4a | over a **neutral** unit or structure, **force fire** (ctrl) held, and at least one selected unit has a weapon that does something to it | **Attack** | `Attack(entity)` |
 | 5 | over **one of ours** (unit or structure) and some selected unit other than it can take the order | **Guard** | `Guard(Entity(entity))` |
 | 6 | no ground point under the mouse (the sky) | **Select** | nothing |
 | 7 | the ground point is off the map, or no selected unit can enter that cell | **NoGo** | nothing |
@@ -77,6 +77,12 @@ Notes on the rows:
   never shows Attack: the enemy is only a place on the ground and rows 6 to 10 apply (a Move
   onto it). Structures never count as the armed unit: a selected defence tower does not turn a
   right-click into an attack, because structures take no orders.
+* **Row 4, nothing to do to it (WP4.5-orders).** A weapon does something to a target when the armor table gives its
+  damage type more than 0 percent there and, for a kind used up by its charge, the target is a structure
+  (`World::can_harm`). So a demolition team alone over an enemy man, or snipers alone over a tank, show the ground
+  cursor, and a right-click moves them there. With force fire (ctrl) held, snipers over a tank show **ForceFire** instead and
+  fire at the ground there; a demolition team alone never does ("Force fire" below). One other selected weapon that can is enough for Attack; the order goes
+  to the whole selection (a demolition team drops it, `weapons.md`; a sniper takes it as before).
 * **Hidden things (WP8.3).** In a world with vision rules a unit or structure of someone else that the local player does not see
   (`selection::facts` answers `None` for it, `fog_look.md`) is not there for the cursor: rows 2 and 4 do not match over it (no Inspect,
   no Attack), the cursor over it is the one of the ground under it, and a right-click is a move order to that ground. A move order onto
@@ -268,11 +274,12 @@ every zoom. I was the first wish but is `ProduceCycle`.
 
 ## Force fire (WP11.14k)
 
-Row F stands between row 4 and row 5: with the `OrderForceFire` modifier (ctrl, held) and at least one armed unit that can take an order selected, the mouse
-over **anything but an enemy or a neutral thing** on the map (rows 4 and 4a answer Attack there; row 4 still answers Attack over an enemy; own units are no guard target while ctrl is held; water, rock and every ground a
+Row F stands between row 4 and row 5: with the `OrderForceFire` modifier (ctrl, held) and at least one armed unit that can take an order and may fire at a point selected (a kind used up
+by its charge may not, `SimSnapshot::fires_at_points`), the mouse
+over **anything that rows 4 and 4a do not answer** on the map (an enemy or neutral thing that nothing selected can harm counts, so ctrl then fires at the ground; own units are no guard target while ctrl is held; water, rock and every ground a
 unit cannot enter count, a shell crosses them) shows **ForceFireProp** over a standing prop that can be hurt (`PropBook::prop_at`, found by
 `Hover::look_up_prop` only while ctrl is held) and **ForceFire** over everything else. A right-click gives `AttackProp(index)` and `AttackGround(point)`;
-queue (shift) queues them. No point under the mouse (the sky): Select, as before. With nothing armed selected the modifier changes nothing. Pictures: `force_fire.png`
+queue (shift) queues them. No point under the mouse (the sky): Select, as before. With no such unit selected the modifier gives no force fire: a demolition team alone gets the rows it gets without ctrl. Pictures: `force_fire.png`
 and `force_fire_prop.png` (yellow crosshair with a red square; the second with orange corners), written by `sf_icon_gen --cursors`. Tests: `cursor/tests.rs`
 (`force_fire_wins_over_guard_and_the_terrain_but_not_over_attacking_an_enemy`, and the two sweeps now cover the modifier and a hover with a prop),
 `crates/sf_game/tests/force_fire.rs`.

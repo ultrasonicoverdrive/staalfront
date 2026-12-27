@@ -152,8 +152,9 @@ direct damage of a point shot), `projectiles.rs` (`launch_at_point`, a point tar
   props, an index past the end, and, for a prop that stands, an `at`/`edge` that is not the prop's aim. A current order at a prop that fell in the tick
   before the save is legal (it ends at the start of the next tick). A point target on a projectile is legal for every kind (it was only for a guided one).
 * **Checksum.** The order hash gets the two tags; a world that never gets these orders hashes as before (no pinned value moved).
-* **Game.** Ctrl (`OrderForceFire`, held, shared with `GroupAssign`: that one is read with a number key) with at least one armed unit selected: over an enemy
-  the cursor and the order stay Attack; over anything else on the map (also water, cliff and an own unit) the cursor is `ForceFire` (a crosshair with a
+* **Game.** Ctrl (`OrderForceFire`, held, shared with `GroupAssign`: that one is read with a number key) with at least one armed unit selected that may fire at a
+  point (not a kind used up by its charge; such a kind also refuses `AttackGround` and `AttackProp`): over an enemy that the
+  selection can harm the cursor and the order stay Attack; over anything else on the map (also water, cliff and an own unit) the cursor is `ForceFire` (a crosshair with a
   square) and a right-click gives `AttackGround(point)`, and over a standing destructible prop (`PropBook::prop_at`: every cell of the footprint, only
   props the player has explored) `ForceFireProp` (the same in a frame) and `AttackProp(index)`. Shift queues it. The prop is looked up only while Ctrl is held.
 * **Step back (WP5.7, owner's decision 22-12-2026).** A unit with a force-fire order (ground or prop) whose point lies inside the

@@ -871,6 +871,15 @@ impl Arsenal {
                 && self.percent(weapon, target_def) > 0)
     }
 
+    /// Whether a weapon of the unit kind at `def` may go off against the kind at `target_def` and does
+    /// something to it.
+    pub(crate) fn can_harm(&self, def: u32, target_def: u32) -> bool {
+        self.is_armed(def)
+            && self
+                .weapons_of(def)
+                .any(|w| self.may_use(def, w, target_def) && self.percent(w, target_def) > 0)
+    }
+
     /// How much of `weapon`'s damage the armor of the unit kind at table position `def` takes, in
     /// percent: one hundred when the world has no armor table (a hit then does what the weapon says).
     pub fn percent(&self, weapon: &WeaponStats, def: u32) -> u16 {
