@@ -2060,8 +2060,8 @@ mod working_pins {
             );
         }
         for (l, anchor, radius, colour, strength, glow) in [
-            (&w.door, "light_door", 11.0, (255, 172, 80), 8.0, 0.9),
-            (&w.flood, "light_flood", 15.0, (255, 200, 130), 8.0, 1.2),
+            (&w.door, "light_door", 11.0, (255, 172, 80), 8.0, 0.65),
+            (&w.flood, "light_flood", 15.0, (255, 200, 130), 8.0, 0.9),
         ] {
             assert_eq!(
                 (l.anchor.as_str(), l.radius_m, l.colour),

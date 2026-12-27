@@ -6,7 +6,8 @@
 //!   when that cell is not in sight (`fog_dim` of `fog_look.ron`). The ground also takes a little of the fog's colour, the parts do not.
 //! * **Ids.** A part has the id `(BRIDGE_SLOT_BASE + its place in the list, BRIDGE_GENERATION)`, with the first slot after every slot a prop
 //!   can have ([`BRIDGE_SLOT_BASE`]).
-//! * **One rule** ([`lay_water`]): the parts stand where the water lies low, and nowhere else.
+//! * **One rule** ([`lay_water`]): the parts stand where the water lies low, or over a dry ditch of the map, and nowhere else.
+//!   Over a ditch the deck is level with its lips ([`BridgeBook::level`]).
 //!
 //! Presentation only: nothing here reaches the simulation.
 
@@ -14,6 +15,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use sf_data::map::Map;
+use sf_data::props::Patch;
 use sf_data::terrain::TerrainTypes;
 use sf_math::{Facing, Fx, Vec2};
 use sf_render::bridge::{PARTS, Part, Placed};
@@ -46,23 +48,36 @@ pub struct BridgeBook {
 /// deck as the ground paints it (`terrain_gpu` makes room for the kit on the same condition: that there is a bed).
 ///
 /// It lies low when `look` (the water that will be drawn, if any) has a drop, the map has water and the models of the kit load, which only a map
-/// with a bridge needs. What does not load is reported. The parts go after the shapes `instancer` has.
+/// with a bridge needs. Without water the kit still stands on a bridge over one of the `ditches`, without a bed. What does not load is reported. The parts go after the shapes `instancer` has.
 pub fn lay_water(
     map: &Map,
     look: Option<&WaterLook>,
     instancer: &mut Instancer,
+    ditches: &[Patch],
     assets: &Path,
 ) -> (Option<Arc<WaterBed>>, BridgeBook) {
     let types = TerrainTypes::embedded();
-    let Some((look, bed)) = look.and_then(|l| Some((l, WaterBed::new(map, &types, l)?))) else {
+    let Some(look) = look else {
         return Default::default();
     };
-    let mut bridges = BridgeBook::new(map, look);
+    let bed = WaterBed::new(map, &types, look);
+    // A dry map has a kit only where a bridge crosses a ditch.
+    if bed.is_none() && (look.bed.drop_m <= 0.0 || level_of(map, ditches).is_none()) {
+        return Default::default();
+    }
+    let mut bridges = BridgeBook::new(map, look, ditches);
     if let Err(e) = bridges.add_kit(instancer, assets) {
         eprintln!("sf_game: the bridges are drawn without their sides, over level water: {e}");
         return Default::default();
     }
-    (Some(Arc::new(bed)), bridges)
+    (bed.map(Arc::new), bridges)
+}
+
+/// The map with the ground level under the bridges over `ditches`, if there is such a bridge.
+fn level_of(map: &Map, ditches: &[Patch]) -> Option<Map> {
+    let deck = TerrainLooks::embedded().deck()?.terrain.clone();
+    let deck = TerrainTypes::embedded().id_of(&deck)?;
+    sf_render::bridge::level_over_ditches(map, deck, ditches)
 }
 
 /// The nine models of the kit, in the order of [`PARTS`].
@@ -90,12 +105,20 @@ fn load_kit(assets: &Path) -> Result<LoadedPack, String> {
 impl BridgeBook {
     /// The bridges of `map` over the water of `look`. A map without one costs nothing; the models are loaded with
     /// [`BridgeBook::add_kit`].
-    pub fn new(map: &Map, look: &WaterLook) -> BridgeBook {
+    pub fn new(map: &Map, look: &WaterLook, ditches: &[Patch]) -> BridgeBook {
         let (types, looks) = (TerrainTypes::embedded(), TerrainLooks::embedded());
         BridgeBook {
-            placed: sf_render::bridge::on(map, &types, &looks, look),
+            placed: sf_render::bridge::on(map, &types, &looks, look, ditches),
             ..BridgeBook::default()
         }
+    }
+
+    /// The map the picture and the camera use: `map`, level under the bridges over `ditches` when the kit stands.
+    pub fn level(&self, map: Map, ditches: &[Patch]) -> Map {
+        self.stands()
+            .then(|| level_of(&map, ditches))
+            .flatten()
+            .unwrap_or(map)
     }
 
     /// Puts the models of the kit after the shapes `instancer` has, when the map has a bridge. Again after every change of

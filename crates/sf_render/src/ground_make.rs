@@ -213,7 +213,7 @@ fn wet(
     let mut water = crate::water_map::build(layer, id, &joins, line)?;
     // The floats of the bridges, which stand where the water lies low.
     if bed.is_some() {
-        let parts = crate::bridge::on(map, types, looks, look);
+        let parts = crate::bridge::on(map, types, looks, look, &[]);
         let hulls: Vec<_> = parts.iter().filter_map(|p| p.hull()).collect();
         water.stand_in(&hulls);
     }

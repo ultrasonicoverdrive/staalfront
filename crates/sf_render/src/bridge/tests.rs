@@ -200,3 +200,19 @@ fn a_float_is_as_large_as_its_model() {
     assert!((0.0..0.15).contains(&(size[0] - half)), "{size:?}");
     assert!((size[1] - reach).abs() < 0.05, "{size:?}");
 }
+
+/// A dry ditch beside the deck is the drop: sides and posts along it, cheeks on the land, no float; and no kit without the ditch.
+#[test]
+fn a_bridge_over_a_dry_ditch_has_sides_and_no_floats() {
+    let ids = [0, 0, 0, 0, 0, 5, 5, 0, 0, 5, 5, 0, 0, 0, 0, 0];
+    let layer = TerrainLayer::new(4, 4, ids.to_vec()).unwrap();
+    let ditch = [sf_data::props::Patch {
+        cell: (0, 1),
+        size: (4, 2),
+    }];
+    let p = parts_over(&layer, 5, 2, &ditch);
+    assert_eq!(p.iter().filter(|p| is_side(p.part)).count(), 4);
+    assert_eq!(p.iter().filter(|p| p.part == Part::Cheek).count(), 4);
+    assert_eq!(p.iter().filter(|p| p.part == Part::Float).count(), 0);
+    assert!(parts(&layer, 5, 2).iter().all(|p| p.part == Part::Cheek));
+}
