@@ -527,6 +527,18 @@ fn the_menu_light_is_staged_and_pinned() {
     assert_eq!(p.light.sky, [0.11, 0.15, 0.28]);
     assert_eq!(p.light.ground, [0.06, 0.047, 0.045]);
     assert_eq!((p.light.team_saturation, p.light.team_value), (0.9, 0.95));
+    assert_eq!(
+        p.light.windows,
+        Some(WindowGlow {
+            glow: [0.90, 0.47, 0.12],
+            share: 0.65,
+            bar: 0.03,
+            falloff: 0.7,
+            opening: 0.17,
+            upright: 0.33,
+            transom: 0.68,
+        })
+    );
     assert_eq!((p.shadow.strength, p.shadow.softness), (0.52, 1.5));
     let ground = p.shadow.ground.unwrap();
     assert_eq!((ground.strength, ground.softness), (0.56, 9.0));
