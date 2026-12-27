@@ -7,10 +7,13 @@
 //! * Every second section of a row lies on a float, counted from its western or northern end, so both sides of a bridge have
 //!   theirs in the same places.
 //! * At every edge with land beside it lies a cheek.
+//! * A dry ditch (`ditches` of a props file) beside a bridge counts as the drop, like water, but no float lies in it. The deck of
+//!   such a bridge is level with the higher ground round it ([`level_over_ditches`]), in the picture only.
 //!
 //! Beyond the edge of the map there is nothing, neither water nor land.
 
 use sf_data::map::Map;
+use sf_data::props::Patch;
 use sf_data::terrain::{TerrainLayer, TerrainTypes};
 
 use crate::terrain_look::TerrainLooks;
@@ -143,27 +146,119 @@ fn sunk_m(cell: (i32, i32), facing: u8) -> f32 {
 }
 
 /// Every part of the bridges of `map`: the one answer for the models that stand there and for the foam the water has round their floats. The
-/// type of a bridge is that of the planks (`deck.terrain`), which the load check holds to the type the water runs on under.
-pub fn on(map: &Map, types: &TerrainTypes, looks: &TerrainLooks, water: &WaterLook) -> Vec<Placed> {
+/// type of a bridge is that of the planks (`deck.terrain`), which the load check holds to the type the water runs on under. `ditches` are the
+/// dry drops of the map.
+pub fn on(
+    map: &Map,
+    types: &TerrainTypes,
+    looks: &TerrainLooks,
+    water: &WaterLook,
+    ditches: &[Patch],
+) -> Vec<Placed> {
     let ids = looks
         .deck()
         .and_then(|deck| Some((types.id_of(&deck.terrain)?, types.id_of(&water.terrain)?)));
     match (map.terrain(), ids) {
-        (Some(layer), Some((deck, water))) => parts(layer, deck, water),
+        (Some(layer), Some((deck, water))) => parts_over(layer, deck, water, ditches),
         _ => Vec::new(),
     }
 }
 
+/// The map of the picture: under every bridge that stands over a dry ditch the ground is level with the highest ground on or right round
+/// that bridge, so the deck crosses the ditch instead of dipping into it. Other bridges and maps stay as they are.
+pub fn level_over_ditches(map: &Map, deck: u8, ditches: &[Patch]) -> Option<Map> {
+    let layer = map.terrain()?;
+    let (w, h) = (layer.width() as i32, layer.height() as i32);
+    let is_deck = |x: i32, y: i32| {
+        (0..w).contains(&x) && (0..h).contains(&y) && layer.get(x as u32, y as u32) == Some(deck)
+    };
+    let dry = |x: i32, y: i32| {
+        !is_deck(x, y) && x >= 0 && y >= 0 && ditches.iter().any(|d| d.holds(x as u32, y as u32))
+    };
+    let cell = sf_math::render_bridge::METRES_PER_CELL as usize;
+    let row = map.width() as usize + 1;
+    let mut heights = map.heights().to_vec();
+    let mut done = vec![false; (w * h) as usize];
+    let mut changed = false;
+    for start in 0..w * h {
+        let (x, y) = (start % w, start / w);
+        if done[start as usize] || !is_deck(x, y) {
+            continue;
+        }
+        done[start as usize] = true;
+        let mut bridge = vec![(x, y)];
+        let mut next = 0;
+        while let Some(&(x, y)) = bridge.get(next) {
+            next += 1;
+            for (out, ..) in SIDES {
+                let (nx, ny) = (x + out.0, y + out.1);
+                if is_deck(nx, ny) && !done[(ny * w + nx) as usize] {
+                    done[(ny * w + nx) as usize] = true;
+                    bridge.push((nx, ny));
+                }
+            }
+        }
+        if !bridge
+            .iter()
+            .any(|&(x, y)| SIDES.iter().any(|(o, ..)| dry(x + o.0, y + o.1)))
+        {
+            continue;
+        }
+        // The vertices of a cell and `round` metres round it.
+        let vertices = |(x, y): (i32, i32), round: usize| {
+            let (x0, z0) = (x as usize * cell, y as usize * cell);
+            (z0.saturating_sub(round)..=(z0 + cell + round).min(map.height() as usize)).flat_map(
+                move |z| {
+                    (x0.saturating_sub(round)..=(x0 + cell + round).min(row - 1))
+                        .map(move |x| z * row + x)
+                },
+            )
+        };
+        let top = bridge
+            .iter()
+            .flat_map(|&c| vertices(c, cell))
+            .map(|i| map.heights()[i])
+            .max()?;
+        for i in bridge.iter().flat_map(|&c| vertices(c, 0)) {
+            heights[i] = top;
+        }
+        changed = true;
+    }
+    if !changed {
+        return None;
+    }
+    let level = Map::from_parts(
+        map.width(),
+        map.height(),
+        map.height_scale(),
+        map.materials().to_vec(),
+        heights,
+        map.cells().to_vec(),
+    )
+    .and_then(|m| m.with_terrain(layer.clone(), &TerrainTypes::embedded()));
+    level.ok()
+}
+
 /// Every part of the bridges of `layer`: `deck` is the type of a bridge, `water` that of the water. In the order of the cells.
 pub fn parts(layer: &TerrainLayer, deck: u8, water: u8) -> Vec<Placed> {
+    parts_over(layer, deck, water, &[])
+}
+
+/// [`parts`] with the dry ditches of the map.
+pub fn parts_over(layer: &TerrainLayer, deck: u8, water: u8, ditches: &[Patch]) -> Vec<Placed> {
     let at = |x: i32, y: i32| {
         (x >= 0 && y >= 0)
             .then(|| layer.get(x as u32, y as u32))
             .flatten()
     };
-    let is_section = |x: i32, y: i32, out: (i32, i32)| {
-        at(x, y) == Some(deck) && at(x + out.0, y + out.1) == Some(water)
+    let wet = |x: i32, y: i32| at(x, y) == Some(water);
+    let drop = |x: i32, y: i32| {
+        wet(x, y)
+            || at(x, y).is_some_and(|t| t != deck)
+                && ditches.iter().any(|d| d.holds(x as u32, y as u32))
     };
+    let is_section =
+        |x: i32, y: i32, out: (i32, i32)| at(x, y) == Some(deck) && drop(x + out.0, y + out.1);
     let mut placed = Vec::new();
     for y in 0..layer.height() as i32 {
         for x in 0..layer.width() as i32 {
@@ -201,7 +296,7 @@ pub fn parts(layer: &TerrainLayer, deck: u8, water: u8) -> Vec<Placed> {
                         if way == 1 {
                             put(Part::CornerInner, 1, 0.0);
                         }
-                    } else if at(nx, ny) == Some(water) {
+                    } else if drop(nx, ny) {
                         // The next section stands on another side of this cell; it closes the corner once.
                         if way == 1 {
                             put(Part::CornerOuter, 1, 0.0);
@@ -222,7 +317,7 @@ pub fn parts(layer: &TerrainLayer, deck: u8, water: u8) -> Vec<Placed> {
                     .take_while(|i| is_section(x + i * back.0, y + i * back.1, out))
                     .count();
                 let alone = before == 0 && !is_section(x - back.0, y - back.1, out);
-                if !inner && (before % 2 == 1 || alone) {
+                if !inner && (before % 2 == 1 || alone) && wet(x + out.0, y + out.1) {
                     put(Part::Float, 0, 0.0);
                 }
             }

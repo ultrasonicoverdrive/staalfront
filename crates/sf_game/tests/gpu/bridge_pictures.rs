@@ -105,6 +105,23 @@ const SHOTS: &[Shot] = &[
     shot("shipyard", "m2", "clear_day", 0.12, [206.0, 356.0], YARD),
     shot("corner", "m2", "clear_day", 0.12, [210.0, 337.0], &[]),
     shot("bank", "m2", "clear_day", 0.12, [240.0, 366.0], &[]),
+    shot(
+        "f1_m02_footbridge",
+        "f1_m02",
+        "clear_day",
+        0.06,
+        [180.0, 188.0],
+        &[],
+    ),
+    shot(
+        "f1_m02_footbridge_far",
+        "f1_m02",
+        "clear_day",
+        0.14,
+        [180.0, 188.0],
+        &[],
+    ),
+    shot("m7_ramp", "m7", "clear_day", 0.05, [336.0, 486.0], &[]),
     shot("m7_day_012", "m7", "clear_day", 0.12, M7, &[]),
     shot("m7_day_030", "m7", "clear_day", 0.30, M7, &[]),
     shot("m7_day_060", "m7", "clear_day", 0.60, M7, &[]),
@@ -219,6 +236,39 @@ impl Models {
     }
 }
 
+/// The dry ditches of a map's props file.
+fn ditches(name: &str) -> Vec<sf_data::props::Patch> {
+    let path = assets().join("maps").join(name).join("props.ron");
+    std::fs::read_to_string(path)
+        .map(|t| sf_data::props::PropsFile::from_ron(&t).unwrap().ditches)
+        .unwrap_or_default()
+}
+
+/// The ground as the game hands it to the renderer: level under a dry bridge, the ditch drawn with its mud.
+fn lay_ground(r: &mut Renderer, models: &Models, map: &Map, ditches: &[sf_data::props::Patch]) {
+    r.set_terrain(&sf_game::wear_feed::picture_map(map, ditches, true));
+    if ditches.is_empty() {
+        return;
+    }
+    let cells = map.size_in_cells();
+    let config = sf_sim::WorldConfig::new(1).with_map_size(cells.0, cells.1);
+    let world = sf_game::playfield::make_world(config, map).unwrap();
+    let look = sf_data::decal_look::DecalLook::embedded();
+    let mut feed = sf_game::wear_feed::WearFeed::new(&look.wear, &models.defs);
+    let dressing = sf_game::matchplay::Dressing {
+        ditches: ditches.to_vec(),
+        ..Default::default()
+    };
+    feed.start(map, &dressing);
+    // A frame uploads a few tiles only.
+    let snap = sf_game::sim_snapshot::SimSnapshot::capture(&world);
+    for _ in 0..256 {
+        feed.frame(&snap, &mut |rect, wear, ruts| {
+            r.write_terrain_use_rect(rect, wear, ruts);
+        });
+    }
+}
+
 /// Puts the units of `s` and, with `kit`, its bridges in the picture, and turns the camera to it.
 fn stage(r: &mut Renderer, models: &Models, map: &Map, s: &Shot, kit: bool) {
     let types = sf_data::terrain::TerrainTypes::embedded();
@@ -231,7 +281,8 @@ fn stage(r: &mut Renderer, models: &Models, map: &Map, s: &Shot, kit: bool) {
     );
     inst.set_style_and_models(models.style.clone(), models.set.clone());
     inst.set_height_range(ground.min_height() as f32, ground.max_height() as f32);
-    let mut bridges = sf_game::bridge_view::BridgeBook::new(map, looks.water().unwrap());
+    let mut bridges =
+        sf_game::bridge_view::BridgeBook::new(map, looks.water().unwrap(), &ditches(s.map));
     if kit {
         bridges.add_kit(&mut inst, &assets()).unwrap();
         bridges.update_with(&|c| match c.x {
@@ -308,7 +359,14 @@ fn the_bridges_and_the_banks() {
                 "stairs" => stairs(),
                 name => Map::load(&assets().join("maps").join(name)).unwrap(),
             };
-            r.set_terrain(&m);
+            let ditches = ditches(s.map);
+            let looks = TerrainLooks::embedded();
+            let book = |inst: &mut Instancer| {
+                sf_game::bridge_view::lay_water(&m, looks.water(), inst, &ditches, &assets()).1
+            };
+            let mut inst = Instancer::new(models.placeholders.clone(), (64.0, 64.0));
+            let m = book(&mut inst).level(m.clone(), &ditches);
+            lay_ground(&mut r, &models, &m, &ditches);
             on = s.map;
             map = Some(m);
         }

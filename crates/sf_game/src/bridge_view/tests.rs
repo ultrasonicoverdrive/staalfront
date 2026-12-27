@@ -40,7 +40,7 @@ fn the_bridges_of_the_shipped_maps_are_whole() {
         let name = name.as_str();
         let m =
             Map::load(&assets().join("maps").join(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
-        let placed = BridgeBook::new(&m, &water()).placed;
+        let placed = BridgeBook::new(&m, &water(), &[]).placed;
         let Some(layer) = m.terrain().filter(|l| l.ids().contains(&5)) else {
             assert!(placed.is_empty(), "{name}: no bridge");
             continue;
@@ -92,7 +92,7 @@ fn the_bridges_of_the_shipped_maps_are_whole() {
 /// The parts are ground: no pick, no icon, no growth. In the shroud there is none, in the fog they are as dark as the ground.
 #[test]
 fn the_parts_are_ground_and_hide_in_the_fog() {
-    let mut book = BridgeBook::new(&map("m2"), &water());
+    let mut book = BridgeBook::new(&map("m2"), &water(), &[]);
     book.first_shape = Some(100);
     // The southern bridge is cells 52..60 by 81..84; seen west of 54, explored west of 56.
     book.update_with(&|c| match c.x {
@@ -119,7 +119,7 @@ fn the_parts_are_ground_and_hide_in_the_fog() {
 /// A map without a bridge has no parts and loads no models.
 #[test]
 fn a_map_without_a_bridge_has_none() {
-    let mut book = BridgeBook::new(&map("m1"), &water());
+    let mut book = BridgeBook::new(&map("m1"), &water(), &[]);
     assert!(book.placed().is_empty());
     let mut inst = Instancer::new(sf_render::Style::embedded(), (64.0, 64.0));
     let before = inst.style().shape_count();
@@ -131,7 +131,7 @@ fn a_map_without_a_bridge_has_none() {
 /// The mud before an end of a bridge lies on the land: in the shroud there it is not drawn, though the bridge itself is.
 #[test]
 fn the_mud_at_an_end_shares_the_fog_of_the_land() {
-    let mut book = BridgeBook::new(&map("m2"), &water());
+    let mut book = BridgeBook::new(&map("m2"), &water(), &[]);
     book.first_shape = Some(100);
     // Both bridges of the map are cells 52..60 in x, with land on either side.
     let cheeks = |book: &BridgeBook| {
@@ -159,7 +159,7 @@ fn the_kit_and_the_low_water_come_together() {
     let laid = |name: &str, look: Option<&WaterLook>, root: &Path| {
         let mut inst = instancer();
         let before = inst.style().shape_count();
-        let (bed, book) = lay_water(&map(name), look, &mut inst, root);
+        let (bed, book) = lay_water(&map(name), look, &mut inst, &[], root);
         let shapes = inst.style().shape_count() - before;
         (bed.is_some(), book.stands(), book.placed().len(), shapes)
     };
@@ -182,7 +182,7 @@ fn the_kit_and_the_low_water_come_together() {
 #[test]
 fn the_slots_of_the_parts_are_no_props() {
     let last_prop = crate::looks::PROP_SLOT_BASE + sf_sim::props::MAX_PROPS as u32 - 1;
-    let mut book = BridgeBook::new(&map("m2"), &water());
+    let mut book = BridgeBook::new(&map("m2"), &water(), &[]);
     book.first_shape = Some(100);
     book.update_with(&|_| Visibility::Visible);
     let slots: Vec<u32> = book.motions().iter().map(|m| m.id.index()).collect();
@@ -200,10 +200,31 @@ fn what_the_kit_costs_to_load() {
     let mut inst = instancer();
     let mut ms = || {
         let began = std::time::Instant::now();
-        let mut book = BridgeBook::new(&map("m2"), &water());
+        let mut book = BridgeBook::new(&map("m2"), &water(), &[]);
         book.add_kit(&mut inst, &assets()).unwrap();
         began.elapsed().as_secs_f64() * 1e3
     };
     let (first, again) = (ms(), ms());
     println!("the kit of the bridges: {first:.0} ms, again {again:.0} ms");
+}
+
+/// The footbridge of F1-M02 crosses a dry channel (`ditches` of its props file): the kit stands on it, there is no bed, and the map of the
+/// picture is level under the deck with the lips, while the rest of it does not move.
+#[test]
+fn the_footbridge_of_f1_m02_stands_over_its_dry_channel() {
+    let m = map("f1_m02");
+    let text = std::fs::read_to_string(assets().join("maps/f1_m02/props.ron")).unwrap();
+    let ditches = sf_data::props::PropsFile::from_ron(&text).unwrap().ditches;
+    let (bed, book) = lay_water(&m, Some(&water()), &mut instancer(), &ditches, &assets());
+    assert!(bed.is_none() && book.stands());
+    assert!(book.placed().iter().any(|p| p.part == Part::Side));
+    assert!(book.placed().iter().all(|p| p.part != Part::Float));
+    // Metres (180, 188) is the middle of the deck, (160, 188) the floor of the channel beside it.
+    let level = book.level(m.clone(), &ditches);
+    assert_eq!(m.vertex_height(180, 188), 0.0);
+    assert!((level.vertex_height(180, 188) - 1.2).abs() < 0.01);
+    assert_eq!(level.vertex_height(160, 188), m.vertex_height(160, 188));
+    // Without the ditches there is nothing to stand over.
+    let (bed, book) = lay_water(&m, Some(&water()), &mut instancer(), &[], &assets());
+    assert!(bed.is_none() && !book.stands());
 }

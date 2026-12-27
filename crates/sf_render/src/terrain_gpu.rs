@@ -722,7 +722,10 @@ const NO_SPILL: f32 = -1.0;
 /// `deck_mud` and `deck_foot` of `terrain.wgsl`.
 fn mud_numbers(k: &crate::terrain_look::DeckKit) -> [[f32; 4]; 2] {
     let [r, g, b] = k.mud;
-    [[r, g, b, k.mud_amount], [k.mud_m, k.torn_m, k.soft_m, 0.0]]
+    [
+        [r, g, b, k.mud_amount],
+        [k.mud_m, k.torn_m, k.soft_m, k.rut_dark],
+    ]
 }
 
 /// `rut_band` and `rut_look` of `terrain.wgsl`.

@@ -170,3 +170,10 @@ after every slot a prop can have (`BRIDGE_SLOT_BASE`, `the_slots_of_the_parts_ar
 * A boat that crosses a bridge cell steps up onto the deck.
 * The nine models are read where those of the units are: on the thread of the scene at the start of the game, on the main thread for a scene chosen later, which finds them decoded (`glb::cache`).
 * Cost: the kit takes about 0.5 ms of a GTX 1650 with the camera low over a bridge at 1920 x 1080, 0.04 to 0.4 from the height of the game; the fight bench is in [`water_look.md`](water_look.md) "Cost of the lower water and the kit".
+
+## Dry ditches and wheel tracks
+
+* A cell of a `ditches` patch of the props file beside a bridge counts as the drop, like water: sides, posts and cheeks as usual, no float.
+* Under such a bridge the ground of the picture is level with the highest ground on or one cell round it (`sf_render::bridge::level_over_ditches`), only when the kit stands. The simulation keeps its own heights.
+* Under the kit on a low bed two ragged wheel tracks run along the deck, `kit.rut_dark` dark within about 2 m of an end on land and half of that further on. A bridge over a dry ditch has no bed and so no tracks.
+* Known gap: the straight edge of the ramp on `m7` is mostly the cheek models, which this change does not touch.
