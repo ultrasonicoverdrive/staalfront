@@ -53,6 +53,19 @@
         // The guns hang down to the deck, the turret turned a little to either side.
         barrel_droop: (drop: (10, 13), yaw: (8, 24)),
     ),
+    // The time stages of a vehicle wreck (WP11.12n-7): worked out from how long it has lain, in permille of its
+    // lifetime (sim.ron `wreck_ticks`), so a paused game, a replay and a loaded game show the same stage. `blast_to`,
+    // `fierce_to` and `smoulder_to` are where the blast, the fierce fire and the smouldering end; after that the wreck
+    // is cold. They must rise and stay under 1000, and follow the `life` of `flames.wreck` in sprites.ron: the fire is
+    // full to `at: 0.3` (fierce_to) and gone from `at: 0.65` (smoulder_to). `dim` is the share of its light the model
+    // shows in each stage (0.2 to 1): darkest while it burns, the rust showing lighter as it goes cold. Only vehicle
+    // wrecks have stages; rubble has the fall of collapse below. A vehicle wreck stays solid to its last tick.
+    stages: (
+        blast_to: 50,
+        fierce_to: 300,
+        smoulder_to: 650,
+        dim: (blast: 0.55, fierce: 0.62, smoulder: 0.80, cold: 1.0),
+    ),
     // The rubble models by footprint (cells wide, cells deep): the broken buildings of set v6 (WP11.14l-1 up
     // to 2 x 3, WP11.14l-2 the large ones). A structure of another
     // footprint takes the nearest by area (the smaller on a tie), scaled to fit its footprint.

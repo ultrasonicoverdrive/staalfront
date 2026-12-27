@@ -31,8 +31,9 @@
     apron: (min_cells: 6, margin_m: 1.2, opacity: 0.50),
     // A scorch mark where a unit or structure is destroyed: its size is the body's longer side times
     // `size_factor`, kept between `min_m` and `max_m`; a body smaller than `min_body_m` leaves none.
-    // The mark lives `lifetime_s` and fades over its last `fade_s`.
-    scorch: (min_body_m: 1.5, size_factor: 1.3, min_m: 2.0, max_m: 7.0, opacity: 0.90, lifetime_s: 90.0, fade_s: 25.0),
+    // `wreck_size_factor` replaces `size_factor` under a vehicle that leaves a wreck, so the burnt ground reaches out past the hull.
+    // The mark lives `lifetime_s` and fades over its last `fade_s`; it must outlast a vehicle wreck (sim.ron `wreck_ticks`).
+    scorch: (min_body_m: 1.5, size_factor: 1.3, wreck_size_factor: 1.7, min_m: 2.0, max_m: 7.0, opacity: 0.90, lifetime_s: 90.0, fade_s: 25.0),
     // A crater where a splash goes off (the weapon's splash radius at least `min_splash_m`) or a
     // structure is destroyed (`structure_m` across): size is the splash radius times `size_factor`,
     // kept between `min_m` and `max_m`.

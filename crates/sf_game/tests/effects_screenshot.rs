@@ -994,3 +994,107 @@ fn what_the_effects_cost() {
         w - n
     );
 }
+
+/// WP11.12n-7: the first vehicle wreck of the fight at its four time stages, with the fire and smoke of the sprites and
+/// its scorch mark, as the runner draws them. `SF_SAVE_SHOTS=<dir>`, `--ignored`.
+#[test]
+#[ignore = "writes pictures only; run with SF_SAVE_SHOTS=<dir> and --ignored"]
+fn a_wreck_at_its_four_time_stages() {
+    use sf_game::fx::DrawnAnchors;
+    use sf_game::wreck_looks::{WreckStage, stage_of};
+    let mut scene = Scene::new();
+    let mut r = renderer(&scene.map);
+    let sheet = sf_render::sprite::SpriteSheet::load(&assets()).expect("the effect sprites");
+    r.set_sprite_sheet(Some(&sheet)).expect("the sheet uploads");
+    let table = sf_data::sprite_table::SpriteTable::embedded();
+    let book =
+        sf_game::fx::SpriteBook::new(&table, &sheet.entries, &scene.defs).expect("the sprite book");
+    let mut fx = FxPlayer::embedded();
+    fx.set_sprites(Some(book));
+    let look = sf_data::decal_look::DecalLook::embedded();
+    let (atlas, _) = sf_render::decal::DecalAtlas::load(&look, &assets());
+    r.set_decal_atlas(&atlas).expect("the decal atlas uploads");
+    let mut decals = sf_game::decal_feed::DecalFeed::new(&look, &atlas);
+    scene.cast();
+    let ground = scene.ground.clone();
+    let shots = [
+        (15, "blast", WreckStage::Blast),
+        (120, "fierce_fire", WreckStage::FierceFire),
+        (300, "smoulder", WreckStage::Smoulder),
+        (500, "cold", WreckStage::Cold),
+    ];
+    let mut next = 0;
+    let mut watched = None;
+    let mut cam = None;
+    let mut events = Vec::new();
+    for _ in 0..6000 {
+        scene.world.step();
+        events.clear();
+        record(&scene.world, &mut events);
+        let snap = SimSnapshot::capture(&scene.world);
+        scene.sync();
+        if watched.is_none()
+            && let Some(w) = snap.wrecks().iter().find(|w| w.footprint.is_none())
+        {
+            watched = Some(*w);
+            cam = Some(scene.camera(0.06, vec2_cells_to_metres(w.pos)));
+            // The winners drive off, so none of them parks on the wreck.
+            let tank = scene.kind("light_tank");
+            let ids: Vec<_> = scene
+                .world
+                .snapshot()
+                .iter()
+                .filter(|v| v.kind == tank && v.owner == PlayerId(MERIDIAN))
+                .map(|v| v.id)
+                .collect();
+            let tick = scene.world.tick();
+            let order = sf_sim::Order::Move(Vec2::from_ints(8, 8));
+            let away = Command::Order {
+                ids,
+                order,
+                queued: false,
+            };
+            scene
+                .world
+                .schedule(tick, PlayerId(MERIDIAN), away)
+                .unwrap();
+        }
+        let Some(cam) = cam.as_ref() else {
+            continue;
+        };
+        let (blend, f) = scene.zoom_of(cam);
+        let anchors = DrawnAnchors {
+            instancer: &scene.instancer,
+            ground: &*ground,
+            first_wreck_slot: sf_game::looks::first_wreck_slot(&snap),
+        };
+        fx.push_events(&events);
+        let instances = fx.frame_with(&snap, &*ground, &anchors, &f).to_vec();
+        let now = snap.tick().0 as f64 / 20.0;
+        let live = decals.frame(&snap, &*ground, &events, 1.0, now, &|_| false, None);
+        r.set_decals(live);
+        let first = watched.expect("set with the camera");
+        let Some(w) = snap
+            .wrecks()
+            .iter()
+            .find(|w| w.born == first.born && w.pos == first.pos)
+        else {
+            break;
+        };
+        let (age, name, stage) = shots[next];
+        if w.lifetime - w.ticks_left >= age {
+            assert_eq!(stage_of(w), stage, "age {age}");
+            r.set_effects(&instances);
+            let (sprites, lights) = fx.sprites_and_lights();
+            r.set_sprites(sprites);
+            r.set_fx_lights(lights);
+            let img = scene.shoot_at(&mut r, cam, blend, 1.0);
+            save(&format!("wreck_{name}_t{:04}.png", snap.tick().0), &img);
+            next += 1;
+            if next == shots.len() {
+                break;
+            }
+        }
+    }
+    assert_eq!(next, shots.len(), "all four stages were photographed");
+}
