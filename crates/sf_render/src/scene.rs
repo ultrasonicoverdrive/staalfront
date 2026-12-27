@@ -74,6 +74,19 @@ pub struct Lighting {
     pub team_saturation: f32,
     /// Brightness factor of the team colour in the world.
     pub team_value: f32,
+    /// The light a lit window pane adds, linear RGB (WP11.11r); zero = dark glass.
+    pub window_glow: Vec3,
+    /// The share of window panes that are lit, 0..=1.
+    pub window_share: f32,
+    /// Half width of the dark mullions across an opening without a painted frame, as a share of the pane.
+    pub window_bar: f32,
+    /// How much of such an opening's light is gone at its foot, 0..=1.
+    pub window_falloff: f32,
+    /// The factor on the glow in such an opening.
+    pub window_opening: f32,
+    /// The distance of its uprights from the sides and the height of its crossbar, shares of the pane.
+    pub window_upright: f32,
+    pub window_transom: f32,
 }
 
 impl Default for Lighting {
@@ -85,6 +98,13 @@ impl Default for Lighting {
             ambient_ground: Vec3::new(0.22, 0.25, 0.30),
             team_saturation: 1.0,
             team_value: 1.0,
+            window_glow: Vec3::ZERO,
+            window_share: 0.0,
+            window_bar: 0.0,
+            window_falloff: 0.0,
+            window_opening: 0.0,
+            window_upright: 0.0,
+            window_transom: 0.0,
         }
     }
 }
@@ -99,6 +119,13 @@ impl Lighting {
             ambient_ground: Vec3::from_array(p.ground),
             team_saturation: p.team_saturation,
             team_value: p.team_value,
+            window_glow: p.windows.map_or(Vec3::ZERO, |w| Vec3::from_array(w.glow)),
+            window_share: p.windows.map_or(0.0, |w| w.share),
+            window_bar: p.windows.map_or(0.0, |w| w.bar),
+            window_falloff: p.windows.map_or(0.0, |w| w.falloff),
+            window_opening: p.windows.map_or(0.0, |w| w.opening),
+            window_upright: p.windows.map_or(0.0, |w| w.upright),
+            window_transom: p.windows.map_or(0.0, |w| w.transom),
         }
     }
 
@@ -299,7 +326,8 @@ pub struct Globals {
     /// The surface look (WP11.11h, [`crate::surface::surface_fields`]): normal strength, sun specular,
     /// ambient specular, roughness floor.
     pub surface: [f32; 4],
-    /// x: the specular anti-aliasing share; the rest is zero.
+    /// x: the specular anti-aliasing share; y, z, w: the glow factor, upright and crossbar of a window
+    /// opening without a painted frame (WP11.11r).
     pub surface2: [f32; 4],
     /// The sun shadow on the ground (WP11.18a): x strength, y radius of the disc filter in texels, z 1 when the
     /// ground has numbers of its own (0 = the shaders take `shadow` for it), w 0.
@@ -311,11 +339,19 @@ impl Globals {
         let to_light = (-lighting.direction).normalize_or_zero();
         Self {
             view_proj: view_proj.to_cols_array_2d(),
-            light_dir: to_light.extend(0.0).to_array(),
-            light_color: lighting.color.extend(0.0).to_array(),
-            ambient: lighting.ambient.extend(0.0).to_array(),
-            ambient_ground: lighting.ambient_ground.extend(0.0).to_array(),
-            team: [lighting.team_saturation, lighting.team_value, 0.0, 0.0],
+            light_dir: to_light.extend(lighting.window_falloff).to_array(),
+            light_color: lighting.color.extend(lighting.window_glow.x).to_array(),
+            ambient: lighting.ambient.extend(lighting.window_glow.y).to_array(),
+            ambient_ground: lighting
+                .ambient_ground
+                .extend(lighting.window_glow.z)
+                .to_array(),
+            team: [
+                lighting.team_saturation,
+                lighting.team_value,
+                lighting.window_share,
+                lighting.window_bar,
+            ],
             shadow_view_proj: Mat4::IDENTITY.to_cols_array_2d(),
             shadow: [0.0; 4],
             wind: [0.0; 4],
@@ -323,7 +359,12 @@ impl Globals {
             wind3: [0.0; 4],
             eye: [0.0; 4],
             surface: [0.0; 4],
-            surface2: [0.0; 4],
+            surface2: [
+                0.0,
+                lighting.window_opening,
+                lighting.window_upright,
+                lighting.window_transom,
+            ],
             shadow2: [0.0; 4],
         }
     }
@@ -340,6 +381,18 @@ mod tests {
         let ndc = clip.truncate() / clip.w;
         assert!(ndc.x.abs() < 1.0 && ndc.y.abs() < 1.0);
         assert!((0.0..1.0).contains(&ndc.z));
+    }
+
+    #[test]
+    fn the_window_glow_of_the_dusk_preset_reaches_the_globals() {
+        let look = sf_data::light_look::LightLook::embedded();
+        let dusk = look.preset("dusk").expect("dusk");
+        let g = Globals::new(Mat4::IDENTITY, &Lighting::from_params(&dusk.light));
+        let glow = [g.light_color[3], g.ambient[3], g.ambient_ground[3]];
+        assert_eq!(glow, [0.72, 0.38, 0.10]);
+        assert_eq!(g.team[2..], [0.65, 0.03]);
+        assert_eq!(g.light_dir[3], 0.7);
+        assert_eq!(g.surface2[1..], [0.17, 0.33, 0.68]);
     }
 
     #[test]

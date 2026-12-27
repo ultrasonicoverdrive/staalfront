@@ -438,6 +438,10 @@ fn a_structure_seen_and_then_left_behind_becomes_a_ghost_and_is_removed_when_see
     // A ghost is a structure: at the farthest zoom it is drawn at the structure scale (1.6, zoom fix
     // round 4), not at the units' 2.5, through the real instancer.
     assert!(ghost_motion.is_structure());
+    assert!(
+        ghost_motion.dark_windows(),
+        "a remembered building is not lit"
+    );
     let style = crate::looks::with_wreck_colour(Style::embedded().scaled(3.0));
     assert_eq!(
         crate::drawn_scale_at_zoom_one(&style, *ghost_motion, W as f32 * 4.0),

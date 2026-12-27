@@ -2594,7 +2594,9 @@ pub fn load_pack(config: &str, name: &str, assets: &Path) -> Result<LoadedPack, 
             GlbError::Io(e) => GlbError::Io(e),
             other => GlbError::Invalid(format!("{}: {other}", path.display())),
         })?;
-        models.push((*model).clone());
+        let mut model = (*model).clone();
+        crate::windows::mark_file(&mut model, &format!("{}/{}", spec.dir, m.file));
+        models.push(model);
     }
     let set = model_set_with(&models, |i| spec.lod_px_of(&spec.models[i].file))
         .map_err(|e| GlbError::Invalid(format!("pack {name}: {e}")))?;
@@ -2660,6 +2662,9 @@ pub fn load_pack_model_in(
         GlbError::Io(e) => GlbError::Io(e),
         other => GlbError::Invalid(format!("{}: {other}", file.display())),
     })?;
+    let mut marked = (*model).clone();
+    crate::windows::mark_file(&mut marked, path);
+    let model = std::sync::Arc::new(marked);
     let model = match fit {
         Some((x, z)) => {
             let b = bounds_of(&model);

@@ -475,6 +475,46 @@ fn a_flash_shows_little_by_day_and_more_at_dusk() {
     }
 }
 
+#[test]
+fn only_the_dusk_presets_light_the_windows() {
+    let look = LightLook::embedded();
+    let window = |glow| WindowGlow {
+        glow,
+        share: 0.65,
+        bar: 0.03,
+        falloff: 0.7,
+        opening: 0.17,
+        upright: 0.33,
+        transom: 0.68,
+    };
+    for p in &look.presets {
+        let want = match p.name.as_str() {
+            "dusk" => Some(window([0.72, 0.38, 0.10])),
+            "low_dusk" => Some(window([0.90, 0.47, 0.12])),
+            _ => None,
+        };
+        assert_eq!(p.light.windows, want, "{}", p.name);
+    }
+    let ok = window([1.0, 1.0, 1.0]);
+    let mut bad = look.presets[0].light;
+    type Spoil = fn(&mut WindowGlow);
+    let cases: [(Spoil, &str); 7] = [
+        (|w| w.glow[0] = 5.0, "windows.glow[0]"),
+        (|w| w.share = 1.5, "windows.share"),
+        (|w| w.bar = 0.3, "windows.bar"),
+        (|w| w.falloff = 1.5, "windows.falloff"),
+        (|w| w.opening = 1.5, "windows.opening"),
+        (|w| w.upright = 0.6, "windows.upright"),
+        (|w| w.transom = 1.5, "windows.transom"),
+    ];
+    for (spoil, name) in cases {
+        let mut w = ok;
+        spoil(&mut w);
+        bad.windows = Some(w);
+        assert!(bad.check().unwrap_err().contains(name), "{name}");
+    }
+}
+
 /// The staged light of the start menu (WP11.17d): pinned, and no game resolves it.
 #[test]
 fn the_menu_light_is_staged_and_pinned() {
