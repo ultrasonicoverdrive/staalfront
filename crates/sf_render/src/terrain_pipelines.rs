@@ -191,8 +191,8 @@ pub(crate) struct Key {
 }
 
 /// A pipeline's thread waits for a message on its gate before it starts, so a GPU test can hold it back; a gate whose sender
-/// is dropped makes the thread panic. `[plain, full, water]`.
-pub type Gates = [Option<Receiver<()>>; 3];
+/// is dropped makes the thread panic. `[plain, full, water, decal]`.
+pub type Gates = [Option<Receiver<()>>; 4];
 
 pub(crate) struct TerrainPipelines {
     /// The layout of group 1, shared with every terrain and with what draws on it (decals, tufts).
@@ -285,11 +285,15 @@ impl TerrainPipelines {
                 self.left.extend(slot.empty());
             }
         }
+        let [plain_gate, full_gate, water_gate, decal_gate] = gates;
         if matches!(self.decal, Slot::Empty) {
             let device = device.clone();
             let layout = self.decal_pipeline_layout.clone();
             let (format, depth) = self.formats;
             self.decal = Slot::start("decal pipeline", self.join, move || {
+                if let Some(gate) = decal_gate {
+                    gate.recv().expect("the gate of the pipeline was dropped");
+                }
                 let _lap = crate::gpu::Lap::new("decal pipeline");
                 crate::decal::build_pipeline(
                     &device,
@@ -302,7 +306,6 @@ impl TerrainPipelines {
                 .unwrap_or_else(|e| panic!("embedded shader decal.wgsl is invalid: {e}"))
             });
         }
-        let [plain_gate, full_gate, water_gate] = gates;
         let ground = |waterside| {
             Some(ShaderCode {
                 photo: key.photo,
