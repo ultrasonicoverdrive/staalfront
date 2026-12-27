@@ -1291,7 +1291,8 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
     // WP11.14s1: twelve more for the two shipyards.
     // WP11.14b1: six more for the Veyran bunker.
     // WP11.14t1: eighteen more for the two towers and the decoy.
-    assert_eq!(written.len(), 120);
+    // WP11.14t2: twelve more for the two advanced defences.
+    assert_eq!(written.len(), 132);
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/set_v6");
     for (name, bytes) in &written[24..] {
         let committed = std::fs::read(dir.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -1742,6 +1743,12 @@ fn the_l6_numbers_are_these_and_checked() {
 #[test]
 fn the_committed_ruin_files_are_what_a_fresh_run_writes_and_are_pinned() {
     const PINS: [(&str, usize, u64); 40] = [
+        ("meridian_advanced_defences_ruin.glb", 228952, 11944676909795531130),
+        (
+            "meridian_advanced_defences_ruin_basecolor.png",
+            706981,
+            7198919142003953142,
+        ),
         ("meridian_barracks_ruin.glb", 716_404, 0x55b8_d4b1_d59d_666e),
         (
             "meridian_barracks_ruin_basecolor.png",
@@ -1821,6 +1828,12 @@ fn the_committed_ruin_files_are_what_a_fresh_run_writes_and_are_pinned() {
             "meridian_vehicle_factory_ruin_basecolor.png",
             1_027_836,
             0x69c7_a182_9fee_0c8e,
+        ),
+        ("veyran_advanced_defences_ruin.glb", 228940, 4819856107373689552),
+        (
+            "veyran_advanced_defences_ruin_basecolor.png",
+            693369,
+            14828193697193362253,
         ),
         ("veyran_barracks_ruin.glb", 687580, 0x4793e9a3827c3646),
         (
