@@ -103,7 +103,7 @@ fn bay(cx: &Ctx, s: Skin) -> (Mesh, Vec<(P, i32)>) {
     m.add(flat((x0 + t, z0 + t, x1, z1 - t), APRON + 20, s.void, 1200));
     // Sloped buttresses at the mouth and along the front wall.
     let tall = h * 9 / 10;
-    for z in [z0, z1 - t] {
+    for z in [z0, z1 - t].into_iter().filter(|_| cx.wear < 2 || lod < 2) {
         m.add(prism(
             &[(x1, z), (x1 + 550, z), (x1 + 550, z + t), (x1, z + t)],
             0,
@@ -218,6 +218,20 @@ pub fn build(cx: &Ctx) -> Built {
         wear: cx.wear,
         bare: cx.bare,
     };
+    // Heavily damaged, the halls take the far level's plain shell from the middle level on (triangle budget: the
+    // breaking cuts every detail into many pieces).
+    let shell = &Ctx {
+        lod: if cx.wear >= 2 && lod.0 == 1 {
+            crate::kit::Lod(2)
+        } else {
+            lod
+        },
+        k: sharp.k,
+        c: sharp.c,
+        pal: sharp.pal,
+        wear: sharp.wear,
+        bare: sharp.bare,
+    };
     // ---- The crusher hall with the dock.
     let (hall, hall_scars) = bay(sharp, s);
     body.add(hall);
@@ -226,7 +240,7 @@ pub fn build(cx: &Ctx) -> Built {
     if !cx.bare {
         let t = p.bay_wall_mm;
         for (i, &(x, z, r, h)) in p.ore_mm.iter().enumerate() {
-            if lod.0 >= 2 && i > 1 {
+            if lod.0 >= 2 && i > usize::from(cx.wear < 2) {
                 continue;
             }
             body.add(crate::stages::chunk(
@@ -332,7 +346,7 @@ pub fn build(cx: &Ctx) -> Built {
     let far = lod.0 >= 2 && !cx.bare;
     if lod.0 < 2 {
         body.add(concrete_hall(
-            sharp,
+            shell,
             hall_skin,
             p.plant_mm,
             ph,
@@ -457,7 +471,7 @@ pub fn build(cx: &Ctx) -> Built {
     let far = lod.0 >= 2 && !cx.bare;
     if lod.0 < 2 {
         body.add(concrete_hall(
-            sharp,
+            shell,
             hall_skin,
             p.wing_mm,
             wh,

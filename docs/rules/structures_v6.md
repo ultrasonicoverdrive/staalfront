@@ -545,6 +545,7 @@ probes themselves are in neither the set nor the game. Numbers: `veyran` of
 - Named points of the finished working building (empty nodes, pinned by `the_veyran_refinery_names_its_points`; model mm, y up):
   `fx_chimney_0` (-4000, 8300, 5600), `fx_steam_0` (-1600, 5150, 4000), `light_flood_0` (5000, 2980, -400), `light_flood_1` (-4600, 2980, 7300), `light_door` (3500, 2800, 2000).
 - Damaged holes the roofs, tears a hole in one silo with ore at its foot, hangs the belt and breaks windows; heavily damaged opens the roofs, tears that silo open (`fx_smoke_silo_1`), drops the conveyor and takes one floodlight.
+- Triangle budget, heavily damaged: from the middle level on the plant and wing take the far level's plain shell; at the far level the dock mouth has no buttresses and one ore heap; at the near level the bay has one ore lump less.
 
 ## The Veyran barracks (WP11.14v2)
 
