@@ -12,9 +12,9 @@ Alert (when each Red Alert line plays there has not been checked).
   spread), exactly like the unit voices. A mapped name whose file is not found, and the one event with no Red Alert
   line, play our own line.
 
-## 1. The 19 events
+## 1. The 20 events
 
-All 19 are raised. For each, the moment, found in the data the game already has, only for the **local player**
+All 20 are raised (`announce.refused`, WP11.2e, is a tone, not a spoken line: section 1a). For each, the moment, found in the data the game already has, only for the **local player**
 (`commands::LOCAL_PLAYER`; `Facts::read` looks at the entities it owns, the shown deaths are filtered on the owner,
 the refusals on the sender).
 
@@ -58,6 +58,18 @@ Notes on the moments:
   `BuildStructure`, the simulation says no, the refusal of the local player (and only of the local player) is announced. It is
   read from `SimHandle::rejected_builds`, the same list as the notice strip.
 * **Draw.** When the last players fall in the same tick nobody has won (`match.md`): no victory and no defeat line.
+
+### 1a. A refused queue command (WP11.2e)
+
+`announce.refused` is raised, and a line stands in the top notice strip, when a queue command of the local player is
+refused because the queue is full (`ProductionError::QueueFull`) or there is nothing to cancel (`NothingToCancel`).
+Nothing to cancel is mostly seen by the game itself, which then sends no command: a right click on a unit of the sidebar
+with nothing queued, or the cancel key / button with an empty queue. Refusals of the simulation come through
+`SimHandle::rejected_production`. Other refusal reasons and `SetRally` stay silent. The words and their time
+(`refused` in `production_look.ron`: "Queue full", "Nothing to cancel", 4000 ms) are checked at load. The signal is our own
+two-tone file `audio/sfx/announce_refused.wav` (660 Hz then 440 Hz, `tools/sf_sound_gen`), bank volume 0.45, no Red Alert
+line, priority 4, repeat gap 2 s, on the shared voice channel. Only a match makes the sound (and not in the settling time);
+the line shows in every scene and, while it stands, takes the place of the save/load line. Code: `queue_notice.rs`.
 
 Not announced because the game has no such moment, and no sim state was invented for them: see section 6.
 

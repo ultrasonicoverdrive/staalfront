@@ -95,7 +95,7 @@ fn said(prev: &Facts, now: &Facts) -> Vec<Announcement> {
 
 /// The events are the sound events of the bank, as literals, in this order: a renumbering or a rename fails.
 #[test]
-fn the_19_events_are_pinned() {
+fn the_20_events_are_pinned() {
     let names: Vec<&str> = Announcement::ALL.iter().map(|a| a.event()).collect();
     assert_eq!(
         names,
@@ -119,16 +119,17 @@ fn the_19_events_are_pinned() {
             "announce.defeat",
             "announce.structure_sold",
             "announce.repairing",
+            "announce.refused",
         ]
     );
 }
 
-/// One voice at a time covers the unit voices of both sides and the announcements: the 25 names `busy` asks about
+/// One voice at a time covers the unit voices of both sides and the announcements: the 26 names `busy` asks about
 /// (WP11.2d: the three Veyran events joined the three Meridian ones).
 #[test]
 fn the_voice_channel_holds_the_unit_voices_and_every_announcement() {
     let c = voice_channel();
-    assert_eq!(c.len(), 25);
+    assert_eq!(c.len(), 26);
     assert_eq!(&c[..3], ["unit.select", "unit.move", "unit.attack"]);
     assert_eq!(
         &c[3..6],
@@ -152,7 +153,27 @@ fn the_shipped_config_and_bank_know_every_event() {
         assert!(c.events.contains_key(a.event()), "{}: no rule", a.event());
         assert!(audio.has_sound(a.event()), "{}: no sound", a.event());
     }
-    assert_eq!(c.events.len(), 19);
+    assert_eq!(c.events.len(), 20);
+}
+
+/// WP11.2e: the signal of a refused queue command, as literals: the shipped bank entry and its file.
+#[test]
+fn the_refusal_signal_is_the_two_tone_file_of_the_shipped_bank() {
+    let mut audio = AudioSystem::silent(assets());
+    audio.set_trace(true);
+    let def = audio.bank().get("announce.refused").unwrap().clone();
+    assert_eq!(
+        def.files().collect::<Vec<_>>(),
+        ["audio/sfx/announce_refused.wav"]
+    );
+    assert_eq!(def.category, sf_audio::Category::Voice);
+    assert_eq!((def.volume, def.max_instances), (0.45, 1));
+    AnnounceOut::play(&mut audio, "announce.refused");
+    let t = audio.take_trace().pop().unwrap();
+    assert_eq!(
+        (t.file.as_str(), t.gain),
+        ("audio/sfx/announce_refused.wav", 0.45)
+    );
 }
 
 // ---- the moments -------------------------------------------------------------------------------------

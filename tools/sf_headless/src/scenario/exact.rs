@@ -165,6 +165,9 @@ pub enum ExactCommand {
     Sell {
         structure: (u32, u32),
     },
+    CancelStructure {
+        structure: (u32, u32),
+    },
     Order {
         ids: Vec<(u32, u32)>,
         order: ExactOrder,
@@ -262,6 +265,9 @@ impl ExactCommand {
             Command::Sell { structure } => ExactCommand::Sell {
                 structure: id(*structure),
             },
+            Command::CancelStructure { structure } => ExactCommand::CancelStructure {
+                structure: id(*structure),
+            },
             Command::Order {
                 ids: list,
                 order,
@@ -341,6 +347,9 @@ impl ExactCommand {
                 on: *on,
             },
             ExactCommand::Sell { structure } => Command::Sell {
+                structure: entity(*structure),
+            },
+            ExactCommand::CancelStructure { structure } => Command::CancelStructure {
                 structure: entity(*structure),
             },
             ExactCommand::Order { ids, order, queued } => Command::Order {

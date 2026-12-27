@@ -1100,7 +1100,7 @@ impl World {
 
     /// Gives `n` credits back to `player` (a cancelled unit): into the store, whatever its
     /// capacity, and off the statistic of what was spent.
-    fn refund(&mut self, player: PlayerId, n: u64) {
+    pub(crate) fn refund(&mut self, player: PlayerId, n: u64) {
         if let (Some(money), Some(harvest)) = (&mut self.money, self.harvest.as_deref_mut()) {
             harvest.refund(player, n);
             if let Ok(k) = money.spent.binary_search_by_key(&player, |&(p, _)| p) {

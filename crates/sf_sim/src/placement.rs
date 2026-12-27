@@ -466,7 +466,10 @@ impl World {
                 return self.apply_production(player, command);
             }
             // Repair and sale (WP6.6) need to know who sent them too.
-            if matches!(command, Command::Repair { .. } | Command::Sell { .. }) {
+            if matches!(
+                command,
+                Command::Repair { .. } | Command::Sell { .. } | Command::CancelStructure { .. }
+            ) {
                 return self.apply_repair(player, command);
             }
             return self.apply(command);

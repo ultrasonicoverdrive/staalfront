@@ -6269,7 +6269,7 @@ A stepped concrete keep with sloped buttresses, a closed control cab, a garage w
 ### WP11.14v4 note: the Veyran vehicle factory (27-12-2026, `wp/11.14v4-veyran-factory`)
 
 * The fourth Veyran structure in the set and the game, all states and a cold ruin: a long assembly hall with a closed mansard roof and four leaning concrete frames, gate on +x under a canopy, an open south door for the camera, a parts annex, a crane yard. Recipe `v6/structures/veyran_factory.rs`, numbers `veyran_factory` of `structures_v6.ron`; rules in `docs/rules/structures_v6.md`.
-* Gaps: small detail offsets (roof fittings, yard pieces) are literals in the recipe; the sim lets vehicles out on +x (`exit_side: PosX`), which the game camera does not face, so the open south door is for show only; no run of the game itself. As of `tools/sf_model_gen/src/v6/structures/mod.rs::SET` (after `WP11.14v5` and `WP11.14v6`), six Veyran structures are in set v6 (power plant, barracks, refinery, construction center, vehicle factory, radar); only the ore silo remains in set v5.
+* Gaps: small detail offsets (roof fittings, yard pieces) are literals in the recipe; the sim lets vehicles out on +x (`exit_side: PosX`), which the game camera does not face, so the open south door is for show only; no run of the game itself. As of `tools/sf_model_gen/src/v6/structures/mod.rs::SET` (after `WP11.14v5` and `WP11.14v6`), six Veyran structures are in set v6 (power plant, barracks, refinery, construction center, vehicle factory, radar); only the ore silo remains in set v5. Since WP11.14v7 (#415) the ore silo is in set v6 too: all seven Veyran structures of `SET`.
 
 ### WP11.14v8 note: Veyran power plant and barracks polish (`wp/11.14v8-veyran-v1v2-polish`)
 

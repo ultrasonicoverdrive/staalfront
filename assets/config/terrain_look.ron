@@ -242,6 +242,12 @@
             half_min_m: 0.5, half_max_m: 0.95, width: 0.6, low_pull: 0.35,
             tint: (0.35, 0.31, 0.30), roughness: 0.10, sheen: (4.90, 4.60, 4.10), rim: 0.80,
         ),
+        // Standing water in a ditch (WP12.9-8): the colours (linear) of the water over the mud and of the patches of silt and
+        // scum in it, the slope of its ripples, and the share of a puddle's sky it mirrors.
+        standing: (
+            deep: (0.022, 0.028, 0.012), silt: (0.095, 0.064, 0.020), scum: (0.060, 0.085, 0.020),
+            ripple: 0.20, sheen: 0.35,
+        ),
         // Ruts in the open ground where vehicles really drove (WP11.18c4): the gauge of the roads, so that a track runs
         // on from one. How deep they are is in the wear map (decal_look.ron `wear.rut`).
         ruts: (

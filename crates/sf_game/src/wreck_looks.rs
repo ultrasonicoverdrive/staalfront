@@ -558,6 +558,13 @@ mod tests {
         want.push(("radar", Faction::Veyran, veyran_radar));
         let veyran_silo = "set_v6/veyran_ore_silo_ruin.glb".to_owned();
         want.push(("ore_silo", Faction::Veyran, veyran_silo));
+        // WP12.9-10: the relay mast's own rubble, for both roles and both sides.
+        for unit in ["relay_transmitter", "guarded_transmitter"] {
+            for faction in [Faction::Meridian, Faction::Veyran] {
+                let model = "set_v5/neutral_relay_transmitter_rubble.glb".to_owned();
+                want.push((unit, faction, model));
+            }
+        }
         for (faction, side) in [(Faction::Meridian, "meridian"), (Faction::Veyran, "veyran")] {
             want.push((
                 "shipyard",

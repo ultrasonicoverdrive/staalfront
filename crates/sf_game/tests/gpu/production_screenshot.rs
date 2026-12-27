@@ -334,7 +334,7 @@ fn panel_count(img: &Rgba8, c: (u8, u8, u8, u8), tol: i32) -> usize {
 
 #[test]
 fn the_bars_the_flags_and_the_readout_follow_the_queues() {
-    let look = *production_view::shipped_look();
+    let look = production_view::shipped_look().clone();
     let mut scene = Scene::new();
     let mut r = renderer(&scene.map);
     let cam = scene.camera(0.34, (89.0, 86.0));
@@ -513,7 +513,7 @@ fn map_count(img: &Rgba8, c: (u8, u8, u8, u8), tol: i32) -> usize {
 
 #[test]
 fn the_rally_line_runs_from_the_exit_to_the_flag_while_the_factory_is_selected() {
-    let look = *production_view::shipped_look();
+    let look = production_view::shipped_look().clone();
     let mut scene = Scene::new();
     let mut r = renderer(&scene.map);
     let cam = scene.camera(0.34, (91.0, 91.0));

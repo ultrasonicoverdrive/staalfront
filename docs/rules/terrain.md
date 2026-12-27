@@ -310,6 +310,10 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
     (`the_wet_places_stay_few`). Each is two pools that run together, with a torn outline and more of the sky on the side of the sun (WP11.18c4). No rain falls.
   * **The road** has soaked stretches where its slow noise is low: both ruts dark, the lower one with brown water in pieces, water in the low places of the strip, stones standing out of it. It takes
     at most 4 % of any 16 m, also on crossings and yards (`standing_water_on_roads_stays_few`). Mud is dragged in from its sides. `lanes.lift` makes the dry road lighter by what these take.
+    Where the road loses its one direction (a crossing), the share of open ground that holds water comes in over `left` 0 to 0.35 (the strip and ruts
+    fade over 0.05 to 0.3, the same middle), so the water has no hard edge there (WP11.18d; not yet judged in a picture).
+  * **Standing water in a ditch** takes its colours and numbers from `splat.standing` (`deep`, `silt`, `scum`, `ripple`, `sheen`, each 0 to 1;
+    `the_shipped_splat_look_is_pinned`, `splat_look_validation_rejects_bad_values_and_names`). The wear it starts at stays in `terrain.wgsl` (`STANDING_FROM`).
   * **Rock** has seams of dark damp earth where its slow noise is in the middle, with moss on one side; `seams.lift` keeps the mean.
     Where two patches of the tile meet in a seam, a slab that lies in one of them stays whole (`a_slab_in_a_seam_stays_whole_where_patches_meet`); the sides of a seam are torn by
     a coarse and a fine noise askew to the map (`the_sides_of_a_seam_are_torn`). They can still cut a slab, but not along a straight line. Under the rock lies bare earth up to half a

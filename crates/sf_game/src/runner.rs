@@ -102,6 +102,7 @@ use crate::menu::{Change, Event, Live, Menu, Outcome, Preset};
 use crate::menu_look::MenuLook;
 use crate::placement_view::{self, GhostFrame};
 use crate::population::Population;
+use crate::queue_notice::QueueNotice;
 use crate::roster::{self, Roster};
 use crate::selection::{Gesture, Pointer, Recall, Selection};
 use crate::selection_view::{self, FrameGeometry, SelectionView};
@@ -487,6 +488,8 @@ pub struct Runner {
     rejected_seen: u64,
     /// The last refused build in words, and when, for the line in the notice strip.
     refusal: Option<(String, Instant)>,
+    /// The line about a refused queue command (WP11.2e).
+    queue_notice: QueueNotice,
     /// The operating system's cursor is hidden right now (only ever while
     /// the software cursor is drawn).
     os_cursor_hidden: bool,
@@ -1078,6 +1081,7 @@ impl Runner {
             produce_pick: 0,
             tab_follow: crate::sidebar::TabFollow::default(),
             refusal: None,
+            queue_notice: QueueNotice::default(),
             menu,
             stage: stage::Stage::default(),
             store: Store::new(None),
@@ -1413,6 +1417,7 @@ impl Runner {
             tab_follow,
             rejected_seen,
             refusal,
+            queue_notice,
             camera,
             pending_save,
             save_identity,
@@ -1585,6 +1590,7 @@ impl Runner {
         self.tab_follow = tab_follow;
         self.rejected_seen = rejected_seen;
         self.refusal = refusal;
+        self.queue_notice = queue_notice;
         self.camera = camera;
         self.camera.set_viewport(self.viewport.0, self.viewport.1);
         self.opening = opening;
@@ -2601,6 +2607,13 @@ impl Runner {
             }
             self.rejected_seen = total;
         }
+
+        // Refused queue commands (WP11.2e): the line and the signal.
+        let (total, last) = self.sim.rejected_production();
+        let now_ms = self.now_ms();
+        let announcer = (self.options.scene == Scene::Match).then_some(&mut self.announcer);
+        self.queue_notice
+            .take(total, &last, commands::LOCAL_PLAYER, now_ms, announcer);
     }
 
     /// Whether this scene draws the build deck: [`Runner::sidebar_model`] gives one.
@@ -2646,7 +2659,13 @@ impl Runner {
             selected: self.selection.len() as u32,
             inspecting: self.selection.inspected().is_some(),
             build_line: self.build_line(now),
-            notice_line: self.notice_line(now),
+            notice_line: {
+                let words = &crate::production_view::shipped_look().refused;
+                let now_ms = self.now_ms();
+                self.queue_notice
+                    .line(now_ms, words)
+                    .or_else(|| self.notice_line(now))
+            },
             money: self.money_hud(),
             production: self.production_lines(panel.as_ref()),
             panel,
@@ -2774,6 +2793,7 @@ impl Runner {
                     }
                 }
                 Action::PutAway => self.build.cancel(),
+                Action::NothingToCancel => self.refuse_cancel(),
                 Action::Send(command) => {
                     match &command {
                         sf_sim::Command::QueueUnit { kind, .. } => {
@@ -2791,6 +2811,14 @@ impl Runner {
                 }
             }
         }
+    }
+
+    /// Nothing to cancel, seen by the game itself (no command is sent).
+    fn refuse_cancel(&mut self) {
+        let now_ms = self.now_ms();
+        let announcer = (self.options.scene == Scene::Match).then_some(&mut self.announcer);
+        self.queue_notice
+            .say(sf_sim::ProductionError::NothingToCancel, now_ms, announcer);
     }
 
     /// The credits of the local player and whether one of its builds waits for them (WP7.4).
@@ -2992,17 +3020,11 @@ impl Runner {
             println!("production: queue {}", self.build.name_of(kind));
             commands::issue(&self.sim, sf_sim::Command::QueueUnit { factory, kind });
         }
-        if asked(Action::ProduceCancel)
-            && let Some(view) = self.snap.factory_of(factory)
-            && let Some(last) = view.queue.len().checked_sub(1)
-        {
-            commands::issue(
-                &self.sim,
-                sf_sim::Command::CancelUnit {
-                    factory,
-                    index: u8::try_from(last).unwrap_or(u8::MAX),
-                },
-            );
+        if asked(Action::ProduceCancel) {
+            match crate::queue_notice::cancel_last(&self.snap, factory) {
+                Some(command) => commands::issue(&self.sim, command),
+                None => self.refuse_cancel(),
+            }
         }
         if actions.pressed(Action::RallySet) {
             self.set_rally(keys);
