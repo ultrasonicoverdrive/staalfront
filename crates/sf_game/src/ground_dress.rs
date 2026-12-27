@@ -261,7 +261,7 @@ impl DressBook {
             };
             // Clear of the bridge by the cell to either side of the clump.
             let decked = [x.saturating_sub(1), x, x + 1].into_iter().any(|x| {
-                [z.saturating_sub(1), z]
+                [z.saturating_sub(1), z, z + 1]
                     .into_iter()
                     .any(|z| x < layer.width() && z < layer.height() && layer.get(x, z) == bridge)
             });
