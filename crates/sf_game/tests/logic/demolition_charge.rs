@@ -377,6 +377,22 @@ fn an_attack_order_on_a_unit_is_dropped_by_the_demolition_team_only() {
     assert_eq!(w.order_of(theirs[0]), Some(Order::Attack(mine[0])));
 }
 
+/// Only a kind used up by its charge drops the order: a sniper takes one onto a tank it cannot hurt.
+#[test]
+fn a_sniper_still_takes_an_attack_order_on_a_tank() {
+    let (mut w, defs) = world(&[("light_tank", 50, 30)], &[("sniper", 10, 30)]);
+    let sniper = all(&w, &defs, "sniper")[0];
+    let tank = all(&w, &defs, "light_tank")[0];
+    let order = Command::Order {
+        ids: vec![sniper],
+        order: Order::Attack(tank),
+        queued: false,
+    };
+    w.schedule(w.tick(), PlayerId(1), order).unwrap();
+    w.step();
+    assert_eq!(w.order_of(sniper), Some(Order::Attack(tank)));
+}
+
 /// The charge is for structures: a man or a tank beside the team is not hurt, by itself or by order.
 #[test]
 fn a_demolition_team_does_not_use_its_charge_on_a_unit() {
@@ -409,6 +425,8 @@ fn a_demolition_team_does_not_use_its_charge_on_the_ground() {
         queued: false,
     };
     w.schedule(w.tick(), PlayerId(1), order).unwrap();
+    assert_eq!(w.step().commands_ignored, 1);
+    assert_eq!(w.order_of(team), Some(Order::Idle));
     assert_eq!(run(&mut w, 200), 0);
     assert!(w.get(team).is_some());
 }

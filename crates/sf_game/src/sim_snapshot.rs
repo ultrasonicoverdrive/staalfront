@@ -1120,6 +1120,11 @@ impl SimSnapshot {
         self.harmless.binary_search(&(attacker, target)).is_err()
     }
 
+    /// Whether a kind may fire at a spot or a prop: not one that is used up by its charge.
+    pub fn fires_at_points(&self, kind: Kind) -> bool {
+        !self.units.consumed().contains(&kind)
+    }
+
     /// The unit table entry an entity was spawned from; `None` for a stale id
     /// and for an entity made by the legacy `Spawn` or `Place`.
     pub fn stats_of(&self, id: EntityId) -> Option<&UnitStats> {

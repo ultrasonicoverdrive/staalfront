@@ -330,7 +330,10 @@ pub fn scroll_cursor(edges: Edges) -> Option<CursorKind> {
 ///    it and **Rally** over the ground (WP6.9, [`crate::rally::cursor`]); else
 ///    over an enemy or neutral thing **Inspect**, else **Select**.
 /// 3. Over an enemy and at least one selected unit has a weapon that can do something to it
-///    ([`SimSnapshot::can_harm`]): **Attack**; over a neutral thing only with force fire held.
+///    ([`SimSnapshot::can_harm`]): **Attack**; over a neutral thing only with force fire held. With force
+///    fire held, anything else on the map (an enemy nothing can harm too) is **ForceFire** or
+///    **ForceFireProp**, if a selected armed unit may fire at a point
+///    ([`SimSnapshot::fires_at_points`]).
 /// 4. Over one of ours that is not the only selected unit: **Guard**.
 /// 5. Over the ground (also under an entity the rules above did not take):
 ///    no mouse ground point: **Select**; off the map or ground that no
@@ -358,6 +361,8 @@ pub fn cursor_context(
     let (mut mobile, mut armed, mut hovered_among_them) = (0_u32, false, false);
     // Whether any of them can do something to what is under the mouse.
     let mut harms = false;
+    // Whether any of them may fire at a spot or a prop (force fire).
+    let mut aims = false;
     let target = under.and_then(|(id, _)| world.get(id)).map(|v| v.kind);
     for id in selection.orderable_iter(world) {
         mobile += 1;
@@ -366,6 +371,10 @@ pub fn cursor_context(
             .stats_of(id)
             .is_some_and(|s| s.weapon_range > sf_math::Fx::ZERO);
         armed |= has_weapon;
+        aims |= has_weapon
+            && world
+                .get(id)
+                .is_some_and(|own| world.fires_at_points(own.kind));
         harms |= has_weapon
             && world
                 .get(id)
@@ -392,7 +401,7 @@ pub fn cursor_context(
         // is ground like any other.
         // (Not with force fire held: then an own unit is only a spot to shoot at, row 6a.)
         Some((_, Relation::Own))
-            if mobile > u32::from(hovered_among_them) && !(modifiers.force_fire && armed) =>
+            if mobile > u32::from(hovered_among_them) && !(modifiers.force_fire && aims) =>
         {
             return CursorKind::Guard;
         }
@@ -407,7 +416,7 @@ pub fn cursor_context(
     };
     // Force fire (WP11.14k): an armed unit shoots at a spot or a prop wherever it is; the ground need not be
     // enterable (a shell crosses a river).
-    if modifiers.force_fire && armed {
+    if modifiers.force_fire && aims {
         return if hover.prop.is_some() {
             CursorKind::ForceFireProp
         } else {

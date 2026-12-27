@@ -310,6 +310,52 @@ fn a_demolition_team_shows_no_attack_over_a_unit() {
     );
     let at_barracks = Hover::over(barracks, Cell::new(50, 30));
     assert_eq!(s.cursor(&alone, &at_barracks), CursorKind::Attack);
+
+    // The team never fires at a point, so ctrl gives it no force fire: not over the man, not over the ground.
+    let force = Modifiers {
+        force_fire: true,
+        ..Modifiers::default()
+    };
+    assert_eq!(s.with(&alone, &at_man, force), CursorKind::Move);
+    assert_eq!(
+        s.with(&alone, &Hover::ground(LAND), force),
+        CursorKind::Move
+    );
+    assert_eq!(
+        s.with(&s.drag(&[team, rifle]), &Hover::ground(LAND), force),
+        CursorKind::ForceFire
+    );
+    // Nor an Attack on a neutral man.
+    let civilian = s.unit("civilian", NEUTRAL, 50, 12);
+    let at_civilian = Hover::over(civilian, Cell::new(50, 12));
+    assert_eq!(s.with(&alone, &at_civilian, force), CursorKind::Move);
+    assert_eq!(
+        s.with(&s.drag(&[team, rifle]), &at_civilian, force),
+        CursorKind::Attack
+    );
+}
+
+/// Snipers have nothing against a tank: no Attack on it, but force fire at the spot stays theirs.
+#[test]
+fn snipers_show_no_attack_over_a_tank() {
+    let Scene { world, defs } = Scene::new();
+    let world = playfield::with_combat(world, &defs);
+    let mut s = Scene { world, defs };
+    let sniper = s.unit("sniper", MERIDIAN, 10, 10);
+    let rifle = s.unit("rifleman", MERIDIAN, 11, 10);
+    let tank = s.unit("light_tank", VEYRAN, 50, 10);
+    let at_tank = Hover::over(tank, Cell::new(50, 10));
+    let alone = s.drag(&[sniper]);
+    assert_eq!(s.cursor(&alone, &at_tank), CursorKind::Move);
+    assert_eq!(
+        s.cursor(&s.drag(&[sniper, rifle]), &at_tank),
+        CursorKind::Attack
+    );
+    let force = Modifiers {
+        force_fire: true,
+        ..Modifiers::default()
+    };
+    assert_eq!(s.with(&alone, &at_tank, force), CursorKind::ForceFire);
 }
 
 #[test]

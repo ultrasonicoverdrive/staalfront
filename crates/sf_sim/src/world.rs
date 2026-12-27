@@ -2385,11 +2385,15 @@ impl World {
                     && orders::weapon_range_of(&self.entities, i, &self.units) > Fx::ZERO
             }
             // Force fire (WP11.14k): a unit with a weapon; a prop only while it stands.
+            // A kind used up by its charge does not fire at a point, so it takes no such order (WP4.5-orders).
             Order::AttackGround(_) => {
-                orders::weapon_range_of(&self.entities, i, &self.units) > Fx::ZERO
+                !self.arsenal.is_consumed(def)
+                    && orders::weapon_range_of(&self.entities, i, &self.units) > Fx::ZERO
             }
             Order::AttackProp { index, at, edge } => {
-                self.props.as_deref().and_then(|p| p.aim_of(index as usize)) == Some((at, edge))
+                !self.arsenal.is_consumed(def)
+                    && self.props.as_deref().and_then(|p| p.aim_of(index as usize))
+                        == Some((at, edge))
                     && orders::weapon_range_of(&self.entities, i, &self.units) > Fx::ZERO
             }
         }
