@@ -966,7 +966,14 @@ fn every_role_is_wired_to_its_art_set() {
     );
     assert_eq!(
         counted[2],
-        v5_pairs.len() + 7 + 15 + 2 + 11 + 1 - 16 - 1 - 2 - 1 - 3 - 1 + 1 - 1 - 1 - 1 - 1 - 1 - 1 - 2, // WP11.14v2..v7: the Veyran barracks, refinery, vehicle factory, center, radar and ore silo left; WP11.14s1: both shipyards left
+        v5_pairs.len() + 7 + 15 + 2 + 11 + 1 - 16 - 1 - 2 - 1 - 3 - 1 + 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 2, // WP11.14v2..v7: the Veyran barracks, refinery, vehicle factory, center, radar and ore silo left; WP11.14s1: both shipyards left
         "the set v5 files"
     );
 }
