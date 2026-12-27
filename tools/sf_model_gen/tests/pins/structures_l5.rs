@@ -1290,7 +1290,8 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
         .collect();
     // WP11.14s1: twelve more for the two shipyards.
     // WP11.14b1: six more for the Veyran bunker.
-    assert_eq!(written.len(), 102);
+    // WP11.14t1: eighteen more for the two towers and the decoy.
+    assert_eq!(written.len(), 120);
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/set_v6");
     for (name, bytes) in &written[24..] {
         let committed = std::fs::read(dir.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -1310,7 +1311,7 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
     }
 }
 
-const PINS: [&str; 78] = [
+const PINS: [&str; 96] = [
     "meridian_power_plant.glb 981444 0xd5fac7f4829eac35",
     "meridian_power_plant_foundation.glb 109156 0x2dd73ca32e1384b6",
     "meridian_power_plant_scaffolding.glb 633900 0xaee5c081e6c22f42",
@@ -1389,6 +1390,24 @@ const PINS: [&str; 78] = [
     "veyran_fortified_bunker_damaged.glb 480276 0x93dd3e0d731bbb0a",
     "veyran_fortified_bunker_heavily_damaged.glb 538364 0x7d41745ce9616b27",
     "veyran_fortified_bunker_basecolor.png 3097574 0xbc007361b8bc97be",
+    "meridian_defence_tower.glb 248820 0xa67c0b1bbccd314b",
+    "meridian_defence_tower_foundation.glb 83632 0xb60bd4a35c524365",
+    "meridian_defence_tower_scaffolding.glb 136472 0xe5938e7182dfe972",
+    "meridian_defence_tower_damaged.glb 351768 0xcfc09f1bd8ef18b4",
+    "meridian_defence_tower_heavily_damaged.glb 468828 0x031cbe012e1d7eee",
+    "meridian_defence_tower_basecolor.png 2898046 0x636e5b5c8c120ae2",
+    "veyran_defence_tower.glb 198408 0x17031017b27e53d6",
+    "veyran_defence_tower_foundation.glb 83620 0x6a1905a9b1a61c36",
+    "veyran_defence_tower_scaffolding.glb 164060 0xf1f4734a99b1aab0",
+    "veyran_defence_tower_damaged.glb 299116 0x1cc9a3f826534c56",
+    "veyran_defence_tower_heavily_damaged.glb 417520 0x8a5e884c533e50eb",
+    "veyran_defence_tower_basecolor.png 2551519 0x54b941403c096bf6",
+    "meridian_decoy_emplacement.glb 248844 0xd65e303ca0307d0f",
+    "meridian_decoy_emplacement_foundation.glb 83656 0xe8e03c5e04100a15",
+    "meridian_decoy_emplacement_scaffolding.glb 136496 0x35dc57524c1fb66c",
+    "meridian_decoy_emplacement_damaged.glb 350888 0x2ed1cfa075f3ff6f",
+    "meridian_decoy_emplacement_heavily_damaged.glb 498704 0xea58575c487b1fa6",
+    "meridian_decoy_emplacement_basecolor.png 2848967 0xa88d36b22a421919",
 ];
 
 /// The small numbers that moved out of the factory's, barracks' and refinery's Rust into RON (sweep #252 D4, sweep #255):
@@ -1710,7 +1729,7 @@ fn the_l6_numbers_are_these_and_checked() {
 /// The twenty-four ruin files (WP11.14l-5) are what a fresh run writes, pinned by length and hash.
 #[test]
 fn the_committed_ruin_files_are_what_a_fresh_run_writes_and_are_pinned() {
-    const PINS: [(&str, usize, u64); 34] = [
+    const PINS: [(&str, usize, u64); 40] = [
         ("meridian_barracks_ruin.glb", 716_404, 0x55b8_d4b1_d59d_666e),
         (
             "meridian_barracks_ruin_basecolor.png",
@@ -1726,6 +1745,26 @@ fn the_committed_ruin_files_are_what_a_fresh_run_writes_and_are_pinned() {
             "meridian_construction_center_ruin_basecolor.png",
             968_338,
             0xfadc_40fe_7005_8ae6,
+        ),
+        (
+            "meridian_decoy_emplacement_ruin.glb",
+            207504,
+            9327370130432500236,
+        ),
+        (
+            "meridian_decoy_emplacement_ruin_basecolor.png",
+            636416,
+            6366749081784977954,
+        ),
+        (
+            "meridian_defence_tower_ruin.glb",
+            207480,
+            2693042701259222206,
+        ),
+        (
+            "meridian_defence_tower_ruin_basecolor.png",
+            626818,
+            8901592170781231438,
         ),
         ("meridian_ore_silo_ruin.glb", 567_460, 0x4444_63b3_d9db_682d),
         (
@@ -1786,6 +1825,12 @@ fn the_committed_ruin_files_are_what_a_fresh_run_writes_and_are_pinned() {
             "veyran_construction_center_ruin_basecolor.png",
             877739,
             0x40bfe9b32f7e51c5,
+        ),
+        ("veyran_defence_tower_ruin.glb", 207468, 4182564373103495235),
+        (
+            "veyran_defence_tower_ruin_basecolor.png",
+            585737,
+            18196623642096077624,
         ),
         (
             "veyran_fortified_bunker_ruin.glb",

@@ -530,7 +530,8 @@ fn the_pack_set_v6_lists_exactly_the_folder_and_loads() {
             + 5
             + 5
             + 5
-            + 5 // + 5: the Veyran bunker (WP11.14b1), + 5 each: the Meridian and Veyran shipyards (WP11.14s1), + 5: the Veyran ore silo (WP11.14v7), + 5: the Veyran vehicle factory (WP11.14v4), + 5: the Veyran radar (WP11.14v6), + 5: the Veyran construction center (WP11.14v5), + 5: the Veyran refinery (WP11.14v3), + 5: the Veyran barracks (WP11.14v2), + 5: the Veyran power plant (WP11.14v1)
+            + 5
+            + 15 // + 15: the towers and the decoy (WP11.14t1), + 5: the Veyran bunker (WP11.14b1), + 5 each: the Meridian and Veyran shipyards (WP11.14s1), + 5: the Veyran ore silo (WP11.14v7), + 5: the Veyran vehicle factory (WP11.14v4), + 5: the Veyran radar (WP11.14v6), + 5: the Veyran construction center (WP11.14v5), + 5: the Veyran refinery (WP11.14v3), + 5: the Veyran barracks (WP11.14v2), + 5: the Veyran power plant (WP11.14v1)
     );
 }
 
@@ -550,8 +551,8 @@ fn the_vehicle_roles_name_the_set_v6_files() {
     // and the rifleman of both factions (WP11.13a).
     assert_eq!(
         defs.matches("set_v6/").count(),
-        25 + 6 + 7 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1
-    ); // + 1: the Veyran bunker (WP11.14b1), + 1 each: the Meridian and Veyran shipyards (WP11.14s1), + 1: the Veyran vehicle factory, + 1: the Veyran radar, + 1: the Veyran construction center, + 1: the Veyran refinery, + 1: the demolition engineer wears the engineer model (WP12.9-1), + 1: the Veyran power plant, + 1: the Veyran barracks, + 1: the Veyran ore silo
+        25 + 6 + 7 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 3
+    ); // + 3: the towers and the decoy (WP11.14t1), + 1: the Veyran bunker (WP11.14b1), + 1 each: the Meridian and Veyran shipyards (WP11.14s1), + 1: the Veyran vehicle factory, + 1: the Veyran radar, + 1: the Veyran construction center, + 1: the Veyran refinery, + 1: the demolition engineer wears the engineer model (WP12.9-1), + 1: the Veyran power plant, + 1: the Veyran barracks, + 1: the Veyran ore silo
     // and the rocket trooper, engineer and scout of both factions (WP11.13b-1).
     for f in ["meridian", "veyran"] {
         for r in SOLDIERS {
@@ -628,6 +629,10 @@ fn is_no_vehicle(name: &str) -> bool {
         "meridian_shipyard",
         "veyran_shipyard",
         "veyran_fortified_bunker",
+        // WP11.14t1: the towers and the decoy.
+        "meridian_defence_tower",
+        "veyran_defence_tower",
+        "meridian_decoy_emplacement",
     ]
     .iter()
     .any(|p| name.starts_with(p))

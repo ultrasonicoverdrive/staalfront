@@ -67,6 +67,9 @@
         (kind: 8, id: "shipyard", cells: (4, 5), team_aim_permille: 85, foundation: Slab, tris: (8000, 2400, 500)),
         // 11.14b1: the Veyran fortified bunker.
         (kind: 10, id: "fortified_bunker", cells: (2, 2), team_aim_permille: 90, foundation: Slab, tris: (8000, 2400, 500)),
+        // 11.14t1: the defence towers (both factions) and the Meridian decoy dressed as one.
+        (kind: 6, id: "defence_tower", cells: (1, 1), team_aim_permille: 80, foundation: Slab, tris: (8000, 2400, 500)),
+        (kind: 9, id: "decoy_emplacement", cells: (1, 1), team_aim_permille: 80, foundation: Slab, tris: (8000, 2400, 500)),
     ],
     states: (
         // The foundation: a concrete slab or a graded earth pad this high, inset this far from the footprint edge.
@@ -1037,6 +1040,40 @@
         antenna_mm: (1900, -1200, 2200),
         ladder_z_mm: -900,
     ),
+    // The defence towers (11.14t1, src/v6/structures/defence_tower.rs): octagonal bastion on a slab, buttresses,
+    // sandbags, firing slit, turret with twin barrels (resting along +x) and searchlight. Millimetres, one 4 x 4 m cell.
+    defence_tower: (
+        meridian: (
+            apron_mm: (1950, 120),
+            bastion_mm: (1400, 1150, 560, 1850),
+            lip_mm: (90, 220),
+            team_ring_mm: (260, 170),
+            buttress_mm: (420, 300, 1300),
+            slit_mm: (800, 150, 1250),
+            turret_mm: (850, 600, 560),
+            joint_mm: (700, 390),
+            barrel_mm: (1250, 80, 190),
+            light_mm: (150, 960, -520, 190),
+            sandbag_mm: (1700, 1680),
+            sandbag_courses: 3,
+            heavy_mm: (1150, 300),
+        ),
+        veyran: (
+            apron_mm: (1950, 120),
+            bastion_mm: (1600, 1100, 600, 1850),
+            lip_mm: (110, 220),
+            team_ring_mm: (300, 260),
+            buttress_mm: (340, 300, 1500),
+            slit_mm: (900, 140, 1300),
+            turret_mm: (880, 560, 620),
+            joint_mm: (780, 330),
+            barrel_mm: (1180, 85, 200),
+            light_mm: (-200, 1020, 480, 180),
+            sandbag_mm: (1700, 1700),
+            sandbag_courses: 2,
+            heavy_mm: (1150, 300),
+        ),
+    ),
     ruin: (
         materials: [
             (name: "ruin_rubble", srgb: (112, 98, 82), surface: "rubble"),
@@ -1552,6 +1589,48 @@
                     (0, Beam(from: (3000, 140, 5200), to: (4800, 140, 3900), half: 120)),
                     (2, Ash(at: (-1600, -1000), radius: 1900, height: 200)),
                     (1, Ash(at: (-2300, 3400), radius: 1200, height: 140)),
+                ],
+            ),
+            (
+                id: "defence_tower",
+                slab: Some(((-1900, 1900), (-1900, 1900), 100)),
+                tall: [(0, 0, 700)],
+                scorch: [(500, 300, 1100), (-700, -500, 900)],
+                litter: [
+                    // The turret, thrown off, and its barrels.
+                    (2, Ring(at: (300, 500), radius: 650, height: 420)),
+                    (2, Bar(from: (-1500, 90, 1100), knee: (-500, 260, 1300), to: (700, 90, 1500), half: 80)),
+                    (1, Sheet(at: (-900, -900), turn: 7, size: (900, 650))),
+                    (1, Lumps(at: (900, -900), reach: 600, n: 6)),
+                    (2, Ash(at: (0, 0), radius: 1100, height: 180)),
+                ],
+            ),
+            (
+                id: "veyran_defence_tower",
+                slab: Some(((-1900, 1900), (-1900, 1900), 100)),
+                tall: [(0, 0, 700)],
+                scorch: [(500, 300, 1100), (-700, -500, 900)],
+                litter: [
+                    // The turret, thrown off, and its barrels.
+                    (2, Ring(at: (300, 500), radius: 650, height: 420)),
+                    (2, Bar(from: (-1500, 90, 1100), knee: (-500, 260, 1300), to: (700, 90, 1500), half: 80)),
+                    (1, Sheet(at: (-900, -900), turn: 20, size: (900, 650))),
+                    (1, Lumps(at: (900, -900), reach: 600, n: 6)),
+                    (2, Ash(at: (0, 0), radius: 1100, height: 180)),
+                ],
+            ),
+            (
+                id: "decoy_emplacement",
+                slab: Some(((-1900, 1900), (-1900, 1900), 100)),
+                tall: [(0, 0, 700)],
+                scorch: [(500, 300, 1100), (-700, -500, 900)],
+                litter: [
+                    // The turret, thrown off, and its barrels.
+                    (2, Ring(at: (300, 500), radius: 650, height: 420)),
+                    (2, Bar(from: (-1500, 90, 1100), knee: (-500, 260, 1300), to: (700, 90, 1500), half: 80)),
+                    (1, Sheet(at: (-900, -900), turn: 33, size: (900, 650))),
+                    (1, Lumps(at: (900, -900), reach: 600, n: 6)),
+                    (2, Ash(at: (0, 0), radius: 1100, height: 180)),
                 ],
             ),
         ],

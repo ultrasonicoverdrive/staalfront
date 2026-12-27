@@ -13,6 +13,7 @@ pub mod barracks;
 pub mod cloth;
 pub mod config;
 pub mod construction_center;
+pub mod defence_tower;
 pub mod geom;
 pub mod ore_silo;
 pub mod paint;
@@ -135,6 +136,20 @@ pub struct Ctx<'a> {
     pub bare: bool,
 }
 
+/// A turning turret: `body > turret > barrel > muzzle`; meshes are in their node's own frame, the barrels rest
+/// along `+x`.
+#[derive(Clone, Debug, Default)]
+pub struct Mount {
+    /// The turret's foot in model space.
+    pub at: P,
+    pub turret: Mesh,
+    /// The barrel joint from the turret's foot.
+    pub barrel_at: P,
+    pub barrel: Mesh,
+    /// The muzzle from the barrel joint.
+    pub muzzle_at: P,
+}
+
 /// What a recipe returns.
 #[derive(Clone, Debug, Default)]
 pub struct Built {
@@ -171,6 +186,8 @@ pub struct Built {
     /// triangles lie in `body`. The blown-out corner of the damaged state never slices one: it stands whole, or it is
     /// gone where its foot is.
     pub fixtures: Vec<(P, std::ops::Range<usize>)>,
+    /// The turret of a defence (the finished, damaged and heavily damaged states carry it); `None` for the rest.
+    pub mount: Option<Mount>,
 }
 
 /// The timber frame of a gable roof.
@@ -210,9 +227,9 @@ impl Structure {
 /// The structures of the set, in file order: the Meridian construction center (11.12l-2), the vehicle factory and the
 /// barracks (11.12l-3), the refinery (11.12l-4), the power plant, the radar and the ore silo (11.12l-5), and the Veyran
 /// power plant (11.14v1), barracks (11.14v2), refinery (11.14v3), construction center (11.14v5), vehicle factory
-/// (11.14v4) and radar (11.14v6), the ore silos and the two shipyards (11.14s1) and the
-/// Veyran bunker (11.14b1).
-pub const SET: [Structure; 17] = [
+/// (11.14v4) and radar (11.14v6), the ore silos and the two shipyards (11.14s1), the
+/// Veyran bunker (11.14b1) and the two defence towers with the decoy (11.14t1).
+pub const SET: [Structure; 20] = [
     construction_center::CONSTRUCTION_CENTER,
     vehicle_factory::VEHICLE_FACTORY,
     barracks::BARRACKS,
@@ -230,6 +247,9 @@ pub const SET: [Structure; 17] = [
     shipyard::SHIPYARD,
     veyran_shipyard::VEYRAN_SHIPYARD,
     veyran_bunker::VEYRAN_BUNKER,
+    defence_tower::DEFENCE_TOWER,
+    defence_tower::VEYRAN_DEFENCE_TOWER,
+    defence_tower::DECOY_EMPLACEMENT,
 ];
 
 /// The five shared states of `s` and the image they are painted into at the config's side.

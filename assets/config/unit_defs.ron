@@ -159,8 +159,8 @@
             footprint: (width: 1, height: 1), sight: 7, weapons: ["tower_gun"], turret_rate: 12,
             model: Glb("testpack_v1/models/verdedigingstoren.glb"), strategic_icon: Square,
             models: {
-                Meridian: Glb("set_v5/meridian_defence_tower.glb"),
-                Veyran: Glb("set_v5/veyran_defence_tower.glb"),
+                Meridian: Glb("set_v6/meridian_defence_tower.glb"),
+                Veyran: Glb("set_v6/veyran_defence_tower.glb"),
             },
             icon: "defence_tower",
             build_picture: (color: (170, 80, 80), label: "TWR", order: 60),
@@ -201,7 +201,7 @@
             cost: 150, build_seconds: 8, hp: 150, armor: "structure",
             footprint: (width: 1, height: 1), sight: 5,
             flags: (disguise_as: "defence_tower"),
-            model: Glb("set_v5/meridian_decoy_emplacement.glb"), strategic_icon: Square,
+            model: Glb("set_v6/meridian_decoy_emplacement.glb"), strategic_icon: Square,
             icon: "decoy_emplacement",
             build_picture: (color: (130, 130, 150), label: "DECOY", order: 90),
             // placeholder: build_seconds, sight.

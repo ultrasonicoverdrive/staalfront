@@ -550,6 +550,7 @@ pub fn build(cx: &Ctx) -> Built {
             standing,
             rubble: vec![old, k.mat("arch_planks"), corr],
             frames,
+            mount: None,
         };
     }
     // The scaffolding: the flag stands already (the site is claimed), nothing else of the yard.
@@ -569,5 +570,6 @@ pub fn build(cx: &Ctx) -> Built {
         standing,
         rubble: vec![old, k.mat("arch_planks"), corr],
         frames,
+        mount: None,
     }
 }
