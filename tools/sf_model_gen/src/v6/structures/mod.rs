@@ -29,6 +29,7 @@ pub mod states;
 pub mod vehicle_factory;
 pub mod veyran;
 pub mod veyran_barracks;
+pub mod veyran_bunker;
 pub mod veyran_center;
 pub mod veyran_factory;
 pub mod veyran_power;
@@ -209,8 +210,9 @@ impl Structure {
 /// The structures of the set, in file order: the Meridian construction center (11.12l-2), the vehicle factory and the
 /// barracks (11.12l-3), the refinery (11.12l-4), the power plant, the radar and the ore silo (11.12l-5), and the Veyran
 /// power plant (11.14v1), barracks (11.14v2), refinery (11.14v3), construction center (11.14v5), vehicle factory
-/// (11.14v4) and radar (11.14v6), the ore silos and the two shipyards (11.14s1).
-pub const SET: [Structure; 16] = [
+/// (11.14v4) and radar (11.14v6), the ore silos and the two shipyards (11.14s1) and the
+/// Veyran bunker (11.14b1).
+pub const SET: [Structure; 17] = [
     construction_center::CONSTRUCTION_CENTER,
     vehicle_factory::VEHICLE_FACTORY,
     barracks::BARRACKS,
@@ -227,6 +229,7 @@ pub const SET: [Structure; 16] = [
     veyran_silo::VEYRAN_ORE_SILO,
     shipyard::SHIPYARD,
     veyran_shipyard::VEYRAN_SHIPYARD,
+    veyran_bunker::VEYRAN_BUNKER,
 ];
 
 /// The five shared states of `s` and the image they are painted into at the config's side.
