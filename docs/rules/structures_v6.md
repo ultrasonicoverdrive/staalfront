@@ -640,3 +640,10 @@ probes themselves are in neither the set nor the game. Numbers: `veyran` of
 - Damaged: scars and soot. Heavily damaged: the bastion broken, the turret down in it, no searchlight, the barrels drooping.
 - Team colour: a flat ring on the roof lip (`team_ring_mm` first number), and on the turret roof a ring (Meridian dome) or a band across the back (Veyran wedge), `team_ring_mm` second number. With it the finished and damaged towers and decoy no longer have the checker's top-down team finding; their foundation, scaffolding and heavily damaged states still do.
 - Pictures on map `m2` by the pontoon bridge, software adapter: `docs/screenshots/wp11.14t1/`.
+
+## The advanced defences (WP11.14t2)
+
+- Kind 7 (`advanced_defences`, both factions), 2 x 2 cells. `unit_defs.ron` names `set_v6/meridian_advanced_defences.glb` and `set_v6/veyran_advanced_defences.glb`; `wrecks.ron` `ruins` names their cold ruins (last two entries). Triangle budget (8000, 2400, 500).
+- The defence tower's shape on a 2 x 2 footprint, with a door, a bigger turret, a roof hatch and muzzle brakes. Node tree, turret rule and damaged states as for the towers. Numbers are `advanced_defences` of `structures_v6.ron`.
+- With advanced defences now a set-v6 ruin, the roster test's "no own ruin" example is `fuel_depot`.
+- Pictures on map `m2`, software adapter: `docs/screenshots/wp11.14t2/`.
