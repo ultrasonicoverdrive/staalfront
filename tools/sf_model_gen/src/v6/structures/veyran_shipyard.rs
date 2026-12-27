@@ -101,7 +101,7 @@ pub fn build(cx: &Ctx) -> Built {
     // ---- Buttresses with diagonal red stripes down both long faces.
     let (bwid, bout) = p.buttress_mm;
     for side in [-1, 1] {
-        for &x in &p.buttress_x_mm {
+        for &x in p.buttress_x_mm.iter().filter(|_| lod.0 < 2) {
             let (inner, outer) = (side * (hz - bout), side * hz);
             let pts = [
                 (x - bwid / 2, inner),
@@ -144,7 +144,8 @@ pub fn build(cx: &Ctx) -> Built {
     for side in [-1, 1] {
         let z = side * hw;
         let mut x = x0;
-        while x <= x1 {
+        // LOD2 drops the posts, the buttresses and the lamp posts (budget of 500 triangles).
+        while x <= x1 && lod.0 < 2 {
             let m = if cx.bare { &mut standing } else { &mut body };
             m.add(block(
                 [x - 150, top, z - 150],
@@ -185,7 +186,10 @@ pub fn build(cx: &Ctx) -> Built {
         ([x1, ey, hw / 2], [x1, (ey + ry) / 2, hw / 2]),
         ([x1, ey, 0], [x1, ry, 0]),
     ] {
-        body.add(tube(a, b, 110, 110, 4, s.dark, PLAIN));
+        // LOD2 keeps the gable only, not the three struts under it.
+        if lod.0 < 2 || a[1] != ey || b[1] == ey && a[2] != b[2] {
+            body.add(tube(a, b, 110, 110, 4, s.dark, PLAIN));
+        }
     }
     // Roof: plates on the two slopes, seams.
     if !cx.bare {
@@ -431,7 +435,9 @@ pub fn build(cx: &Ctx) -> Built {
             (0, if z < 0 { 500 } else { -500 }),
             top + p.lamp_h_mm,
         );
-        body.add(m);
+        if lod.0 < 2 {
+            body.add(m);
+        }
         anchors.push((format!("light_flood_{i}"), at));
     }
     anchors.push(("fx_smoke_0".into(), [x0 + 1500, ry + 300, 0]));

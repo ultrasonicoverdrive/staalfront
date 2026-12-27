@@ -20,8 +20,6 @@
         (name: "st_olive", srgb: (88, 94, 70), surface: "plate"),
         // The vehicle factory's (11.12l-3): the darker olive of the stencil bands on its tanks and of the hull inside.
         (name: "st_olive_dark", srgb: (64, 70, 52), surface: "plate"),
-        // The Meridian shipyard's (11.14s1): warm sand concrete of the quays.
-        (name: "st_sand", srgb: (164, 150, 116), surface: "concrete"),
     ],
     team: (
         // The finished model of every structure must land in this band of the top-down view (thousandths, all
@@ -1028,6 +1026,8 @@
             (name: "st_ash", srgb: (114, 114, 112), surface: "ash_veyran"),
             // WP11.14v3: the Veyran refinery's ore, warm orange. Last, so no palette index moves.
             (name: "st_ore", srgb: (206, 122, 40), surface: "plain"),
+        // The Meridian shipyard's (11.14s1): warm sand concrete of the quays. Appended last, so no palette index moves.
+        (name: "st_sand", srgb: (164, 150, 116), surface: "concrete"),
         ],
         side: 1024,
         mound: (

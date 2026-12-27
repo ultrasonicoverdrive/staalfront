@@ -72,9 +72,15 @@ fn the_shipped_file_has_these_numbers() {
             ("st_olive", [88, 94, 70], "plate"),
             // WP11.12l-3: the factory's dark olive for its machines and stacks' bands.
             ("st_olive_dark", [64, 70, 52], "plate"),
-            // WP11.14s1: the Meridian shipyard's sand concrete.
-            ("st_sand", [164, 150, 116], "concrete"),
         ]
+    );
+    // WP11.14s1: the Meridian shipyard's sand concrete is the last entry of the whole palette, so no index moves.
+    assert_eq!(
+        c.ruin
+            .materials
+            .last()
+            .map(|m| (m.name.as_str(), m.srgb, m.surface.as_str())),
+        Some(("st_sand", [164, 150, 116], "concrete"))
     );
     assert_eq!(
         c.team,
@@ -167,6 +173,15 @@ fn the_shipped_file_has_these_numbers() {
                 (2, 2),
                 90,
                 Foundation::Earthwork,
+                (8000, 2400, 500)
+            ),
+            // WP11.14s1: the shipyards.
+            rec(
+                8,
+                "shipyard",
+                (4, 5),
+                85,
+                Foundation::Slab,
                 (8000, 2400, 500)
             ),
         ]

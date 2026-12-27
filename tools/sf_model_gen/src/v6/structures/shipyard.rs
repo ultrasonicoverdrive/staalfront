@@ -529,10 +529,6 @@ pub fn build(cx: &Ctx) -> Built {
             scars.push(([sx1 - 700, ey, mid - 500], 900));
         }
         // A blue patch on the roof.
-        for z in [mid + 300, sz1 - 300] {
-            let y = ry - (ry - ey) * (z - mid) / (sz1 - mid);
-            let _ = y;
-        }
         let at = |z: i32| ry + 60 - (ry - ey) * (z - mid) / (sz1 + 200 - mid);
         cands.push(quad(
             [
@@ -588,10 +584,14 @@ pub fn build(cx: &Ctx) -> Built {
     anchors.push(("light_door".into(), [sx0 + 1250, top + 2200, sz1 + 200]));
     // ---- Floodlight masts and the yard.
     for (i, &(x, z)) in p.floods_mm.iter().enumerate() {
-        if (broken && i == 0) || lod.0 >= 2 {
+        if broken && i == 0 {
             continue;
         }
         let fh = top + p.flood_h_mm;
+        anchors.push((format!("light_flood_{i}"), [x, fh + 190, z + 200]));
+        if lod.0 >= 2 {
+            continue;
+        }
         body.add(lattice(
             lod.0,
             (x, z),
@@ -616,7 +616,6 @@ pub fn build(cx: &Ctx) -> Built {
                 ));
             }
         }
-        anchors.push((format!("light_flood_{i}"), [x, fh + 190, z + 200]));
     }
     if lod.0 < 2 && !cx.bare {
         for &(x, z) in &p.barrels_mm {

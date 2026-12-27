@@ -558,6 +558,13 @@ mod tests {
         want.push(("radar", Faction::Veyran, veyran_radar));
         let veyran_silo = "set_v6/veyran_ore_silo_ruin.glb".to_owned();
         want.push(("ore_silo", Faction::Veyran, veyran_silo));
+        for (faction, side) in [(Faction::Meridian, "meridian"), (Faction::Veyran, "veyran")] {
+            want.push((
+                "shipyard",
+                faction,
+                format!("set_v6/{side}_shipyard_ruin.glb"),
+            ));
+        }
         assert_eq!(ruins, want);
         // Every model the file names is on disk.
         let models = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
