@@ -40,7 +40,7 @@ All words, sizes and colours are `menu_look.ron` (`sf_game::menu_look`, checked 
 ## The backdrop
 
 Work package **WP11.17d**. Behind the start menu of the plain `sf_game` stands a staged scene, not a match: a Meridian base
-by the river of the map `m2` in late dusk (the light preset `menu_dusk`), close on the vehicle factory with vehicles parked
+by the river of the map `m2` in late dusk (the staged light `menu_dusk`, listed under `staged` in `light_look.ron`: only the backdrop uses it), close on the vehicle factory with vehicles parked
 before it, soldiers, sandbags, tank traps, walls, fences, lit lamps and smoking chimneys. Presentation only; no
 `sf_sim` change.
 
@@ -60,10 +60,12 @@ before it, soldiers, sandbags, tank traps, walls, fences, lit lamps and smoking 
   was.
 * **The menu** stands at the left, over a light blue dim and a darker fade from the left edge. The screens opened from it keep
   their place in the middle and the usual dim.
-* **The drift** is a slow pan to and fro. It is off on a software adapter, in `--shots` pictures and with "Reduce motion".
+* **The drift** is a slow pan to and fro. It is off on a software adapter, in `--shots` pictures (where the clock of smoke and lamps stands
+  too) and with "Reduce motion".
 * **Nothing is inherited.** Whatever the menu starts (match, campaign, sandbox, load, replay) builds a new scene from the
   options of the session, with its own light. **Main menu** brings the backdrop back. A run named by a flag, `--map` or
-  `--models` has no backdrop. Test: `a_game_from_the_menu_inherits_nothing_from_the_backdrop_and_main_menu_brings_it_back`.
+  `--models` has no backdrop. The test `a_game_from_the_menu_inherits_nothing_from_the_backdrop_and_main_menu_brings_it_back`
+  covers a match and the sandbox (options, HUD, light, held clock); campaign, load and replay have no test of this.
 
 **Known gaps.** The camera has a fixed direction and looks down, so there is no horizon or sky. The drift has no turn. One
 scene for every player: none per faction. A match or sandbox chosen from the start menu is now always built when chosen

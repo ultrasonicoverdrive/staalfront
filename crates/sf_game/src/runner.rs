@@ -4731,7 +4731,9 @@ impl App for Runner {
         // events; only in a match, where the local player has a base. What is raised also stands at the
         // top left of the HUD for a while ([`crate::alerts`]), without sound too.
         // Not above 2x or while a jump runs (WP13.2b): the lines would queue up or come late.
-        if announcer_runs(self.options.scene == Scene::Match, announcer_quiet) {
+        // Nor on the menu's backdrop, whatever scene the session's options still name.
+        let in_match = self.options.scene == Scene::Match && !self.stage.shown;
+        if announcer_runs(in_match, announcer_quiet) {
             let tick = self.snap.tick().0;
             observe_base(
                 &mut self.announcer,

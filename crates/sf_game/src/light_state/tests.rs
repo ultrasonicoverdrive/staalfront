@@ -41,7 +41,7 @@ fn the_lighting_handed_to_the_renderer_is_the_preset() {
 fn the_cycle_visits_every_preset_and_comes_back() {
     let mut l = embedded(None);
     let mut seen = vec![l.name().to_owned()];
-    for _ in 0..8 {
+    for _ in 0..7 {
         l.cycle();
         seen.push(l.name().to_owned());
     }
@@ -51,7 +51,6 @@ fn the_cycle_visits_every_preset_and_comes_back() {
             "clear_day",
             "low_dusk",
             "grey_day",
-            "menu_dusk",
             "neutral",
             "day",
             "overcast",
@@ -80,4 +79,16 @@ fn a_reloaded_file_keeps_the_chosen_preset_and_a_bad_one_keeps_the_old_presets()
     let renamed = EMBEDDED_LIGHT_LOOK.replacen("name: \"overcast\"", "name: \"grey\"", 1);
     l.reload(&renamed, &grades).unwrap();
     assert_eq!(l.name(), "clear_day");
+}
+
+#[test]
+fn a_staged_light_stays_over_a_reload_and_the_cycle_leaves_it() {
+    let grades = sf_data::grade_look::GradeLook::embedded();
+    assert!(LightState::embedded(Some("menu_dusk")).is_err());
+    let mut l = LightState::staged("menu_dusk").unwrap();
+    l.reload(EMBEDDED_LIGHT_LOOK, &grades).unwrap();
+    assert_eq!((l.name(), l.grade_name()), ("menu_dusk", "low_dusk"));
+    l.cycle();
+    assert_eq!(l.name(), "neutral");
+    assert!(LightState::staged("dusk").is_err());
 }

@@ -172,6 +172,9 @@
             bloom: (strength: 0.6, gain: 2.5),
             flash: 0.3,
         ),
+    ],
+    // Lights of staged pictures, not of a game: no mission, `--light` or cycle reaches them.
+    staged: [
         // The picture behind the start menu (menu_backdrop.ron): late dusk, so that lamps and smoke stand out.
         (
             name: "menu_dusk",

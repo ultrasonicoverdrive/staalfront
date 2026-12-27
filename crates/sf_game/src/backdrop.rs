@@ -13,7 +13,7 @@ pub const EMBEDDED_MENU_BACKDROP: &str = include_str!("../../../assets/config/me
 pub struct Backdrop {
     /// The match file of the staged scene, relative to the assets folder.
     pub scene: String,
-    /// The light preset of `light_look.ron` (its grade goes with it).
+    /// The staged light of `light_look.ron` (its grade goes with it).
     pub light: String,
     /// The ticks that run before the scene is held.
     pub hold_tick: u32,

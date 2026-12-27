@@ -25,7 +25,8 @@ fn options_for(session: &Options, look: &Backdrop) -> Options {
     o.scene = Scene::Match;
     let assets = sf_engine::AssetRoot::resolve().root().to_path_buf();
     o.match_file = Some(Some(assets.join(&look.scene)));
-    o.light = Some(look.light.clone());
+    // The staged light is put in force by `build`: no option names it.
+    o.light = None;
     // The whole scene is seen: it is a picture, nobody's view of a game.
     o.reveal = true;
     o.ai_level = None;
@@ -51,7 +52,11 @@ fn build(
         pacing: Pacing::Manual,
         ..base.clone()
     };
-    let runner = Runner::with_sim(options, map, lod, None, failed, manual)?;
+    let mut runner = Runner::with_sim(options, map, lod, None, failed, manual)?;
+    runner.light = crate::light_state::LightState::staged(&look.light)?;
+    if session.grade.is_none() {
+        runner.grade.choose(runner.light.grade_name());
+    }
     // A match has run its first tick already (its objects enter on it).
     let run = u32::try_from(runner.snap.tick().0).unwrap_or(u32::MAX);
     runner.sim.advance(look.hold_tick.saturating_sub(run));
@@ -151,7 +156,8 @@ impl Runner {
         let camera = Backdrop::embedded().camera;
         let focus = camera.focus_at(now.duration_since(since).as_secs_f64(), drift);
         // The sim is held: what the effects draw from the match clock runs on this one instead.
-        let moving = if self.menu.settings().reduce_motion {
+        // Pictures are reproducible: their clock stands at 0.
+        let moving = if self.menu.settings().reduce_motion || self.shots.is_some() {
             0.0
         } else {
             now.duration_since(since).as_secs_f64()
@@ -196,6 +202,13 @@ mod tests {
     fn a_game_from_the_menu_inherits_nothing_from_the_backdrop_and_main_menu_brings_it_back() {
         let mut r = plain();
         on_backdrop(&r);
+        assert_eq!(r.light.name(), "menu_dusk");
+        assert_eq!(r.grade.name(), "low_dusk");
+        // The held clock runs, so that leaving the backdrop has something to reset.
+        let began = Instant::now();
+        r.pose_stage(began);
+        r.pose_stage(began + Duration::from_secs(5));
+        assert_eq!(r.fx.held_seconds(), 5.0);
         // The session's options are the player's, not the backdrop's.
         let o = &r.options;
         assert_eq!(o.scene, Scene::Sandbox);
@@ -211,6 +224,9 @@ mod tests {
         assert_eq!(r.options.scene, Scene::Match);
         assert!(r.options.match_file == Some(None) && r.options.light.is_none());
         assert!(!r.options.reveal);
+        assert_eq!(r.light.name(), "clear_day");
+        assert_eq!(r.grade.name(), "clear_day");
+        assert_eq!(r.fx.held_seconds(), 0.0);
         r.sim.wait_for_tick(Tick(2), WAIT).expect("the match runs");
 
         let out = r.menu.open_pause();
@@ -219,6 +235,7 @@ mod tests {
         click(&mut r, Item::MainMenu);
         assert_eq!(r.menu.screen(), Some(Screen::Start));
         on_backdrop(&r);
+        assert_eq!(r.light.name(), "menu_dusk");
         assert_eq!(
             r.options.scene,
             Scene::Match,
@@ -237,6 +254,19 @@ mod tests {
         assert!(r.pose_stage(began));
         assert!(r.pose_stage(began + Duration::from_secs(5)));
         assert_eq!(r.fx.held_seconds(), 5.0);
+    }
+
+    #[test]
+    fn in_pictures_the_held_clock_stands() {
+        let args = ["--menu", "start", "--shots", "out"].map(str::to_owned);
+        let o = Options::parse(crate::args::Preset::Game, args);
+        let lod = sf_render::TerrainConfig::embedded().lod;
+        let mut r =
+            Runner::launch(o, lod, None, Arc::new(AtomicBool::new(false))).expect("a runner");
+        let began = Instant::now();
+        assert!(r.pose_stage(began));
+        assert!(r.pose_stage(began + Duration::from_secs(5)));
+        assert_eq!(r.fx.held_seconds(), 0.0);
     }
 
     #[test]
