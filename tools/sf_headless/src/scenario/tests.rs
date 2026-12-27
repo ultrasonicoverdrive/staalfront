@@ -850,6 +850,9 @@ mod record {
             Command::Sell {
                 structure: e(13, 4),
             },
+            Command::CancelStructure {
+                structure: e(15, 2),
+            },
             Command::Stop { ids: ids.clone() },
             Command::AimTurret {
                 ids: ids.clone(),

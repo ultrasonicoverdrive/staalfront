@@ -67,7 +67,8 @@ The states of one structure for these two processes. Two columns hold them: `rep
 | selling | `Repair` or `Sell` (`:331-333`) | Refused `BeingSold`. A sale cannot be cancelled. | None in the sim; the modes offer nothing on it (`repair_mode.rs:76-82`). |
 | selling to **gone** | `sell_ticks` pass (`:419-423`) | Removed (`World::despawn`); the refund by hit points into the store (`:467-497`). | The credits rise. No announcement, no `StructureLost`. |
 | any to gone | destroyed | Removed; no refund; a repair or a sale goes with the slot. | `StructureLost` (`announce.rs:388-413`). |
-| under construction | `Repair` or `Sell` (`:328-330`) | Refused `UnderConstruction`. It cannot be cancelled either (WP6.12 will change this). | None in the sim; the modes offer nothing on it (`repair_mode.rs:76-82`). |
+| under construction | `Repair` or `Sell` (`:328-330`) | Refused `UnderConstruction`. | None in the sim; the repair mode offers nothing on it (`repair_mode::target`). |
+| under construction to **gone** | `CancelStructure` | Removed at once; all that was paid goes back ("Cancel" below). | The credits rise. No announcement, no `StructureLost`. |
 
 **Refusals give no feedback.** `World::repair_rejections` is not read by `sf_game`; the modes avoid most refusals by
 offering nothing (the NoGo cursor) where the simulation would refuse.
@@ -153,6 +154,29 @@ wins in tick 700; the structure is gone at tick 760 (`the_opponent_sells_its_las
 A defeated player's sale still runs and still pays. Selling any other structure never defeats a player
 (`match.md`, `selling_another_structure_does_not_defeat_the_player`).
 
+## Cancel (WP6.12)
+
+`Command::CancelStructure { structure }` (tag 19 in the pending-command hash, 18 in the saved command encoding, `save.md`)
+takes down a structure that is still under construction. In the game it is a left click on the scaffold in **sell mode**
+(`repair_mode::target` gives `Target::Cancel`, with the sell cursor).
+
+* **Who and what.** The sender's own structure with build ticks left and hit points. Otherwise it is refused and listed like a
+  sale: `NoSuchStructure`, `NotYours`, `NotUnderConstruction` (complete, also one completed in the same step), `NotStanding`
+  (a scaffold shot to zero in a world without destruction).
+* **Refund.** Everything paid so far, `cost * done / build_ticks`, whatever its hit points. It undoes the spending
+  (`credits_spent` goes down), as cancelling a unit does; a sale does not. Construction advances before the commands of a
+  tick, so the tick of the command is paid and then given back. A structure nobody could pay for yet gives 0. Placement
+  itself still needs no money.
+* **Removal.** At once, through `World::despawn`: the cells are free, no wreck, no death in the tally, no `Sale` record. A
+  mission condition that waits for a named object to be gone sees it gone, as for any removal.
+* Like repair and sale it needs the repair rules; a world without them ignores it.
+
+Tests: `cancelling_a_part_paid_structure_gives_back_exactly_what_was_paid`,
+`a_structure_is_placed_without_money_and_cancelling_it_gives_nothing`,
+`only_an_own_structure_under_construction_can_be_cancelled` (`repair/tests.rs`),
+`cancel_structure_has_the_permanent_tag_19_in_the_pending_hash`, `command_tags_are_pinned`, and
+`a_structure_going_up_is_cancelled_a_sold_one_is_no_target_and_a_repair_is_stopped` (`repair_mode/tests.rs`).
+
 ## When it happens in a tick
 
 `World::step`: power is recounted, the structures under construction advance (`construction.md`), **then repair and sale
@@ -188,7 +212,7 @@ the slot order. Re-pins: see "What moved" below.
   Esc leaves the mode first and the next Esc opens the pause menu, `esc_ends_a_repair_or_sell_mode_before_it_opens_the_pause_menu`, `menus.md`; a left click in a mode never starts a selection, `a_left_click_in_a_repair_or_sell_mode_starts_no_selection`). The mode stays on after a click so that several
   structures can be done one after the other. A chosen structure to build and a mode do not go together: choosing one ends the other.
   A click in repair mode on a hurt structure starts the repair, on a repairing one stops it, on a whole one does nothing; in sell mode on
-  any own structure that is not going up or being sold it sells (`repair_mode::target`; tests in `repair_mode/tests.rs`). The
+  any own structure that is not being sold it sells, or cancels one that is still going up (`repair_mode::target`; tests in `repair_mode/tests.rs`). The
   simulation checks everything again at its tick (`what_a_click_sends_the_simulation_accepts`).
 * **Cursor** (`cursor.md`): in a mode the spanner (`repair`) or the coin (`sell`) of the placeholder set over a structure the click
   can act on, the forbidden sign over anything else, the scroll arrows of the screen edge still first. The line in the notice strip
