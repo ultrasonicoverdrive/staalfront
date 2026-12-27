@@ -719,14 +719,21 @@ fn the_messages_at_easy_and_hard_are_those_of_the_level() {
         let file = dir.join(format!("{level:?}.sfsave"));
         save_now(&mut r, &file).unwrap();
         step_to(&mut r, patrol + 2);
-        let lines = shown(&mut r);
+        // The two intro lines still fill the panel at now_ms = 0; after show_ms (8000) the queued patrol lines show.
+        let lines = r
+            .mission
+            .frame(&r.sim, commands::LOCAL_PLAYER, 8_001, 0)
+            .1;
         assert!(
             lines.ends_with(&late.map(String::from)),
             "{level:?}: {lines:?}"
         );
         r.load(&file).unwrap();
         step_to(&mut r, patrol + 2);
-        let lines = shown(&mut r);
+        let lines = r
+            .mission
+            .frame(&r.sim, commands::LOCAL_PLAYER, 8_001, 0)
+            .1;
         assert!(
             lines.ends_with(&late.map(String::from)),
             "{level:?}, loaded: {lines:?}"
