@@ -738,7 +738,14 @@ pub fn build(cx: &Ctx) -> Built {
                 }
             }
         } else {
-            body.add(lattice(lod.0, (tx, tz), (500, top / 2), 420, 4, [paint, paint]));
+            body.add(lattice(
+                lod.0,
+                (tx, tz),
+                (500, top / 2),
+                420,
+                4,
+                [paint, paint],
+            ));
             if lod.0 < 2 {
                 for dz in [-300, 300] {
                     body.add(tube(
@@ -790,7 +797,12 @@ pub fn build(cx: &Ctx) -> Built {
     let (fx, fz0, fx0, fz) = p.fence_mm;
     let fh = 900;
     if lod.0 < 2 {
-        body.add(block([fx, APRON, fz0], [fx + 150, fh, fz + 150], s.plate, 820));
+        body.add(block(
+            [fx, APRON, fz0],
+            [fx + 150, fh, fz + 150],
+            s.plate,
+            820,
+        ));
         body.add(block([fx0, APRON, fz], [fx, fh, fz + 150], s.plate, 820));
         if lod.0 == 0 {
             let mut z = fz0;
@@ -926,10 +938,7 @@ pub fn build(cx: &Ctx) -> Built {
             [(gx0 + gx1) / 2, 0, (z1 + gz) / 2],
         ],
         roof_level: Some(h),
-        volumes: vec![
-            ([x0, 0, z0], [x1, h, z1]),
-            ([gx0, 0, z1], [gx1, gh, gz]),
-        ],
+        volumes: vec![([x0, 0, z0], [x1, h, z1]), ([gx0, 0, z1], [gx1, gh, gz])],
         ground: APRON,
         standing: Mesh::new(),
         rubble: vec![s.concrete, s.plate, s.concrete, s.dark],

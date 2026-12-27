@@ -1739,8 +1739,16 @@ fn the_committed_ruin_files_are_what_a_fresh_run_writes_and_are_pinned() {
             864003,
             0x625173bee88719ec,
         ),
-        ("veyran_construction_center_ruin.glb", 763120, 0x9ff451399e4eef67),
-        ("veyran_construction_center_ruin_basecolor.png", 877739, 0x40bfe9b32f7e51c5),
+        (
+            "veyran_construction_center_ruin.glb",
+            763120,
+            0x9ff451399e4eef67,
+        ),
+        (
+            "veyran_construction_center_ruin_basecolor.png",
+            877739,
+            0x40bfe9b32f7e51c5,
+        ),
         ("veyran_refinery_ruin.glb", 898656, 0x8bfae0913f2b3dcb),
         (
             "veyran_refinery_ruin_basecolor.png",

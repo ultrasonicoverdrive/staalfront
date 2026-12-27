@@ -1498,7 +1498,12 @@ fn the_veyran_structures_keep_the_state_rules() {
     let f = fixture();
     let team = f.pal.team();
     let (lo, hi) = f.c.team.band_permille;
-    for s in [VEYRAN_POWER, VEYRAN_BARRACKS, VEYRAN_REFINERY, VEYRAN_CENTER] {
+    for s in [
+        VEYRAN_POWER,
+        VEYRAN_BARRACKS,
+        VEYRAN_REFINERY,
+        VEYRAN_CENTER,
+    ] {
         let set = Setup {
             k: &f.k,
             c: &f.c,
