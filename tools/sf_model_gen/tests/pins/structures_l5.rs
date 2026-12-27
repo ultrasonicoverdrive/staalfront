@@ -1288,7 +1288,8 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
         .into_iter()
         .filter(|(n, _)| !n.contains("_ruin"))
         .collect();
-    assert_eq!(written.len(), 84);
+    // WP11.14s1: twelve more for the two shipyards.
+    assert_eq!(written.len(), 96);
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/set_v6");
     for (name, bytes) in &written[24..] {
         let committed = std::fs::read(dir.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -1308,7 +1309,7 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
     }
 }
 
-const PINS: [&str; 60] = [
+const PINS: [&str; 72] = [
     "meridian_power_plant.glb 981444 0xd5fac7f4829eac35",
     "meridian_power_plant_foundation.glb 109156 0x2dd73ca32e1384b6",
     "meridian_power_plant_scaffolding.glb 633900 0xaee5c081e6c22f42",
@@ -1369,6 +1370,18 @@ const PINS: [&str; 60] = [
     "veyran_ore_silo_damaged.glb 905860 0xfeed40cab50f53c2",
     "veyran_ore_silo_heavily_damaged.glb 938712 0xaf6149646a9e84ed",
     "veyran_ore_silo_basecolor.png 3254396 0x0a275a0c847f76d3",
+    "meridian_shipyard.glb 1260468 0x5e35d1b9ed165316",
+    "meridian_shipyard_foundation.glb 195388 0xaf91473b9c81c76b",
+    "meridian_shipyard_scaffolding.glb 661920 0xcca754dfd30b9b54",
+    "meridian_shipyard_damaged.glb 1368056 0x06a631972f857446",
+    "meridian_shipyard_heavily_damaged.glb 1352256 0xf2c1184139de62c8",
+    "meridian_shipyard_basecolor.png 2826518 0x6812b2ab4ef0adbe",
+    "veyran_shipyard.glb 549100 0xad155c6ed5edd54f",
+    "veyran_shipyard_foundation.glb 195368 0xd28bc14a31cf9955",
+    "veyran_shipyard_scaffolding.glb 542200 0x3813138c3e8dea78",
+    "veyran_shipyard_damaged.glb 661496 0xd57c87bd4f1c314a",
+    "veyran_shipyard_heavily_damaged.glb 930740 0x65e01233c87e5174",
+    "veyran_shipyard_basecolor.png 3222581 0x07e8e53ac92fd431",
 ];
 
 /// The small numbers that moved out of the factory's, barracks' and refinery's Rust into RON (sweep #252 D4, sweep #255):
@@ -1690,7 +1703,7 @@ fn the_l6_numbers_are_these_and_checked() {
 /// The twenty-four ruin files (WP11.14l-5) are what a fresh run writes, pinned by length and hash.
 #[test]
 fn the_committed_ruin_files_are_what_a_fresh_run_writes_and_are_pinned() {
-    const PINS: [(&str, usize, u64); 28] = [
+    const PINS: [(&str, usize, u64); 32] = [
         ("meridian_barracks_ruin.glb", 716_404, 0x55b8_d4b1_d59d_666e),
         (
             "meridian_barracks_ruin_basecolor.png",
@@ -1734,6 +1747,12 @@ fn the_committed_ruin_files_are_what_a_fresh_run_writes_and_are_pinned() {
             "meridian_refinery_ruin_basecolor.png",
             901_144,
             0x4324_4b09_b4c5_16d7,
+        ),
+        ("meridian_shipyard_ruin.glb", 565500, 0x46f5ebcc5b0f38f1),
+        (
+            "meridian_shipyard_ruin_basecolor.png",
+            877588,
+            0xde2a7597d6d87a16,
         ),
         (
             "meridian_vehicle_factory_ruin.glb",
@@ -1784,6 +1803,12 @@ fn the_committed_ruin_files_are_what_a_fresh_run_writes_and_are_pinned() {
             "veyran_refinery_ruin_basecolor.png",
             952525,
             0xa571fda79acac2f6,
+        ),
+        ("veyran_shipyard_ruin.glb", 562208, 0x7603f24d847a857c),
+        (
+            "veyran_shipyard_ruin_basecolor.png",
+            907176,
+            0x518665606ad55857,
         ),
         (
             "veyran_vehicle_factory_ruin.glb",

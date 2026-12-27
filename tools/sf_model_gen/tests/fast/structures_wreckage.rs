@@ -231,12 +231,12 @@ fn the_breach_leaves_the_other_volumes_whole() {
     }
 }
 
-/// Every state of all seven fits the budget of buildings.
+/// Every state of every structure fits the budget of buildings.
 #[test]
 fn the_broken_states_fit_the_budget() {
     let f = fixture();
     for set in f.all() {
-        for state in [State::Damaged, State::Heavy] {
+        for state in [State::Finished, State::Damaged, State::Heavy] {
             for (lod, most) in [(0, 8000), (1, 2400), (2, 500)] {
                 let n = level(&set, state, Lod(lod)).0.tris.len();
                 assert!(n <= most, "{} {state:?} LOD{lod}: {n}", set.s.stem());
@@ -284,7 +284,7 @@ fn the_whole_and_the_construction_stages_are_unchanged() {
     assert_eq!(got, want);
 }
 
-const UNCHANGED: [(&str, u64); 14] = [
+const UNCHANGED: [(&str, u64); 16] = [
     ("meridian_construction_center", 0xefa934fdbb0bfe6e),
     ("meridian_vehicle_factory", 0xde10d8626bcb0649),
     ("meridian_barracks", 0x81b42858512720d1),
@@ -308,6 +308,9 @@ const UNCHANGED: [(&str, u64); 14] = [
     ("veyran_radar", 0x9a19f6faf05a86be),
     // WP11.14v7: new with the Veyran ore silo; the thirteen above did not move.
     ("veyran_ore_silo", 0xe358e2a900cd127f),
+    // WP11.14s1: new with the two shipyards; the fourteen above did not move.
+    ("meridian_shipyard", 0xed1f26f0fe6c8ff2),
+    ("veyran_shipyard", 0x674987de85e92820),
 ];
 
 /// The owner shows in both damaged states of every structure, at every level: at least the floor of the team rules.

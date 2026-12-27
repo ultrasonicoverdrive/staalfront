@@ -188,8 +188,8 @@
             flags: (needs_water: true),
             model: Shape(Cube), strategic_icon: Square,
             models: {
-                Meridian: Glb("set_v5/meridian_shipyard.glb"),
-                Veyran: Glb("set_v5/veyran_shipyard.glb"),
+                Meridian: Glb("set_v6/meridian_shipyard.glb"),
+                Veyran: Glb("set_v6/veyran_shipyard.glb"),
             },
             icon: "shipyard",
             build_picture: (color: (60, 140, 160), label: "YARD", order: 80),

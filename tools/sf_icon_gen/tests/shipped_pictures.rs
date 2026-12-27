@@ -40,7 +40,7 @@ const MIN_TEAM_PX: u32 = 250;
 /// Re-pinned in WP11.14v6 (was 267fde225d9cbc1d): the card of the Veyran radar alone, its new model.
 /// Re-pinned in WP11.14v8 (was 82ae14e6a4f10e1c): the cards of the Veyran barracks and power plant alone (the only
 /// two entries of the manifest that changed), their new windows and yard.
-const CARDS_PIN: &str = "6e3fd5fbd4268faa";
+const CARDS_PIN: &str = "0d35736c9f26fdf6";
 
 fn assets() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets")

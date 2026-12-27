@@ -63,6 +63,8 @@
         (kind: 1, id: "power_plant", cells: (2, 3), team_aim_permille: 90, foundation: Slab, tris: (8000, 2400, 500)),
         (kind: 5, id: "radar", cells: (2, 2), team_aim_permille: 90, foundation: Slab, tris: (8000, 2400, 500)),
         (kind: 43, id: "ore_silo", cells: (2, 2), team_aim_permille: 90, foundation: Earthwork, tris: (8000, 2400, 500)),
+        // 11.14s1: the shipyards, drydocks open to +x (the exit side).
+        (kind: 8, id: "shipyard", cells: (4, 5), team_aim_permille: 85, foundation: Slab, tris: (8000, 2400, 500)),
     ],
     states: (
         // The foundation: a concrete slab or a graded earth pad this high, inset this far from the footprint edge.
@@ -965,6 +967,50 @@
     // What a destroyed building leaves (WP11.14l-1, src/v6/structures/ruin.rs, docs/rules/ruin_models.md): the mound, the
     // walls still standing, slab shards, lumps, beams, and the six neutral heaps by footprint. Places per mille of the
     // footprint's half side, counts per level.
+    // The Meridian shipyard (11.14s1, src/v6/structures/shipyard.rs): the drydock, the gantry crane, the shed and the
+    // yard. Millimetres, model space, basin open to +x; footprint 16 x 20 m.
+    shipyard: (
+        dock: (
+            quay_mm: (7900, 9800),
+            basin_mm: (3300, -5800),
+            heights_mm: (1700, 850, 600, 150),
+            rail_mm: (1400, 800),
+            bollards_mm: (-6400, 2700, 6, 170, 520),
+            stripe_mm: (850, 330, 450, 2100),
+        ),
+        crane_mm: (-1200, 7600, 800, 8900),
+        overhang_mm: (8300, 7600),
+        weight_mm: (1200, 800),
+        hook_mm: 2800,
+        shed_mm: (1500, -9000, 6300, -5800),
+        shed_h_mm: (2400, 3500),
+        floods_mm: [(-6900, 8700), (6600, 8900), (-6900, -8900)],
+        flood_h_mm: 5200,
+        barrels_mm: [(-4900, -7700), (5300, 6400)],
+        crates_mm: [(-3000, -8000), (3000, 8300)],
+        coils_mm: [(-4700, 6800, 650), (-6500, 7300, 450), (4300, 8500, 550)],
+    ),
+    // The Veyran shipyard (11.14s1, src/v6/structures/veyran_shipyard.rs): the plate drydock, the covered hall, the
+    // portal gantry and the control tower.
+    veyran_shipyard: (
+        dock: (
+            quay_mm: (7900, 9500),
+            basin_mm: (3300, -5800),
+            heights_mm: (2000, 1000, 500, 150),
+            rail_mm: (900, 800),
+            bollards_mm: (-6200, 3000, 5, 200, 560),
+            stripe_mm: (900, 260, 450, 2100),
+        ),
+        hall_mm: (-5600, 1500, 3800),
+        hall_h_mm: (2900, 4300),
+        portal_mm: (-400, 350, 6400, 800, 5300),
+        tower_mm: (-4500, -7000, 1700, 2000, 1500),
+        buttress_x_mm: [-6600, -3400, -200, 3000, 5800],
+        buttress_mm: (600, 700),
+        lamps_mm: [(6200, 6500), (6200, -6500), (-6800, 8200)],
+        lamp_h_mm: 2800,
+        vents_mm: [(3900, 6600), (4200, -6900)],
+    ),
     ruin: (
         materials: [
             (name: "ruin_rubble", srgb: (112, 98, 82), surface: "rubble"),
@@ -980,6 +1026,8 @@
             (name: "st_ash", srgb: (114, 114, 112), surface: "ash_veyran"),
             // WP11.14v3: the Veyran refinery's ore, warm orange. Last, so no palette index moves.
             (name: "st_ore", srgb: (206, 122, 40), surface: "plain"),
+        // The Meridian shipyard's (11.14s1): warm sand concrete of the quays. Appended last, so no palette index moves.
+        (name: "st_sand", srgb: (164, 150, 116), surface: "concrete"),
         ],
         side: 1024,
         mound: (
@@ -1410,6 +1458,38 @@
                     (1, Lumps(at: (-600, 2700), reach: 900, n: 5)),
                     (0, Beam(from: (1600, 140, -3200), to: (3100, 140, -2000), half: 110)),
                     (2, Ash(at: (-900, -500), radius: 1400, height: 180)),
+                ],
+            ),
+            (
+                id: "shipyard",
+                slab: Some(((-7900, 7900), (-9800, 9800), 100)),
+                tall: [(0, 0, 800)],
+                scorch: [(3900, -7400, 2600), (-1200, 0, 3000), (-4000, 6000, 2400)],
+                litter: [
+                    // The fallen crane jib and the masts.
+                    (2, Lattice(from: (-1200, -7000), to: (-800, 2400), half: 420, bays: 6)),
+                    (2, Lattice(from: (-6600, 8400), to: (-3000, 7000), half: 220, bays: 4)),
+                    (2, Sheet(at: (3000, -5000), turn: 7, size: (1500, 1100))),
+                    (1, Drum(at: (-4600, -6800), turn: 9, len: 1400, radius: 320)),
+                    (1, Lumps(at: (2000, 6200), reach: 1200, n: 6)),
+                    (1, Planks(at: (-5200, 5600), reach: 700, n: 5)),
+                    (2, Ash(at: (3900, -6800), radius: 1800, height: 180)),
+                ],
+            ),
+            (
+                id: "veyran_shipyard",
+                slab: Some(((-7900, 7900), (-9500, 9500), 100)),
+                tall: [(0, 0, 800), (1, 1, 600)],
+                scorch: [(-1500, 0, 3200), (-4500, -7000, 2400), (3000, 5800, 2200)],
+                litter: [
+                    // The fallen portal and roof plates.
+                    (2, Lattice(from: (-800, -5200), to: (600, 3600), half: 450, bays: 5)),
+                    (2, Sheet(at: (-2200, 1200), turn: 6, size: (1800, 1300))),
+                    (2, Sheet(at: (1200, -1400), turn: 39, size: (1500, 1100))),
+                    (1, Sheet(at: (-3600, -600), turn: 13, size: (1100, 800))),
+                    (1, Drum(at: (4200, 6400), turn: 9, len: 1500, radius: 320)),
+                    (1, Lumps(at: (-4200, 6200), reach: 1100, n: 6)),
+                    (2, Ash(at: (-1500, 200), radius: 2000, height: 200)),
                 ],
             ),
             (

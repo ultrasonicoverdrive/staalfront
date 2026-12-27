@@ -805,6 +805,7 @@ fn every_role_is_wired_to_its_art_set() {
         "siege_artillery",
         "repair_truck",
         "rifleman",
+        "shipyard",
     ];
     // A role of both factions: a model each, the generic model stays behind.
     for id in [
@@ -957,14 +958,22 @@ fn every_role_is_wired_to_its_art_set() {
     // WP11.14v4 and v6: and the Veyran vehicle factory and radar (likewise).
     // WP12.9-1: and the demolition_engineer, which is drawn with the Meridian engineer's file (1 more).
     // WP12.9-1: the guarded_transmitter names the relay_transmitter's set v5 file (1 more in the v5 count).
+    // WP11.14s1: and the Meridian and Veyran shipyards (2 more; they leave the v5 count).
     assert_eq!(
         counted[3],
-        10 + 6 + 1 + 2 + 1 + 3 + 2 + 6 + 7 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1,
+        10 + 6 + 1 + 2 + 1 + 3 + 2 + 6 + 7 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 2,
         "the set v6 files"
     );
     assert_eq!(
         counted[2],
-        v5_pairs.len() + 7 + 15 + 2 + 11 + 1 - 16 - 1 - 2 - 1 - 3 - 1 + 1 - 1 - 1 - 1 - 1 - 1 - 1, // WP11.14v2..v7: the Veyran barracks, refinery, vehicle factory, center, radar and ore silo left
+        v5_pairs.len() + 7 + 15 + 2 + 11 + 1 - 16 - 1 - 2 - 1 - 3 - 1 + 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 2, // WP11.14v2..v7: the Veyran barracks, refinery, vehicle factory, center, radar and ore silo left; WP11.14s1: both shipyards left
         "the set v5 files"
     );
 }

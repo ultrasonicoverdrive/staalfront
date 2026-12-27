@@ -60,6 +60,12 @@ const THROUGH: &[Put] = &[("gunboat", 1, [219.0, 337.0], 0)];
 /// On the outermost cells of the land: the bank falls away under its side to the water.
 const YARD: &[Put] = &[("shipyard", 0, [202.0, 358.0], 0)];
 
+/// Both shipyards side by side on the western shore (WP11.14s1).
+const YARDS: &[Put] = &[
+    ("shipyard", 0, [217.0, 357.0], 0),
+    ("shipyard", 1, [239.0, 357.0], 0),
+];
+
 const fn shot(
     name: &'static str,
     map: &'static str,
@@ -101,6 +107,14 @@ const SHOTS: &[Shot] = &[
         0.12,
         [222.0, 334.0],
         THROUGH,
+    ),
+    shot(
+        "shipyards_water_view",
+        "m2",
+        "clear_day",
+        0.22,
+        [228.0, 355.0],
+        YARDS,
     ),
     shot("shipyard", "m2", "clear_day", 0.12, [206.0, 356.0], YARD),
     shot("corner", "m2", "clear_day", 0.12, [210.0, 337.0], &[]),
