@@ -1540,6 +1540,8 @@ pub struct VeyranRadar {
     pub gate_mm: (i32, i32),
     pub window_mm: (i32, i32, i32),
     pub windows_mm: [i32; 2],
+    /// The shell's slit windows on the back and -x walls, from the wall's middle: between the big buttresses.
+    pub slits_mm: (i32, i32),
     /// The big buttresses: side (0 front, 1 +x, 2 -x) and place; width, reach in and out; height in and out; the band's shares.
     pub buttresses_mm: Vec<(i32, i32)>,
     pub buttress_mm: (i32, i32, i32),

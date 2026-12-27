@@ -34,7 +34,7 @@
         (role: "power_plant", faction: Meridian, model: "set_v6/meridian_power_plant.glb", file: "power_plant_meridian", inputs: "2d73cab8059ef284", pngs: ["36edfec3c97b3de7", "97c562a449cb703d"], focus_pct: 34),
         (role: "power_plant", faction: Veyran, model: "set_v6/veyran_power_plant.glb", file: "power_plant_veyran", inputs: "7ff70ebafe39d2b6", pngs: ["3d9baf7c7ad4257a", "f3291d1aa186a4e0"], focus_pct: 34),
         (role: "radar", faction: Meridian, model: "set_v6/meridian_radar.glb", file: "radar_meridian", inputs: "b5e7663124913759", pngs: ["050824a914f1cc07", "be17b8019c45fad0"], focus_pct: 34),
-        (role: "radar", faction: Veyran, model: "set_v6/veyran_radar.glb", file: "radar_veyran", inputs: "2d0b22ee17b8e7be", pngs: ["d38447a450525456", "f0789718140e2506"], focus_pct: 34),
+        (role: "radar", faction: Veyran, model: "set_v6/veyran_radar.glb", file: "radar_veyran", inputs: "660185c824951bd9", pngs: ["5be29147d560c4f7", "e7ce617f6fea08ec"], focus_pct: 34),
         (role: "refinery", faction: Meridian, model: "set_v6/meridian_refinery.glb", file: "refinery_meridian", inputs: "52fbd3a40e1882eb", pngs: ["eadd421c0ae216a7", "2e9960a6a23b5b5c"], focus_pct: 34),
         (role: "refinery", faction: Veyran, model: "set_v6/veyran_refinery.glb", file: "refinery_veyran", inputs: "d7e1f7a153ff3cf8", pngs: ["6a1650789c60cb81", "f277591323ba53c3"], focus_pct: 34),
         (role: "repair_truck", faction: Meridian, model: "set_v6/meridian_repair_truck.glb", file: "repair_truck_meridian", inputs: "0a87c19df109b033", pngs: ["e305d78c9af871e1", "06f2510a460fbeb9"], focus_pct: 34),

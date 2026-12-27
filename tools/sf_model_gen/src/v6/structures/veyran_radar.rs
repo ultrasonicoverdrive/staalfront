@@ -13,7 +13,7 @@ use crate::kit::{Mat, Mesh, P, PLAIN};
 use crate::v6::kit::props::{barrel_pile, crate_pile};
 use crate::v6::props::geo::{block, tri, tube};
 
-use super::veyran::{Skin, chamfered, concrete_hall, flat_roof, prism, stencil};
+use super::veyran::{Skin, chamfered, concrete_hall_slits, flat_roof, prism, stencil};
 use super::veyran_center::{buttress, lamp_post, lattice, strip, window};
 use super::yard::{dirt, flat, stain};
 use super::{Built, Ctx, Faction, Structure};
@@ -300,7 +300,16 @@ pub fn build(cx: &Ctx) -> Built {
         ..s
     };
     if lod.0 < 2 {
-        body.add(concrete_hall(shell, hs, p.hall_mm, h, p.gate_mm));
+        // No slit on +x: the generator stands before it.
+        let slit = |i| {
+            [(0, p.slits_mm.0), (6, p.slits_mm.1)]
+                .into_iter()
+                .find(|w| w.0 == i)
+                .map(|w| w.1)
+        };
+        body.add(concrete_hall_slits(
+            shell, hs, p.hall_mm, h, p.gate_mm, slit,
+        ));
     } else {
         body.add(prism(
             &chamfered(p.hall_mm, p.chamfer_mm),
@@ -338,8 +347,8 @@ pub fn build(cx: &Ctx) -> Built {
             ));
         }
     }
-    // ---- Windows beside the door.
-    if !cx.bare && lod.0 < 2 {
+    // ---- Windows beside the door (heavily damaged: none, the fallen dish lies before them).
+    if !cx.bare && cx.wear < 2 && lod.0 < 2 {
         let (w, wh, y) = p.window_mm;
         for (i, &x) in p.windows_mm.iter().enumerate() {
             let broken = cx.wear > i as u8;

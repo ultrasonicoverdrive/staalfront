@@ -301,7 +301,7 @@ const UNCHANGED: [(&str, u64); 12] = [
     // WP11.14v5: new with the Veyran construction center; the ten above did not move.
     ("veyran_construction_center", 0x6f39fcb6c7a559e8),
     // WP11.14v6: new with the Veyran radar; the eleven above did not move.
-    ("veyran_radar", 0x84de279997ccb2c6),
+    ("veyran_radar", 0x9a19f6faf05a86be),
 ];
 
 /// The owner shows in both damaged states of every structure, at every level: at least the floor of the team rules.

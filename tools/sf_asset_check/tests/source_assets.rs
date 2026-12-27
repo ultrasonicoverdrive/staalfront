@@ -213,7 +213,6 @@ fn no_committed_model_has_a_top_down_mask_finding() {
         "veyran_power_plant_foundation",
         "veyran_power_plant_heavily_damaged",
         "veyran_power_plant_scaffolding",
-        "veyran_radar_damaged",
         "veyran_radar_foundation",
         "veyran_radar_heavily_damaged",
         "veyran_radar_scaffolding",
