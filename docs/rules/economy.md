@@ -641,7 +641,7 @@ rise ever ends above the capacity and the store never falls. Pinned in
 ### Not done
 
 * Nothing spends the store in a world without money rules. With the shipped 4000 and no spending, such a
-  world's store fills after ten loads and the harvesters then wait at the refinery for good; with money
+  world's store fills after twenty loads and the harvesters then wait at the refinery for good; with money
   rules (WP7.4) spending frees room, see "Money".
 * The silo is WP7.3b (above). The construction centre stores nothing.
 * The storage readout is in the F1 debug panel; the player HUD (WP7.4) shows the credits, not the capacity.
@@ -1101,8 +1101,6 @@ above), so `at cap` is the measure of pressure on storage.
 
 Measured on `main` at `7421bdb2`, 12000 ticks.
 
-cargo-slot: slot a (C:/sf-target/a) last used by 'C:/Users/Tijmen!/staalfront/.claude/worktrees/wp-12.9-10': touching 1387 build-input file(s) (all tracked build inputs)
-cargo-slot: SF_ASSETS=C:/Users/Tijmen!/staalfront/.claude/worktrees/wp-15.2a/assets
 | match | ticks | ore cells | ore total | refinery storage | silo storage | defence cutoff |
 |---|---|---|---|---|---|---|
 | m1_duel | 12000 | 174 | 20881 | 2000 | 1500 | 1000 |
@@ -1134,8 +1132,6 @@ cargo-slot: SF_ASSETS=C:/Users/Tijmen!/staalfront/.claude/worktrees/wp-15.2a/ass
 
 The same seeds and window with refinery storage 4000 and defence cutoff 700.
 
-cargo-slot: slot a (C:/sf-target/a), same worktree, no touch
-cargo-slot: SF_ASSETS=C:/Users/Tijmen!/staalfront/.claude/worktrees/wp-15.2a/assets
 | match | ticks | ore cells | ore total | refinery storage | silo storage | defence cutoff |
 |---|---|---|---|---|---|---|
 | m1_duel | 12000 | 174 | 20881 | 4000 | 1500 | 700 |
