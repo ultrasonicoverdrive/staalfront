@@ -402,17 +402,18 @@ pub fn build(cx: &Ctx) -> Built {
         _ => &[3, 5, 2],
     };
     if !cx.bare {
+        // The holes are the same at every level (the damage anchors stand on them); far off the roof is one sheet.
+        let (roof, sc) = flat_roof(
+            sharp,
+            s,
+            (x0 + wall, z0 + wall, x1 - wall, z1 - wall),
+            h + p.parapet_mm,
+            (3, 2),
+            holes,
+        );
+        scars.extend(sc);
         if lod.0 < 2 {
-            let (roof, sc) = flat_roof(
-                sharp,
-                s,
-                (x0 + wall, z0 + wall, x1 - wall, z1 - wall),
-                h + p.parapet_mm,
-                (3, 2),
-                holes,
-            );
             body.add(roof);
-            scars.extend(sc);
         } else {
             body.add(flat(
                 (x0 + 100, z0 + 100, x1 - 100, z1 - 100),
