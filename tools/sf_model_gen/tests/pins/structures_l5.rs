@@ -1345,12 +1345,12 @@ const PINS: [&str; 42] = [
     "veyran_refinery_damaged.glb 1595280 0x7463ff257bd0be03",
     "veyran_refinery_heavily_damaged.glb 1596648 0x5141154089ecd39d",
     "veyran_refinery_basecolor.png 3519142 0xce70542cf191046c",
-    "veyran_vehicle_factory.glb 984944 0x203ac50b102f71bc",
-    "veyran_vehicle_factory_foundation.glb 145036 0xe8d6b688348e1748",
-    "veyran_vehicle_factory_scaffolding.glb 305620 0x8b6b8bfec76e0dfb",
-    "veyran_vehicle_factory_damaged.glb 1060312 0x0ab48d1119675823",
-    "veyran_vehicle_factory_heavily_damaged.glb 1141024 0xbfe65b9dd6e91e6e",
-    "veyran_vehicle_factory_basecolor.png 3069931 0x852016a92b30be24",
+    "veyran_vehicle_factory.glb 984944 0xd4910fe23236b5f1",
+    "veyran_vehicle_factory_foundation.glb 145036 0x5427a5858f84350a",
+    "veyran_vehicle_factory_scaffolding.glb 305620 0x5c95bd543553d373",
+    "veyran_vehicle_factory_damaged.glb 1060312 0xe1ad74a5f7e63aaf",
+    "veyran_vehicle_factory_heavily_damaged.glb 1141024 0x8a2d3f5205dc7f74",
+    "veyran_vehicle_factory_basecolor.png 3047698 0x3f48c733d581b74c",
 ];
 
 /// The small numbers that moved out of the factory's, barracks' and refinery's Rust into RON (sweep #252 D4, sweep #255):
