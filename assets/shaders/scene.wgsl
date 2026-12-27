@@ -24,7 +24,8 @@ struct Globals {
     ambient: vec4<f32>,
     ambient_ground: vec4<f32>,
     // x: saturation of the team colour in the world, y: its brightness factor (WP11.11b), z: the share of
-    // window panes that are lit (WP11.11r; the glow itself is in the w of light_color, ambient and ambient_ground).
+    // window panes that are lit (WP11.11r; the glow itself is in the w of light_color, ambient and ambient_ground);
+    // w: the half width of the dark bars of an unframed pane; light_dir.w: how much its glow falls off downwards.
         team: vec4<f32>,
     // The sun shadow (WP11.11c, sf_render::sun_shadow): world to the shadow map's clip space, and
     // x strength (0 = off), y filter tap spacing in texels, z one texel (1 / size), w normal offset (m).
@@ -139,6 +140,8 @@ struct VertexOut {
     @location(7) burn: vec4<f32>,
     // The light a lit window pane adds (WP11.11r); zero for everything else. Flat: one value per pane.
     @location(8) @interpolate(flat) glow: vec3<f32>,
+    // x, y: the place on the pane (0..1, y up), z: 1 for an opening without a painted frame.
+    @location(9) pane: vec3<f32>,
 };
 
 // ---------------------------------------------------------------------------
@@ -301,14 +304,27 @@ fn embers(colour: vec4<f32>, burn: vec4<f32>) -> vec4<f32> {
 }
 
 // The glow of a window pane (WP11.11r, docs/rules/light_look.md, "Windows"). A pane vertex has the team
-// weight -(1 + pane number) (sf_render::windows). Which panes are lit is a hash of the pane and the place of the
+// weight -(1 + code), code = bars * 16384 + pane * 256 + u * 16 + v (sf_render::windows). Which panes are lit is a hash of the pane and the place of the
 // building, so it never changes while the building stands. A building the player does not see is drawn dimmed
 // (model3.w below 1) or singed (below 0) and stays dark.
+fn pane_code(team_weight: f32) -> u32 {
+    return u32(max(-team_weight - 1.0, 0.0) + 0.5);
+}
+
+// The `pane` varying of a vertex; zero for everything that is no pane.
+fn window_place(team_weight: f32) -> vec3<f32> {
+    if (team_weight > -0.5) {
+        return vec3<f32>(0.0);
+    }
+    let code = pane_code(team_weight);
+    return vec3<f32>(f32((code >> 4u) & 15u) / 15.0, f32(code & 15u) / 15.0, f32(code >> 14u));
+}
+
 fn window_glow(team_weight: f32, model3: vec4<f32>) -> vec3<f32> {
     if (team_weight > -0.5 || model3.w < 0.999 || globals.team.z <= 0.0) {
         return vec3<f32>(0.0);
     }
-    let h = cell_hash(vec3<f32>(floor(model3.x), floor(-team_weight + 0.5) * 7.0, floor(model3.z)));
+    let h = cell_hash(vec3<f32>(floor(model3.x), f32((pane_code(team_weight) >> 8u) % 64u + 1u) * 7.0, floor(model3.z)));
     if (h >= globals.team.z) {
         return vec3<f32>(0.0);
     }
@@ -331,6 +347,7 @@ fn vs_main(in: VertexIn) -> VertexOut {
     // The bottom row is not part of the model: its last number is how much of its light the instance shows (1, less in the fog of war).
     let team_weight = max(in.material.a, 0.0);
     out.glow = window_glow(in.material.a, in.model3);
+    out.pane = window_place(in.material.a);
     out.color = mix(in.material.rgb, team_colour, team_weight) * in.model3.w;
     if (in.model3.w < 0.0) {
         out.color = singed(in.material.rgb, in.color.rgb, -in.model3.w);
@@ -353,7 +370,11 @@ struct SceneOut {
 @fragment
 fn fs_main(in: VertexOut) -> SceneOut {
     let c = scene_colour(in);
-    return SceneOut(embers(vec4<f32>(c.rgb + in.glow, c.a), in.burn), 1.0);
+    // The bars of an opening without a painted frame: a cross, soft over one pixel, and less light lower down.
+    let from_bar = min(abs(in.pane.x - 0.5), abs(in.pane.y - 0.5));
+    let clear = clamp((from_bar - globals.team.w) / max(fwidth(from_bar), 1e-4) + 0.5, 0.0, 1.0);
+    let barred = select(1.0, clear * (1.0 - globals.light_dir.w * (1.0 - in.pane.y)), in.pane.z > 0.5);
+    return SceneOut(embers(vec4<f32>(c.rgb + in.glow * barred, c.a), in.burn), 1.0);
 }
 
 // The colour of `fs_main`.
@@ -513,10 +534,10 @@ fn vs_skinned(in: VertexIn, skin: SkinIn) -> VertexOut {
     // A tone of 0 leaves every bit.
     let toned = skin.joints.w == TONED && skin.weights.w == 0.0;
     let gain = select(1.0, 1.0 + skin.tone, toned);
-    out.color = mix(in.material.rgb * gain, team_colour, in.material.a);
+    out.color = mix(in.material.rgb * gain, team_colour, max(in.material.a, 0.0));
     out.weight = in.color.a;
     out.uv = in.uv;
-    out.team = in.material.a;
+    out.team = max(in.material.a, 0.0);
     out.player = team_colour;
     return out;
 }
@@ -585,10 +606,12 @@ fn vs_gear(in: VertexIn, gear: GearIn) -> VertexOut {
     out.world = (model * vec4<f32>(moved.position, 1.0)).xyz;
     out.normal = (model * vec4<f32>(moved.normal, 0.0)).xyz;
     let team_colour = mute_team(in.color.rgb);
-    out.color = mix(in.material.rgb, team_colour, in.material.a);
+    out.color = mix(in.material.rgb, team_colour, max(in.material.a, 0.0));
+    out.glow = window_glow(in.material.a, in.model3);
+    out.pane = window_place(in.material.a);
     out.weight = in.color.a;
     out.uv = moved.uv;
-    out.team = in.material.a;
+    out.team = max(in.material.a, 0.0);
     out.player = team_colour;
     return out;
 }

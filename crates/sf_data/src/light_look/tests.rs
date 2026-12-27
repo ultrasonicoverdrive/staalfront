@@ -479,10 +479,10 @@ fn a_flash_shows_little_by_day_and_more_at_dusk() {
 fn only_the_dusk_presets_light_the_windows() {
     let look = LightLook::embedded();
     for p in &look.presets {
-        let got = p.light.windows.map(|w| (w.glow, w.share));
+        let got = p.light.windows.map(|w| (w.glow, w.share, w.bar, w.falloff));
         let want = match p.name.as_str() {
-            "dusk" => Some(([0.72, 0.38, 0.10], 0.65)),
-            "low_dusk" => Some(([0.90, 0.47, 0.12], 0.65)),
+            "dusk" => Some(([0.72, 0.38, 0.10], 0.65, 0.08, 0.5)),
+            "low_dusk" => Some(([0.90, 0.47, 0.12], 0.65, 0.08, 0.5)),
             _ => None,
         };
         assert_eq!(got, want, "{}", p.name);
@@ -491,11 +491,24 @@ fn only_the_dusk_presets_light_the_windows() {
     bad.windows = Some(WindowGlow {
         glow: [1.0, 1.0, 1.0],
         share: 1.5,
+        bar: 0.08,
+        falloff: 0.5,
     });
     assert!(bad.check().unwrap_err().contains("windows.share"));
     bad.windows = Some(WindowGlow {
         glow: [5.0, 1.0, 1.0],
         share: 0.5,
+        bar: 0.08,
+        falloff: 0.5,
     });
     assert!(bad.check().unwrap_err().contains("windows.glow[0]"));
+    for (bar, falloff, name) in [(0.3, 0.5, "windows.bar"), (0.08, 1.5, "windows.falloff")] {
+        bad.windows = Some(WindowGlow {
+            glow: [1.0, 1.0, 1.0],
+            share: 0.5,
+            bar,
+            falloff,
+        });
+        assert!(bad.check().unwrap_err().contains(name));
+    }
 }

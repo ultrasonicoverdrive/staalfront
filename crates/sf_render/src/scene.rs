@@ -78,6 +78,10 @@ pub struct Lighting {
     pub window_glow: Vec3,
     /// The share of window panes that are lit, 0..=1.
     pub window_share: f32,
+    /// Half width of the dark bars across an opening without a painted frame, as a share of the pane.
+    pub window_bar: f32,
+    /// How much of such an opening's light is gone at its foot, 0..=1.
+    pub window_falloff: f32,
 }
 
 impl Default for Lighting {
@@ -91,6 +95,8 @@ impl Default for Lighting {
             team_value: 1.0,
             window_glow: Vec3::ZERO,
             window_share: 0.0,
+            window_bar: 0.0,
+            window_falloff: 0.0,
         }
     }
 }
@@ -107,6 +113,8 @@ impl Lighting {
             team_value: p.team_value,
             window_glow: p.windows.map_or(Vec3::ZERO, |w| Vec3::from_array(w.glow)),
             window_share: p.windows.map_or(0.0, |w| w.share),
+            window_bar: p.windows.map_or(0.0, |w| w.bar),
+            window_falloff: p.windows.map_or(0.0, |w| w.falloff),
         }
     }
 
@@ -319,7 +327,7 @@ impl Globals {
         let to_light = (-lighting.direction).normalize_or_zero();
         Self {
             view_proj: view_proj.to_cols_array_2d(),
-            light_dir: to_light.extend(0.0).to_array(),
+            light_dir: to_light.extend(lighting.window_falloff).to_array(),
             light_color: lighting.color.extend(lighting.window_glow.x).to_array(),
             ambient: lighting.ambient.extend(lighting.window_glow.y).to_array(),
             ambient_ground: lighting
@@ -330,7 +338,7 @@ impl Globals {
                 lighting.team_saturation,
                 lighting.team_value,
                 lighting.window_share,
-                0.0,
+                lighting.window_bar,
             ],
             shadow_view_proj: Mat4::IDENTITY.to_cols_array_2d(),
             shadow: [0.0; 4],

@@ -11,7 +11,9 @@
 //                   colour of the player as it is). Icons, the HUD and the minimap keep full colours.
 //   grade           the preset of grade_look.ron that goes with this light
 //   windows         (WP11.11r, optional) lit window panes: `glow` the light a lit pane adds, linear RGB (0..4),
-//                   `share` the share of the panes that are lit (0..1). Without it the panes stay dark glass.
+//                   `share` the share of the panes that are lit (0..1); for an opening without a painted frame also
+//                   `bar` the half width of its dark cross (share of the pane, 0..0.25) and `falloff` the share of
+//                   its light gone at the foot (0..1). Without it the panes stay dark glass.
 //                   Only the dusk presets have it (docs/rules/light_look.md, "Windows").
 //   shadow          the sun shadow of this light (WP11.11c): `strength` is the share of the sun's light
 //                   a fully shadowed surface loses (0..1; the ambient stays), `softness` the spacing of
@@ -121,7 +123,7 @@
                 ground: (0.10, 0.09, 0.09),
                 team_saturation: 0.9,
                 team_value: 0.95,
-                windows: Some((glow: (0.72, 0.38, 0.10), share: 0.65)),
+                windows: Some((glow: (0.72, 0.38, 0.10), share: 0.65, bar: 0.08, falloff: 0.5)),
             ),
             shadow: (strength: 0.6, softness: 1.5),
             haze: (colour: (0.32, 0.24, 0.20), sun_tint: (0.40, 0.24, 0.14)),
@@ -154,7 +156,7 @@
                 ground: (0.10, 0.07, 0.06),
                 team_saturation: 0.9,
                 team_value: 0.95,
-                windows: Some((glow: (0.90, 0.47, 0.12), share: 0.65)),
+                windows: Some((glow: (0.90, 0.47, 0.12), share: 0.65, bar: 0.08, falloff: 0.5)),
             ),
             shadow: (strength: 0.52, softness: 1.5, ground: Some((strength: 0.56, softness: 9.0))),
             haze: (colour: (0.32, 0.24, 0.20), sun_tint: (0.40, 0.24, 0.14)),
