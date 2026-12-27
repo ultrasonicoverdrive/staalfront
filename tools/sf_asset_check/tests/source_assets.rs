@@ -170,6 +170,17 @@ fn no_committed_model_has_a_top_down_mask_finding() {
         "veyran_defence_tower_foundation",
         "veyran_defence_tower_heavily_damaged",
         "veyran_defence_tower_scaffolding",
+        // The advanced defences (WP11.14t2).
+        "meridian_advanced_defences",
+        "meridian_advanced_defences_damaged",
+        "meridian_advanced_defences_foundation",
+        "meridian_advanced_defences_heavily_damaged",
+        "meridian_advanced_defences_scaffolding",
+        "veyran_advanced_defences",
+        "veyran_advanced_defences_damaged",
+        "veyran_advanced_defences_foundation",
+        "veyran_advanced_defences_heavily_damaged",
+        "veyran_advanced_defences_scaffolding",
         // The shipyards of both factions (WP11.14s1).
         "meridian_shipyard",
         "meridian_shipyard_damaged",
@@ -214,6 +225,9 @@ fn no_committed_model_has_a_top_down_mask_finding() {
     // five finished structures).
     top.sort();
     let want_top: Vec<String> = [
+        "meridian_advanced_defences_foundation",
+        "meridian_advanced_defences_heavily_damaged",
+        "meridian_advanced_defences_scaffolding",
         "meridian_barracks_damaged",
         "meridian_barracks_foundation",
         "meridian_barracks_heavily_damaged",
@@ -254,6 +268,9 @@ fn no_committed_model_has_a_top_down_mask_finding() {
         "meridian_vehicle_factory_foundation",
         "meridian_vehicle_factory_heavily_damaged",
         "meridian_vehicle_factory_scaffolding",
+        "veyran_advanced_defences_foundation",
+        "veyran_advanced_defences_heavily_damaged",
+        "veyran_advanced_defences_scaffolding",
         "veyran_barracks_damaged",
         "veyran_barracks_foundation",
         "veyran_barracks_heavily_damaged",

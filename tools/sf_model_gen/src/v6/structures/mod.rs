@@ -9,6 +9,7 @@
 //! ([`config`]). [`SET`] holds the structures built so far (the Meridian construction center, 11.12l-2; 11.12l-3..4 add the
 //! rest); [`probe`] is the harness's own test structure.
 
+pub mod advanced_defences;
 pub mod barracks;
 pub mod cloth;
 pub mod config;
@@ -228,8 +229,9 @@ impl Structure {
 /// barracks (11.12l-3), the refinery (11.12l-4), the power plant, the radar and the ore silo (11.12l-5), and the Veyran
 /// power plant (11.14v1), barracks (11.14v2), refinery (11.14v3), construction center (11.14v5), vehicle factory
 /// (11.14v4) and radar (11.14v6), the ore silos and the two shipyards (11.14s1), the
-/// Veyran bunker (11.14b1) and the two defence towers with the decoy (11.14t1).
-pub const SET: [Structure; 20] = [
+/// Veyran bunker (11.14b1) and the two defence towers with the decoy (11.14t1) and
+/// the two advanced defences (11.14t2).
+pub const SET: [Structure; 22] = [
     construction_center::CONSTRUCTION_CENTER,
     vehicle_factory::VEHICLE_FACTORY,
     barracks::BARRACKS,
@@ -250,6 +252,8 @@ pub const SET: [Structure; 20] = [
     defence_tower::DEFENCE_TOWER,
     defence_tower::VEYRAN_DEFENCE_TOWER,
     defence_tower::DECOY_EMPLACEMENT,
+    advanced_defences::ADVANCED_DEFENCES,
+    advanced_defences::VEYRAN_ADVANCED_DEFENCES,
 ];
 
 /// The five shared states of `s` and the image they are painted into at the config's side.

@@ -208,6 +208,15 @@ fn the_shipped_file_has_these_numbers() {
                 Foundation::Slab,
                 (8000, 2400, 500)
             ),
+            // WP11.14t2: the advanced defences.
+            rec(
+                7,
+                "advanced_defences",
+                (2, 2),
+                85,
+                Foundation::Slab,
+                (8000, 2400, 500)
+            ),
         ]
     );
     assert_eq!(

@@ -57,6 +57,7 @@ fn without_the_flag_the_textured_models_are_the_painted_units_structures_and_pro
             "meridian_power_plant",
             "meridian_radar",
             "meridian_ore_silo",
+            "meridian_advanced_defences",
             "meridian_defence_tower",
             "meridian_decoy_emplacement",
         ]
@@ -68,6 +69,12 @@ fn without_the_flag_the_textured_models_are_the_painted_units_structures_and_pro
     assert_eq!(
         centre,
         [
+            "meridian_advanced_defences",
+            "meridian_advanced_defences_damaged",
+            "meridian_advanced_defences_foundation",
+            "meridian_advanced_defences_heavily_damaged",
+            "meridian_advanced_defences_ruin",
+            "meridian_advanced_defences_scaffolding",
             "meridian_barracks",
             "meridian_barracks_damaged",
             "meridian_barracks_foundation",
@@ -194,6 +201,12 @@ fn without_the_flag_the_textured_models_are_the_painted_units_structures_and_pro
             "neutral_supply_truck",
             "neutral_technician",
             "neutral_wreck_supply_truck",
+            "veyran_advanced_defences",
+            "veyran_advanced_defences_damaged",
+            "veyran_advanced_defences_foundation",
+            "veyran_advanced_defences_heavily_damaged",
+            "veyran_advanced_defences_ruin",
+            "veyran_advanced_defences_scaffolding",
             "veyran_barracks",
             "veyran_barracks_damaged",
             "veyran_barracks_foundation",

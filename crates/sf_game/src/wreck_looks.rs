@@ -578,6 +578,8 @@ mod tests {
             ("defence_tower", Faction::Meridian, "meridian"),
             ("defence_tower", Faction::Veyran, "veyran"),
             ("decoy_emplacement", Faction::Meridian, "meridian"),
+            ("advanced_defences", Faction::Meridian, "meridian"),
+            ("advanced_defences", Faction::Veyran, "veyran"),
         ] {
             want.push((unit, faction, format!("set_v6/{side}_{unit}_ruin.glb")));
         }

@@ -6,8 +6,8 @@
 // portrait the head or the front is, for a frame narrower than the picture.
 (
     pictures: [
-        (role: "advanced_defences", faction: Meridian, model: "set_v5/meridian_advanced_defences.glb", file: "advanced_defences_meridian", inputs: "4d98aa6b105d7100", pngs: ["e2951e959f3e0963", "38fe0d1fa8727b8e"], focus_pct: 34),
-        (role: "advanced_defences", faction: Veyran, model: "set_v5/veyran_advanced_defences.glb", file: "advanced_defences_veyran", inputs: "68788d1ad1441fe9", pngs: ["d82438b2b17fa1b5", "77163347d3836817"], focus_pct: 34),
+        (role: "advanced_defences", faction: Meridian, model: "set_v6/meridian_advanced_defences.glb", file: "advanced_defences_meridian", inputs: "c3b157690b832c53", pngs: ["104e94b078cc7bde", "0bcbd4b7430ea7d2"], focus_pct: 34),
+        (role: "advanced_defences", faction: Veyran, model: "set_v6/veyran_advanced_defences.glb", file: "advanced_defences_veyran", inputs: "bf20e2c4032cc361", pngs: ["00421db316bf9aab", "a2759623acf786ef"], focus_pct: 34),
         (role: "amphibious_transport", faction: Meridian, model: "set_v6/meridian_amphibious_transport.glb", file: "amphibious_transport_meridian", inputs: "be0d2b73889b3953", pngs: ["0ac3fb18e4f4275e", "52143d12e7b71353"], focus_pct: 34),
         (role: "barracks", faction: Meridian, model: "set_v6/meridian_barracks.glb", file: "barracks_meridian", inputs: "c697698bef64487d", pngs: ["e40cff14988a7ea3", "6b22d28a524245e6"], focus_pct: 34),
         (role: "barracks", faction: Veyran, model: "set_v6/veyran_barracks.glb", file: "barracks_veyran", inputs: "3296deb6380da4c0", pngs: ["6b2ac68bbcc9c1a7", "01314eec14c11d7a"], focus_pct: 34),

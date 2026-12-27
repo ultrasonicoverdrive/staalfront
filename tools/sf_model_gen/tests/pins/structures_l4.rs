@@ -725,7 +725,8 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
         .collect();
     // WP11.14s1: twelve more for the two shipyards; WP11.14b1: six more for the Veyran bunker.
     // WP11.14t1: eighteen more for the two towers and the decoy.
-    assert_eq!(written.len(), 120);
+    // WP11.14t2: twelve more for the two advanced defences.
+    assert_eq!(written.len(), 132);
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/set_v6");
     for (name, bytes) in &written[18..24] {
         let committed = std::fs::read(dir.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"));

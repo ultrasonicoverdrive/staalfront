@@ -70,6 +70,8 @@
         // 11.14t1: the defence towers (both factions) and the Meridian decoy dressed as one.
         (kind: 6, id: "defence_tower", cells: (1, 1), team_aim_permille: 80, foundation: Slab, tris: (8000, 2400, 500)),
         (kind: 9, id: "decoy_emplacement", cells: (1, 1), team_aim_permille: 80, foundation: Slab, tris: (8000, 2400, 500)),
+        // 11.14t2: the advanced defences of both factions.
+        (kind: 7, id: "advanced_defences", cells: (2, 2), team_aim_permille: 85, foundation: Slab, tris: (8000, 2400, 500)),
     ],
     states: (
         // The foundation: a concrete slab or a graded earth pad this high, inset this far from the footprint edge.
@@ -1074,6 +1076,50 @@
             heavy_mm: (1150, 300),
         ),
     ),
+    // The advanced defences (11.14t2, src/v6/structures/advanced_defences.rs): the tower's shape on a 2 x 2 footprint
+    // with a door, a bigger turret, roof hatch and muzzle brakes. Millimetres.
+    advanced_defences: (
+        meridian: (
+            tower: (
+                apron_mm: (3700, 150),
+                bastion_mm: (2900, 2350, 1150, 2300),
+                lip_mm: (150, 300),
+                team_ring_mm: (320, 220),
+                buttress_mm: (800, 600, 1800),
+                slit_mm: (1600, 240, 1500),
+                turret_mm: (1800, 1300, 1050),
+                joint_mm: (1450, 700),
+                barrel_mm: (2300, 150, 360),
+                light_mm: (300, 1800, -1000, 330),
+                sandbag_mm: (3400, 3400),
+                sandbag_courses: 4,
+                heavy_mm: (1400, 550),
+            ),
+            door_mm: (1000, 1500),
+            hatch_mm: 480,
+            brake_mm: (420, 260),
+        ),
+        veyran: (
+            tower: (
+                apron_mm: (3700, 150),
+                bastion_mm: (3100, 2300, 1200, 2300),
+                lip_mm: (180, 300),
+                team_ring_mm: (340, 320),
+                buttress_mm: (700, 600, 2000),
+                slit_mm: (1800, 220, 1550),
+                turret_mm: (1800, 1200, 1100),
+                joint_mm: (1550, 620),
+                barrel_mm: (2200, 170, 390),
+                light_mm: (-500, 1900, 850, 310),
+                sandbag_mm: (3400, 3450),
+                sandbag_courses: 2,
+                heavy_mm: (1400, 550),
+            ),
+            door_mm: (1000, 1500),
+            hatch_mm: 450,
+            brake_mm: (480, 280),
+        ),
+    ),
     ruin: (
         materials: [
             (name: "ruin_rubble", srgb: (112, 98, 82), surface: "rubble"),
@@ -1617,6 +1663,36 @@
                     (1, Sheet(at: (-900, -900), turn: 20, size: (900, 650))),
                     (1, Lumps(at: (900, -900), reach: 600, n: 6)),
                     (2, Ash(at: (0, 0), radius: 1100, height: 180)),
+                ],
+            ),
+            (
+                id: "advanced_defences",
+                slab: Some(((-3700, 3700), (-3700, 3700), 100)),
+                tall: [(0, 0, 700)],
+                scorch: [(900, 600, 2000), (-1500, -900, 1700)],
+                litter: [
+                    // The turret, thrown off, its barrels and plate.
+                    (2, Ring(at: (600, 900), radius: 1300, height: 650)),
+                    (2, Bar(from: (-2900, 120, 2100), knee: (-900, 420, 2500), to: (1500, 120, 2900), half: 140)),
+                    (1, Sheet(at: (-1700, -1800), turn: 9, size: (1600, 1200))),
+                    (1, Lumps(at: (1800, -1700), reach: 1100, n: 8)),
+                    (0, Beam(from: (1800, 140, 1400), to: (3000, 140, -200), half: 120)),
+                    (2, Ash(at: (0, 0), radius: 2200, height: 220)),
+                ],
+            ),
+            (
+                id: "veyran_advanced_defences",
+                slab: Some(((-3700, 3700), (-3700, 3700), 100)),
+                tall: [(0, 0, 700)],
+                scorch: [(900, 600, 2000), (-1500, -900, 1700)],
+                litter: [
+                    // The turret, thrown off, its barrels and plate.
+                    (2, Ring(at: (600, 900), radius: 1300, height: 650)),
+                    (2, Bar(from: (-2900, 120, 2100), knee: (-900, 420, 2500), to: (1500, 120, 2900), half: 140)),
+                    (1, Sheet(at: (-1700, -1800), turn: 23, size: (1600, 1200))),
+                    (1, Lumps(at: (1800, -1700), reach: 1100, n: 8)),
+                    (0, Beam(from: (1800, 140, 1400), to: (3000, 140, -200), half: 120)),
+                    (2, Ash(at: (0, 0), radius: 2200, height: 220)),
                 ],
             ),
             (

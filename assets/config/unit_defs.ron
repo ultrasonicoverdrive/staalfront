@@ -173,8 +173,8 @@
             footprint: (width: 2, height: 2), sight: 8, weapons: ["emplacement_gun"], turret_rate: 8,
             model: Shape(Cube), strategic_icon: Square,
             models: {
-                Meridian: Glb("set_v5/meridian_advanced_defences.glb"),
-                Veyran: Glb("set_v5/veyran_advanced_defences.glb"),
+                Meridian: Glb("set_v6/meridian_advanced_defences.glb"),
+                Veyran: Glb("set_v6/veyran_advanced_defences.glb"),
             },
             icon: "advanced_defences",
             build_picture: (color: (150, 60, 110), label: "ADV", order: 70),
