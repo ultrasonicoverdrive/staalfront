@@ -522,3 +522,23 @@ or bright spark lights the ground round his feet. Cannon, rocket, shell, howitze
 `flash_precision` (0.7 m) stays the largest small-arms flash on purpose: one deliberate shot every 3 s, 0.06 s long. The
 bounds of the test leave a little room; the exact values are pinned in the table test.
 Pinned by `small_arms_glow_stays_small` and `every_shipped_effect_is_these_numbers` in `sf_data::effects`.
+
+## Working buildings (WP11.12v)
+
+A structure that is finished, has hit points and is in the local player's sight gives off, at the anchors of the model
+it is drawn with (`working` of `sprites.ron`): smoke at `fx_chimney*`, white steam at `fx_steam*`, and a steady lamp
+with a soft glow at `light_door*` and `light_flood*`.
+A steam anchor lower than `tall_from_m` above the ground is a vent and gives the thin wisp `vent`, not the plume. The
+lamp light and the glow are both times the `flash` of the light preset, so a lamp is strong at dusk and quiet by day. Under construction, unseen or at strategic zoom: nothing.
+Damaged ones still work where their damaged model has the anchors. The pieces are worked out from the clock and the
+building's own number. Their smoke and steam get only the fill of the standing fires that everything burning leaves, so
+working plants never cut the smoke of a burning building; the glows of the lamps share that rest and go last of it.
+The lamp lights have a count (`max_lamps`, the nearest to the middle of the screen, and those lamps have the glows) and an
+area (`max_lamp_screens`, on top of `max_light_screens`) of their own and take only the light slots that flashes and fires
+leave. Picture only: the sim knows nothing of it.
+
+Frame cost of the lamp lights (27-12-2026, a scratch measurement at dusk on the development machine's GPU, 24 lamps of six
+buildings, all lit and shrunk to the area as in the game, three pairs, median): at `max_lamp_screens` 1.0 they add 0.09 to
+0.11 ms at zoom 0.12 and 0.13 ms at zoom 0.20, at 0.5 about 0.05 ms. So 1.0 stays. Not measured: a whole game frame with
+and without working buildings, the smoke and steam (they stay within the fill budget of the standing fires), and other
+zooms.

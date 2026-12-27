@@ -653,6 +653,44 @@
         tower_at_mm: (2200, -3200),
         tower_h_mm: 5000,
     ),
+    // The Veyran refinery (11.14v3, src/v6/structures/veyran_refinery.rs): the crusher hall with the dock bay on +x (the sim
+    // docks at model z +2000), a plant block with its stack, two silos at the back left, a service wing in front on -x.
+    veyran_refinery: (
+        apron_mm: ((-5600, 6000), (-7500, 7600)),
+        bay_mm: (-200, 0, 3300, 4000),
+        bay_h_mm: 3800,
+        bay_wall_mm: 450,
+        lintel_mm: 1000,
+        ramp_mm: (6000, 1100, 3000),
+        ore_mm: [(1500, 2000, 1150, 1100), (2600, 1500, 650, 650), (2500, 2600, 600, 500), (800, 2800, 700, 700)],
+        plant_mm: (-5200, 2800, -200, 6800),
+        plant_h_mm: 4200,
+        plant_gate_mm: (1200, 2200),
+        stack_mm: (-4000, 5600, 500, 3800),
+        vent_mm: (-1600, 4000),
+        wing_mm: (-1600, -6500, 5200, -3200),
+        wing_h_mm: 2600,
+        wing_gate_mm: (1200, 1900),
+        silos_mm: ((-3200, -2000), (-3200, 900)),
+        silo_mm: (1350, 5200, 1700, 800),
+        torn_permille: 550,
+        conveyor_mm: ((1400, 4100, 1200), (-2300, 7600, -550)),
+        lamps_mm: [(5400, -900, -400, 500), (-5200, 7300, 600, 0)],
+        lamp_h_mm: 3200,
+        chamfer_mm: 400,
+        casing_mm: (1000, 600),
+        // The low parapet of the halls, and the closed roof's top under the parapet's cap.
+        parapet_mm: 200,
+        // Team marks: a long strip on the parapet along each long side of a hall (its width), and one solid band
+        // round each silo and along a hall wall (its height).
+        strip_mm: 600,
+        band_mm: 550,
+        // Crates and barrels in the yard; team markers on the apron (only for a building going up or broken down).
+        // Lift lines of a heavily damaged hall: so far apart that none is drawn (the building budget).
+        broken_lift_mm: 2400,
+        clutter_mm: ((-4700, -6200), (-3300, -5600), (-3700, -4300)),
+        marks_mm: ((4000, 4600), (2400, 5000)),
+    ),
     // The Meridian radar (11.12l-5, src/v6/structures/radar.rs): a concrete bunker with a chamfered roof edge and
     // buttresses carrying the big dish on a pedestal and a radome, a lattice mast at the back corner, a small corrugated
     // hut with stove pipes and a radiator on +x, sandbag runs in front. Nothing turns the dish in the game (the engine
@@ -792,6 +830,8 @@
             // WP11.14v1: the Veyran heap and bed (concrete and plate, no brick).
             (name: "st_rubble", srgb: (112, 111, 106), surface: "rubble_veyran"),
             (name: "st_ash", srgb: (114, 114, 112), surface: "ash_veyran"),
+            // WP11.14v3: the Veyran refinery's ore, warm orange. Last, so no palette index moves.
+            (name: "st_ore", srgb: (206, 122, 40), surface: "plain"),
         ],
         side: 1024,
         mound: (
@@ -1145,6 +1185,27 @@
                     (1, Sheet(at: (-700, 1900), turn: 11, size: (800, 550))),
                     (0, Beam(from: (-3300, 150, 5100), to: (-1100, 130, 5300), half: 160)),
                     (1, Ash(at: (1400, 2000), radius: 1500, height: 180)),
+                ],
+            ),
+            (
+                id: "veyran_refinery",
+                slab: Some(((-5600, 6000), (-7500, 7600), 100)),
+                tall: [(0, 0, 850), (0, 1, 640)],
+                scorch: [(1600, 2000, 2400), (-2700, 4800, 2400), (-3200, -2000, 1700), (-3200, 900, 1700), (1500, -4800, 2400)],
+                litter: [
+                    // The torn shells of the two silos, the fallen conveyor and stack.
+                    (2, Shell(at: (-3200, -2000), radius: 1350, height: 2400)),
+                    (2, Shell(at: (-3200, 900), radius: 1350, height: 1300)),
+                    (2, Lattice(from: (600, -600), to: (-1900, -2600), half: 420, bays: 4)),
+                    (2, Sheet(at: (-2400, 4400), turn: 6, size: (1300, 1000))),
+                    (2, Sheet(at: (3000, -4600), turn: 51, size: (1200, 900))),
+                    (1, Sheet(at: (-1200, -2600), turn: 13, size: (900, 600))),
+                    (1, Sheet(at: (2600, 5200), turn: 40, size: (900, 700))),
+                    (1, Lumps(at: (4300, 2000), reach: 1100, n: 6)),
+                    (1, Lumps(at: (-2000, -5600), reach: 900, n: 3)),
+                    (0, Beam(from: (3600, 140, 5200), to: (5200, 140, 3600), half: 120)),
+                    (2, Ash(at: (1500, 2000), radius: 1500, height: 180)),
+                    (1, Ash(at: (3200, -4200), radius: 1700, height: 140)),
                 ],
             ),
         ],

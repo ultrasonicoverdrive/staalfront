@@ -325,6 +325,9 @@ fn a_demolition_team_shows_no_attack_over_a_unit() {
         s.with(&s.drag(&[team, rifle]), &Hover::ground(LAND), force),
         CursorKind::ForceFire
     );
+    // Over one of ours ctrl leaves the team its guard: there is no spot to shoot at.
+    let at_own = Hover::over(rifle, Cell::new(11, 10));
+    assert_eq!(s.with(&alone, &at_own, force), CursorKind::Guard);
     // Nor an Attack on a neutral man.
     let civilian = s.unit("civilian", NEUTRAL, 50, 12);
     let at_civilian = Hover::over(civilian, Cell::new(50, 12));

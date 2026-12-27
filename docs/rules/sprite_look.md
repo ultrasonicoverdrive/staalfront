@@ -44,7 +44,7 @@ drifts, sparks are fast and short, chunks and embers of a death go up in arcs an
 `strength` (0.05 to 8). 1.0 with white doubles what is there; a cannon's flash has 2.0, a steady fire 0.8. `L` is what the
 renderer's light quad takes.
 
-`tint`: `Plain` as drawn, `Ground` the colour of the ground there, `GreySmoke` and `BlackSmoke` the two rows of `smoke`:
+`tint`: `Plain` as drawn, `Ground` the colour of the ground there, `GreySmoke`, `BlackSmoke` and `WhiteSteam` the three rows of `smoke`:
 `colour` (sRGB) multiplied into a lit entry, `opacity` (0.05 to 1) into colour and cover alike. Zoom bands (middle halves
 the counts of shots and hits, not of deaths, strategic shows only the death flash) stay those of `effects.ron` (`limits.middle_factor`), and are not
 repeated here.
@@ -59,7 +59,8 @@ the budget is a promise about everything else. Every entry is in one of the two 
 drop order. `entries` gives every entry that is drawn its size on the screen between `min_px` and `max_px`. `lights` caps
 the light quads of a frame (64, what the renderer's buffer holds), of them those of steady fires (8), and the area they
 cover together (`max_light_screens`, 0.5 screens; standing fires at most `flames.light_share`, 0.4, of it, so that shots, hits
-and deaths always keep 0.3): a light costs what it covers.
+and deaths always keep 0.3): a light costs what it covers. The lamps of working buildings are not part of it: they have
+`working.max_lamp_screens` (1.0) of their own, so all light quads together cover at most 1.5 screens.
 
 One event makes at most 24 pieces, those on armour included; one burning object has at most 32 sprites at a time (its
 flames, and per emitter `per_s` times `time_ms`).
