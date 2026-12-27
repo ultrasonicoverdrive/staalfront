@@ -1520,6 +1520,99 @@ impl VeyranRefinery {
     }
 }
 
+/// The Veyran construction center (WP11.14v5, `veyran_center.rs`): x, z pairs and sizes in mm.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct VeyranCenter {
+    /// x range and z range of the apron.
+    pub apron_mm: ((i32, i32), (i32, i32)),
+    /// The first tier (x0, z0, x1, z1) and its wall height.
+    pub hall_mm: (i32, i32, i32, i32),
+    pub hall_h_mm: i32,
+    /// The keep on it and its top.
+    pub keep_mm: (i32, i32, i32, i32),
+    pub keep_h_mm: i32,
+    /// The control cab on the keep and its top.
+    pub cab_mm: (i32, i32, i32, i32),
+    pub cab_h_mm: i32,
+    /// The buttresses: side (0 front, 1 +x, 2 -x) and place along it; width, reach in and out; height in and out; the
+    /// team band's shares of the slope in percent.
+    pub buttresses_mm: Vec<(i32, i32)>,
+    pub buttress_mm: (i32, i32, i32),
+    pub buttress_h_mm: (i32, i32),
+    pub band_t: (i32, i32),
+    /// The garage before the hall: x0, x1, front z; its height.
+    pub garage_mm: (i32, i32, i32),
+    pub garage_h_mm: i32,
+    /// The exhaust stack: x, z, radius, height over the hall walls; the vent (x, z).
+    pub stack_mm: (i32, i32, i32, i32),
+    pub vent_mm: (i32, i32),
+    /// The tower crane: x, z, mast height; the jib's end and the counter jib's end along x.
+    pub crane_mm: (i32, i32, i32),
+    pub jib_mm: (i32, i32),
+    /// The red and white mast: x, z, height.
+    pub mast_mm: (i32, i32, i32),
+    /// The yard fence: its x, its back z, the front run's start x and front z.
+    pub fence_mm: (i32, i32, i32, i32),
+    /// The pipe stack: x, z, length; the slab stack and the transformer (x, z).
+    pub pipes_mm: (i32, i32, i32),
+    pub slabs_mm: (i32, i32),
+    pub transformer_mm: (i32, i32),
+    /// Lamp posts: x, z and the arm (dx, dz); their height.
+    pub lamps_mm: Vec<(i32, i32, i32, i32)>,
+    pub lamp_h_mm: i32,
+    pub chamfer_mm: i32,
+    pub parapet_mm: i32,
+    /// The team strip along a roof rim (width).
+    pub strip_mm: i32,
+    /// The spacing of the hall's lift lines, whole and heavily damaged.
+    pub lift_mm: i32,
+    pub broken_lift_mm: i32,
+    /// Where the crates and the barrels stand.
+    pub clutter_mm: [(i32, i32); 2],
+    /// Team markers on the apron of a building going up or broken down.
+    pub marks_mm: [(i32, i32); 2],
+}
+
+impl VeyranCenter {
+    /// What is wrong (empty: nothing).
+    pub fn check(&self) -> Vec<String> {
+        [
+            (
+                "keep_h_mm",
+                self.hall_h_mm > 0 && self.keep_h_mm > self.hall_h_mm,
+            ),
+            ("cab_h_mm", self.cab_h_mm > self.keep_h_mm),
+            ("garage_mm", self.garage_mm.0 < self.garage_mm.1),
+            (
+                "garage_h_mm",
+                (1000..=self.hall_h_mm).contains(&self.garage_h_mm),
+            ),
+            (
+                "buttress_h_mm",
+                self.buttress_h_mm.1 > 0 && self.buttress_h_mm.0 > self.buttress_h_mm.1,
+            ),
+            (
+                "band_t",
+                0 <= self.band_t.0 && self.band_t.0 < self.band_t.1 && self.band_t.1 <= 100,
+            ),
+            ("lamps_mm", self.lamps_mm.len() == 2),
+            ("chamfer_mm", (100..=1100).contains(&self.chamfer_mm)),
+            ("parapet_mm", (50..=600).contains(&self.parapet_mm)),
+            ("strip_mm", (100..=1200).contains(&self.strip_mm)),
+            ("lift_mm", (500..=4000).contains(&self.lift_mm)),
+            (
+                "broken_lift_mm",
+                (500..=4000).contains(&self.broken_lift_mm),
+            ),
+        ]
+        .into_iter()
+        .filter(|(_, ok)| !ok)
+        .map(|(f, _)| format!("veyran_center.{f}: out of range"))
+        .collect()
+    }
+}
+
 /// The whole file.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -1538,6 +1631,7 @@ pub struct Config {
     pub veyran_power: VeyranPower,
     pub veyran_barracks: VeyranBarracks,
     pub veyran_refinery: VeyranRefinery,
+    pub veyran_center: VeyranCenter,
     pub vehicle_factory: Factory,
     pub barracks: Barracks,
     pub refinery: Refinery,
@@ -2063,6 +2157,7 @@ impl Config {
         e.extend(c.veyran_power.check());
         e.extend(c.veyran_barracks.check());
         e.extend(c.veyran_refinery.check());
+        e.extend(c.veyran_center.check());
         e.extend(super::ruin::check(&c.ruin, c.cell_mm));
         e.extend(super::remains::check(&c.remains, |id| {
             // A Veyran yard `veyran_<record>` stands on the record's footprint.

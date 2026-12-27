@@ -1288,7 +1288,7 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
         .into_iter()
         .filter(|(n, _)| !n.contains("_ruin"))
         .collect();
-    assert_eq!(written.len(), 60);
+    assert_eq!(written.len(), 66);
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/set_v6");
     for (name, bytes) in &written[24..] {
         let committed = std::fs::read(dir.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -1308,7 +1308,7 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
     }
 }
 
-const PINS: [&str; 36] = [
+const PINS: [&str; 42] = [
     "meridian_power_plant.glb 981444 0xd5fac7f4829eac35",
     "meridian_power_plant_foundation.glb 109156 0x2dd73ca32e1384b6",
     "meridian_power_plant_scaffolding.glb 633900 0xaee5c081e6c22f42",
@@ -1345,6 +1345,12 @@ const PINS: [&str; 36] = [
     "veyran_refinery_damaged.glb 1595280 0x7463ff257bd0be03",
     "veyran_refinery_heavily_damaged.glb 1596648 0x5141154089ecd39d",
     "veyran_refinery_basecolor.png 3519142 0xce70542cf191046c",
+    "veyran_construction_center.glb 1094444 0x09a551f954e6fb80",
+    "veyran_construction_center_foundation.glb 170088 0xcd960c9ae45c31bd",
+    "veyran_construction_center_scaffolding.glb 421892 0x7b0d7b306b7e828e",
+    "veyran_construction_center_damaged.glb 1177768 0x1f711ff5892e46c0",
+    "veyran_construction_center_heavily_damaged.glb 1142372 0x21612e46da09b9e9",
+    "veyran_construction_center_basecolor.png 3458567 0xb5fd7b6ffe8193ee",
 ];
 
 /// The small numbers that moved out of the factory's, barracks' and refinery's Rust into RON (sweep #252 D4, sweep #255):
@@ -1663,10 +1669,10 @@ fn the_l6_numbers_are_these_and_checked() {
     }
 }
 
-/// The twenty ruin files (WP11.14l-5) are what a fresh run writes, pinned by length and hash.
+/// The twenty-two ruin files (WP11.14l-5) are what a fresh run writes, pinned by length and hash.
 #[test]
 fn the_committed_ruin_files_are_what_a_fresh_run_writes_and_are_pinned() {
-    const PINS: [(&str, usize, u64); 20] = [
+    const PINS: [(&str, usize, u64); 22] = [
         ("meridian_barracks_ruin.glb", 716_404, 0x55b8_d4b1_d59d_666e),
         (
             "meridian_barracks_ruin_basecolor.png",
@@ -1726,6 +1732,16 @@ fn the_committed_ruin_files_are_what_a_fresh_run_writes_and_are_pinned() {
             "veyran_barracks_ruin_basecolor.png",
             865626,
             0x6c085b94a5bcddfa,
+        ),
+        (
+            "veyran_construction_center_ruin.glb",
+            763120,
+            0x9ff451399e4eef67,
+        ),
+        (
+            "veyran_construction_center_ruin_basecolor.png",
+            877739,
+            0x40bfe9b32f7e51c5,
         ),
         ("veyran_power_plant_ruin.glb", 669592, 0x5e3268f3afa6c80f),
         (
