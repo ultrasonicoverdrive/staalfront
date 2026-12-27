@@ -239,7 +239,8 @@ pub fn build(cx: &Ctx) -> Built {
             ));
         }
         if lod.0 == 0 {
-            for i in 0..5u32 {
+            // Heavily damaged draws one lump less (triangle budget).
+            for i in 0..if cx.wear >= 2 { 4u32 } else { 5 } {
                 let r = |k: u32| crate::stages::hash(i * 53 + k) as i32;
                 let x = x0 + t + 400 + (x1 - x0 - t - 700) * r(1) / 1000;
                 let z = z0 + t + 300 + (z1 - z0 - 2 * t - 600) * r(2) / 1000;

@@ -2256,6 +2256,12 @@ impl Renderer {
             .resize_with(self.meshes.len(), DynamicInstances::default);
     }
 
+    /// Which mesh casts the sun shadow of which (tests).
+    #[doc(hidden)]
+    pub fn cutout_casters(&self) -> &[MeshId] {
+        &self.cutout_casters
+    }
+
     /// The mip chains of the models that the next [`Renderer::set_model_meshes`] uploads, made ahead (WP11.11v).
     pub fn set_model_mips(&mut self, mips: crate::ModelMips) {
         // A set half up is of the scene before these.
@@ -3220,7 +3226,7 @@ impl Renderer {
     /// (WP11.11v): call it before [`Renderer::set_msaa`] and [`Renderer::set_terrain`], which then do not wait either. No
     /// ground is drawn, and nothing that lies on it, until [`Renderer::poll_ground`] says it is ready.
     pub fn start_ground_pipelines(&mut self, samples: u32) {
-        self.start_gated_ground_pipelines(samples, [None, None, None]);
+        self.start_gated_ground_pipelines(samples, [None, None, None, None]);
     }
 
     /// [`Renderer::start_ground_pipelines`] with gates, for tests that hold a pipeline back or let its thread fail. Drop the
@@ -3293,7 +3299,7 @@ impl Renderer {
         let _ = pipelines.poll(needs);
         let busy = pipelines.busy();
         let wanted = if busy { ALL } else { needs };
-        pipelines.start(&self.gpu.device, key, wanted, [None, None, None]);
+        pipelines.start(&self.gpu.device, key, wanted, [None, None, None, None]);
         if busy && !self.ground_was_there {
             return;
         }

@@ -70,7 +70,7 @@ fn renderer() -> Renderer {
 fn gates() -> (Sender<()>, Sender<()>, Gates) {
     let (plain, plain_gate) = channel();
     let (full, full_gate) = channel();
-    (plain, full, [Some(plain_gate), Some(full_gate), None])
+    (plain, full, [Some(plain_gate), Some(full_gate), None, None])
 }
 
 /// The splat and the moving water, as the game hands them over.
@@ -282,7 +282,7 @@ fn a_map_with_moving_water_waits_for_the_pipeline_of_the_water() {
     };
     let mut r = renderer();
     let (water, water_gate) = channel();
-    r.start_gated_ground_pipelines(SAMPLES, [None, None, Some(water_gate)]);
+    r.start_gated_ground_pipelines(SAMPLES, [None, None, Some(water_gate), None]);
     let water = unless_held(water, || {
         r.set_msaa(SAMPLES);
         moving_water(&mut r);
@@ -330,7 +330,7 @@ fn a_map_with_moving_water_waits_for_the_pipeline_of_the_water() {
 fn a_pipeline_of_the_water_that_fails_is_told_and_a_dry_map_is_drawn() {
     let mut r = renderer();
     let (water, water_gate) = channel::<()>();
-    r.start_gated_ground_pipelines(1, [None, None, Some(water_gate)]);
+    r.start_gated_ground_pipelines(1, [None, None, Some(water_gate), None]);
     moving_water(&mut r);
     let water = unless_held(water, || r.set_terrain(&map(true)));
     drop(water);
@@ -362,4 +362,30 @@ fn the_pipeline_of_the_water_is_kept_from_map_to_map() {
         assert!(r.draw_stats().water_draw_calls > 0, "{samples} samples");
         assert!(samples != 1 || again.pixels == first.pixels);
     }
+}
+
+/// The ground is not drawn before the pipeline of the decals is there (WP11.12t), though all of the ground's own are: the
+/// game waits for it, and it is not taken for a failure.
+#[test]
+fn the_ground_waits_for_the_pipeline_of_the_decals() {
+    let mut r = renderer();
+    let (decal, decal_gate) = channel();
+    r.start_gated_ground_pipelines(1, [None, None, None, Some(decal_gate)]);
+    let decal = unless_held(decal, || r.set_terrain(&map(false)));
+    let end = Instant::now() + 30 * LIMIT;
+    while r.ground_pipelines_taken() != [true, true, true] {
+        assert!(
+            Instant::now() < end,
+            "the pipelines of the ground never came"
+        );
+        r.poll_ground();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(r.poll_ground(), GroundState::Waiting);
+    let none = r.render_to_image().expect("render");
+    assert!(spread(&none) <= 2, "no ground yet: {}", spread(&none));
+    decal.send(()).unwrap();
+    wait_until_ready(&mut r);
+    let ground = r.render_to_image().expect("render");
+    assert_ne!(ground.pixel(9, 9), none.pixel(9, 9), "the ground is drawn");
 }

@@ -45,6 +45,7 @@
         ("rust", "metal"), ("steel", "metal"),
         ("char", "plain"), ("glass", "plain"),
         ("wood_pale", "wood"),
+        ("char_ash", "bark"),
         ("card_leaf", "card_leaf"), ("card_dry", "card_dry"), ("card_needle", "card_needle"),
     ],
     surfaces: (

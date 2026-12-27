@@ -350,8 +350,10 @@ sizes; `demolition_charge.rs` runs 520 starts over five). The 1.5 also applies a
 infantry, was 0.7; 2.25 against a heavy tank or harvester, was 1.25).
 
 **Used up by its charge (WP4.5-consume).** A kind with `consumed_on_use` (the demolition_team) fires only at a
-structure its charge hurts: not at a unit, an object, the ground or a prop, neither by order nor by itself. An order
-onto a unit walks it there and nothing happens. In the tick it fires, after the dead of that tick are gone and before
+structure its charge hurts: not at a unit, an object, the ground or a prop, neither by order nor by itself. An attack order
+onto anything else (a unit, an object) is not taken (`World::can_harm`, WP4.5-orders), and neither is `AttackGround`
+or `AttackProp`: the team keeps what it was
+doing, and the other units of the same order take it. In the tick it fires, after the dead of that tick are gone and before
 the triggers, it leaves the world. That is no death: no wreck, no kill for anybody, no loss in the tally, and it is
 listed in `World::spent` so the presentation can still show the shot. A team killed on the same tick is an ordinary
 death. Two teams that fire on one structure in one tick are both used up. An idle team takes a structure in its

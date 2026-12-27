@@ -30,6 +30,8 @@ pub enum PropPiece {
     Heavy,
     /// Fallen.
     Fallen,
+    /// Burnt bare and black (a tree, WP11.12u).
+    Burnt,
 }
 
 impl PropPiece {
@@ -96,6 +98,9 @@ pub struct PropLook {
     pub standing: Look,
     /// What it leaves; `Some` exactly when the kind can be destroyed.
     pub fallen: Option<Look>,
+    /// A tree after a fire: bare and black (WP11.12u). Left out for what does not burn.
+    #[serde(default)]
+    pub burnt: Option<Look>,
     /// How each prop of the kind stands off its cell's middle and how large it is; left out for what joins its
     /// neighbours or was placed exactly (a hedge, a wall, a house): it stands in the middle at the model's size.
     #[serde(default)]
@@ -330,6 +335,9 @@ impl PropLooks {
                 return Err(format!("looks[{i}]: id \"{}\" empty or twice", l.id));
             }
             check_look(&format!("{} standing", l.id), &l.standing)?;
+            if let Some(b) = &l.burnt {
+                check_look(&format!("{} burnt", l.id), b)?;
+            }
             if let Some(f) = &l.fallen {
                 check_look(&format!("{} fallen", l.id), f)?;
             }
@@ -508,6 +516,23 @@ mod tests {
             ((4, 14), 300, 700, 200)
         );
         let fallen = |m: &'static str, h: i64, c: &'static str| Some((Some(m), h, c));
+        // The trees have a burnt model (WP11.12u), nothing else has.
+        let burnt: Vec<_> = p
+            .looks
+            .iter()
+            .filter_map(|l| {
+                let b = l.burnt.as_ref()?;
+                Some((l.id.as_str(), b.model.as_deref()?, b.natural_size))
+            })
+            .collect();
+        assert_eq!(
+            burnt,
+            [
+                ("sapling", "set_v6/neutral_prop_sapling_burnt.glb", true),
+                ("pine", "set_v6/neutral_prop_pine_burnt.glb", true),
+                ("broadleaf", "set_v6/neutral_prop_broadleaf_burnt.glb", true),
+            ]
+        );
         assert_eq!(
             rows,
             [

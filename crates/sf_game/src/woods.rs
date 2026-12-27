@@ -135,7 +135,7 @@ mod tests {
             let file = parse_pack_file(text).unwrap();
             file.packs.values().map(|p| p.models.len()).sum()
         };
-        assert_eq!(own(text), 16);
+        assert_eq!(own(text), 19);
         assert_eq!(WoodCures::ALL.models_ron(text.to_owned()), text);
         let without = WoodCures::NONE.models_ron(text.to_owned());
         assert_eq!(own(&without), 0);

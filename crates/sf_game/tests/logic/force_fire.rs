@@ -29,6 +29,11 @@ const FORCE: Modifiers = Modifiers {
 /// The match `m1_props` as the game starts it, with a rifleman of the local player at `(12, 72)` (two cells from the
 /// fence of prop 11 at `(12, 74)`), and the rifleman.
 fn scene() -> (World, EntityId) {
+    scene_with("rifleman")
+}
+
+/// [`scene`] with a unit of `role` in the rifleman's place.
+fn scene_with(role: &str) -> (World, EntityId) {
     let assets = assets();
     let def = matchplay::load(&matchplay::file_path(Some(Path::new("m1_props")), &assets)).unwrap();
     let map = Map::load(&matchplay::map_dir(&def, &assets)).unwrap();
@@ -41,7 +46,7 @@ fn scene() -> (World, EntityId) {
     world.step();
     let before: Vec<EntityId> = world.snapshot().iter().map(|v| v.id).collect();
     let spawn = Command::SpawnUnit {
-        kind: Kind(defs.kind_of("rifleman").unwrap()),
+        kind: Kind(defs.kind_of(role).unwrap()),
         pos: Vec2::new(
             sf_math::Fx::from_ratio(25, 2),
             sf_math::Fx::from_ratio(145, 2),
@@ -55,7 +60,7 @@ fn scene() -> (World, EntityId) {
         .iter()
         .map(|v| v.id)
         .find(|id| !before.contains(id))
-        .expect("the rifleman");
+        .expect("the unit");
     (world, id)
 }
 
@@ -214,4 +219,39 @@ fn the_order_a_right_click_gives_makes_a_rifleman_fell_a_fence() {
     assert!(fence.fell.is_some(), "{fence:?}");
     // The order ended with the prop.
     assert_eq!(w.order_of(id), Some(Order::Idle));
+}
+
+/// A kind used up by its charge never fires at a point: no force fire cursor, no order from the click, and the world
+/// refuses the order on a prop.
+#[test]
+fn a_demolition_team_has_no_force_fire_on_a_prop() {
+    let (mut w, id) = scene_with("demolition_team");
+    let snap = SimSnapshot::capture(&w);
+    let sel = selected(&snap, id);
+    let h = hover(&w, &snap, 12, 74, FORCE);
+    assert_eq!(h.prop, Some(11));
+    assert!(!matches!(
+        cursor::cursor_context(&snap, &sel, &h, FORCE),
+        CursorKind::ForceFire | CursorKind::ForceFireProp
+    ));
+    assert!(!matches!(
+        commands::right_click(&snap, &sel, &h, FORCE),
+        Some(Command::Order {
+            order: Order::AttackProp { .. } | Order::AttackGround(_),
+            ..
+        })
+    ));
+    let before = w.order_of(id);
+    let order = Command::Order {
+        ids: vec![id],
+        order: Order::AttackProp {
+            index: 11,
+            at: Vec2::ZERO,
+            edge: sf_math::Fx::ZERO,
+        },
+        queued: false,
+    };
+    w.schedule(w.tick(), LOCAL_PLAYER, order).unwrap();
+    assert_eq!(w.step().commands_ignored, 1);
+    assert_eq!(w.order_of(id), before);
 }

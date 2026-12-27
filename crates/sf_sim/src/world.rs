@@ -2330,6 +2330,18 @@ impl World {
                 .is_some_and(|s| s.class() != UnitClass::Mobile)
     }
 
+    /// Whether a unit of kind `attacker` can do anything to one of kind `target` with its weapons: what the
+    /// cursor asks before it shows an attack (`docs/rules/cursor.md`). True in a world without weapons and
+    /// for a kind the unit table lacks.
+    pub fn can_harm(&self, attacker: Kind, target: Kind) -> bool {
+        match (self.units.index_of(attacker), self.units.index_of(target)) {
+            (Some(a), Some(t)) if !self.arsenal.is_empty() => {
+                self.arsenal.can_harm(a as u32, t as u32)
+            }
+            _ => true,
+        }
+    }
+
     /// Whether unit `i` can take `order` (WP3.4): it can move, and the order
     /// makes sense for it. `Idle` is not an order to give.
     fn accepts_order(&self, i: usize, order: Order) -> bool {
@@ -2365,15 +2377,23 @@ impl World {
             }
             Order::Attack(victim) => {
                 victim != itself
-                    && self.live_index(victim).is_some()
+                    // A kind used up by its charge does not take an order onto what the charge may not
+                    // go off against (`Arsenal::may_use`); it keeps what it was doing.
+                    && self.live_index(victim).is_some_and(|j| {
+                        !self.arsenal.is_consumed(def) || self.arsenal.can_harm(def, self.entities.def[j])
+                    })
                     && orders::weapon_range_of(&self.entities, i, &self.units) > Fx::ZERO
             }
             // Force fire (WP11.14k): a unit with a weapon; a prop only while it stands.
+            // A kind used up by its charge does not fire at a point, so it takes no such order (WP4.5-orders).
             Order::AttackGround(_) => {
-                orders::weapon_range_of(&self.entities, i, &self.units) > Fx::ZERO
+                !self.arsenal.is_consumed(def)
+                    && orders::weapon_range_of(&self.entities, i, &self.units) > Fx::ZERO
             }
             Order::AttackProp { index, at, edge } => {
-                self.props.as_deref().and_then(|p| p.aim_of(index as usize)) == Some((at, edge))
+                !self.arsenal.is_consumed(def)
+                    && self.props.as_deref().and_then(|p| p.aim_of(index as usize))
+                        == Some((at, edge))
                     && orders::weapon_range_of(&self.entities, i, &self.units) > Fx::ZERO
             }
         }

@@ -118,6 +118,24 @@ fn a_model_set_comes_up_over_frames_and_ends_as_one_upload_would() {
     }
     assert!(r.upload_models_step(&instancer, std::time::Duration::ZERO));
     assert_eq!(r.texture_stats(), at_once);
+    // The set is finished: who casts whose sun shadow, and an instance list for its last mesh.
+    let level = sf_data::foliage_look::FoliageLook::embedded()
+        .cost
+        .shadow_level;
+    assert_eq!(
+        r.cutout_casters(),
+        instancer.models().shadow_casters(level).as_slice()
+    );
+    let last = sf_render::MeshId((sf_render::model::BUILTIN_MESHES + meshes - 1) as u16);
+    r.set_mesh_instances(
+        last,
+        &[sf_render::scene::Instance {
+            model: glam::Mat4::IDENTITY.to_cols_array_2d(),
+            color: [1.0; 4],
+        }],
+    );
+    r.render_to_image().expect("render");
+    assert_eq!(r.draw_stats().dynamic_draw_calls, 1);
     // And it is not made again.
     assert!(r.upload_models_step(&instancer, std::time::Duration::ZERO));
     assert_eq!(r.texture_stats(), at_once);

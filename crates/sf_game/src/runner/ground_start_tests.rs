@@ -333,3 +333,28 @@ fn the_sound_comes_later_and_takes_what_the_player_chose_meanwhile() {
     assert_eq!(audio.category_volume(sf_audio::Category::Music), now.music);
     assert_eq!(audio.master_volume(), now.master);
 }
+
+/// The step `Models` uploads the set, a part a frame: with no budget one mesh each, and the start stays at the step until
+/// all of it is there.
+#[test]
+fn the_models_step_uploads_the_set_over_frames() {
+    let mut r = runner("--match m1");
+    let renderer = sf_render::Renderer::headless(64, 64, &sf_render::GpuOptions::software())
+        .unwrap_or_else(|e| panic!("NO GPU ADAPTER AVAILABLE: {e}"));
+    r.renderer = Some(renderer);
+    let meshes = r.instancer.models().extra_meshes().len();
+    assert!(meshes > 1);
+    assert_eq!(r.start.model_budget, Duration::from_millis(12));
+    r.start.model_budget = Duration::ZERO;
+    r.start.step = Step::Models;
+    let root = sf_engine::AssetRoot::resolve().root().to_path_buf();
+    for frame in 1..meshes {
+        r.go_on_starting(&root);
+        assert_eq!(r.start.step, Step::Models, "frame {frame} of {meshes}");
+    }
+    r.go_on_starting(&root);
+    assert_eq!(r.start.step, Step::Pictures);
+    // Nothing is left to do: an upload of no budget says the set is there.
+    let renderer = r.renderer.as_mut().expect("renderer");
+    assert!(renderer.upload_models_step(&r.instancer, Duration::ZERO));
+}

@@ -222,6 +222,8 @@ pub struct SimSnapshot {
     deaths: Vec<Death>,
     /// The projectiles in flight (WP5.2), for the tracers (WP5.6a).
     projectiles: Vec<ProjectileView>,
+    /// Which kinds cannot do anything to which, as in [`Statics`].
+    harmless: Arc<Vec<(Kind, Kind)>>,
     units: Arc<UnitTable>,
     ground: Arc<GroundMap>,
     pace: Pace,
@@ -303,6 +305,7 @@ impl SimSnapshot {
             deaths: Vec::new(),
             projectiles: Vec::new(),
             units: Arc::new(UnitTable::empty()),
+            harmless: Arc::default(),
             ground: Arc::new(GroundMap::open(0, 0)),
             pace: Pace::now(),
             ghost: None,
@@ -655,6 +658,7 @@ impl SimSnapshot {
             .collect_projectiles_into(&mut self.projectiles);
         // The table never changes after the world is made: share one copy.
         self.units = Arc::clone(&statics.units);
+        self.harmless = Arc::clone(&statics.harmless);
         self.ground = Arc::clone(&statics.ground);
         self.pace = pace;
         // A refilled buffer answers nothing until it is asked ([`SimSnapshot::answer`]).
@@ -1111,6 +1115,16 @@ impl SimSnapshot {
         self.find(id).is_some()
     }
 
+    /// [`World::can_harm`].
+    pub fn can_harm(&self, attacker: Kind, target: Kind) -> bool {
+        self.harmless.binary_search(&(attacker, target)).is_err()
+    }
+
+    /// Whether a kind may fire at a spot or a prop: not one that is used up by its charge.
+    pub fn fires_at_points(&self, kind: Kind) -> bool {
+        !self.units.consumed().contains(&kind)
+    }
+
     /// The unit table entry an entity was spawned from; `None` for a stale id
     /// and for an entity made by the legacy `Spawn` or `Place`.
     pub fn stats_of(&self, id: EntityId) -> Option<&UnitStats> {
@@ -1266,6 +1280,7 @@ impl GroundMap {
 /// `passable_does_not_depend_on_structures` in the tests fails when it does.
 pub(crate) struct Statics {
     units: Arc<UnitTable>,
+    harmless: Arc<Vec<(Kind, Kind)>>,
     ground: Arc<GroundMap>,
     menu: Arc<ProductionMenu>,
     /// The player whose sight the snapshots carry (WP8.1); `None` shows the whole map (WP13.2b, a replay's viewer).
@@ -1300,6 +1315,7 @@ impl Statics {
         }
         Statics {
             units: Arc::new(world.unit_table().clone()),
+            harmless: Arc::new(harmless_pairs(world)),
             ground: Arc::new(map),
             menu: Arc::new(ProductionMenu::of(world)),
             local: Some(crate::commands::LOCAL_PLAYER),
@@ -1310,6 +1326,18 @@ impl Statics {
     pub(crate) fn set_local(&mut self, local: Option<PlayerId>) {
         self.local = local;
     }
+}
+
+/// The (attacker, target) kinds where no weapon of the attacker does anything to the target, ascending.
+fn harmless_pairs(world: &World) -> Vec<(Kind, Kind)> {
+    let kinds: Vec<Kind> = world.unit_table().iter().map(|s| s.kind).collect();
+    let mut pairs: Vec<(Kind, Kind)> = kinds
+        .iter()
+        .flat_map(|&a| kinds.iter().map(move |&t| (a, t)))
+        .filter(|&(a, t)| !world.can_harm(a, t))
+        .collect();
+    pairs.sort_unstable();
+    pairs
 }
 
 #[cfg(test)]

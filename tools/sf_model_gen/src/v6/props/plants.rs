@@ -808,3 +808,88 @@ pub fn fallen_hedge(cx: &Ctx) -> Mesh {
     m.add(ground(cx, "hedge_fallen"));
     m
 }
+
+/// A tree after a fire (WP11.12u): the trunk, its boughs and twigs, black, with no leaf and no card. `name` is `oak`,
+/// `sapling` or `pine`; the sizes are the tables of the standing tree and the `burnt.*` rows.
+pub fn burnt(cx: &Ctx, name: &str) -> Mesh {
+    let c = cx.c;
+    let pine = name == "pine";
+    let top = c.d(&format!("burnt.{name}_top"));
+    let mut m = Mesh::new();
+    let mut prof: Vec<(i32, i32)> = c
+        .t(&format!("{name}.trunk"))
+        .iter()
+        .filter(|r| r[1] < top)
+        .map(|r| (r[0], r[1]))
+        .collect();
+    prof.push((c.d("burnt.tip_r"), top));
+    m.add(lathe(
+        &trunk_rows(cx, prof),
+        cx.lod.segs(8),
+        &[c.mat("char")],
+        Some(c.mat("char_ash")),
+        None,
+    ));
+    // Rows `[y, reach, rise, radius, angle]`, the angle in sixty-fourths of a turn.
+    for (i, r) in c.t(&format!("burnt.{name}")).iter().enumerate() {
+        let [y, reach, rise, radius, angle] = [0, 1, 2, 3, 4].map(|k| r[k]);
+        // At the coarsest level only every third bough, in one piece.
+        if !cx.lod.has(1) && i % 3 != 0 {
+            continue;
+        }
+        // The pine has the most boughs: one in five goes from the second level on.
+        if pine && !cx.lod.has(0) && i % 5 == 4 {
+            continue;
+        }
+        let [x, z] = on_circle(reach, angle, 64);
+        let mid = [x * 55 / 100, y + rise * 40 / 100, z * 55 / 100];
+        let end = [x, y + rise, z];
+        let sides = if cx.lod.has(0) { 5 } else { 3 };
+        let mat = c.mat(if i % 3 == 0 { "char_ash" } else { "char" });
+        if !cx.lod.has(1) {
+            m.add(tube([0, y, 0], end, radius, 0, 3, mat, 920));
+            continue;
+        }
+        m.add(tube(
+            [0, y, 0],
+            mid,
+            radius,
+            radius * 6 / 10,
+            sides,
+            mat,
+            920,
+        ));
+        m.add(tube(
+            mid,
+            end,
+            radius * 6 / 10,
+            if pine { 8 } else { 14 },
+            3,
+            mat,
+            920,
+        ));
+        if cx.lod.has(0) {
+            // A twig that forks off the bough, to one side and then the other.
+            let [tx, tz] = on_circle(reach * 4 / 10, angle + if i % 2 == 0 { 9 } else { 55 }, 64);
+            m.add(tube(
+                mid,
+                [mid[0] + tx, mid[1] + rise * 6 / 10 + 150, mid[2] + tz],
+                radius * 4 / 10,
+                0,
+                3,
+                c.mat("char"),
+                920,
+            ));
+        }
+    }
+    // A scorched ring of soil with ash in its middle, ragged as the grass patch of the standing tree.
+    let p = &c.t(&format!("{name}.patch"))[0];
+    let (rx, rz, seed) = (p[0] * 8 / 10, p[1] * 8 / 10, 31 + name.len() as u32);
+    let (soil, ash) = (c.mat("soil"), c.mat("char_ash"));
+    m.add(if cx.lod.has(1) {
+        patch(rx, rz, seed, 12, soil, ash)
+    } else {
+        far_patch(rx, rz, seed, (8, 1000), soil, ash)
+    });
+    m
+}

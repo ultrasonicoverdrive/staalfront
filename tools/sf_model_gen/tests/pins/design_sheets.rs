@@ -293,7 +293,8 @@ fn the_v6_categories_are_these_names_and_write_these_files() {
     want.sort();
     assert_eq!(inf, want);
     // WP11.12o: the props have their files (tests/props_v6.rs pins them).
-    assert_eq!(Category::Props.files().len(), 40);
+    // WP11.12u: and the three burnt trees.
+    assert_eq!(Category::Props.files().len(), 43);
 }
 
 /// The six sheets of WP11.12j2, read off the concept images by eye: their numbers as literals, and what the
