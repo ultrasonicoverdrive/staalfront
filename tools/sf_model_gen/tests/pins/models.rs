@@ -721,7 +721,7 @@ fn every_structure_has_all_its_states() {
     // WP11.6a 6, WP11.6b 14 units, WP11.6c the rest.
     assert_eq!(
         stems.len(),
-        6 + 14 + 22 * 5 - 3 + 24 + 6 + 14,
+        6 + 14 + 22 * 5 - 3 + 24 + 6 + 14 + 1,
         "WP11.6d: 14 decor and wreck files"
     );
     let mut sorted = stems.clone();
@@ -1350,5 +1350,5 @@ fn the_relay_transmitter_stays_under_twelve_metres() {
         }
         seen += 1;
     }
-    assert_eq!(seen, 3, "whole, damaged, rubble");
+    assert_eq!(seen, 4, "whole, damaged, heavily damaged, rubble");
 }

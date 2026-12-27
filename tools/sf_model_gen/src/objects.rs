@@ -195,15 +195,15 @@ struct Fold {
 /// Damaged: the head is folded over above the guy wires (125 degrees).
 const BENT: Fold = Fold {
     at: 7600,
-    len: 2800,
+    len: 2600,
     cos: -574,
     sin: 819,
 };
 
-/// Heavily damaged: folded half way down (145 degrees).
+/// Heavily damaged: folded well below half way (145 degrees).
 const BROKEN: Fold = Fold {
-    at: 4800,
-    len: 3400,
+    at: 3600,
+    len: 3000,
     cos: -819,
     sin: 574,
 };
@@ -391,7 +391,7 @@ pub fn relay_transmitter_damaged() -> Model {
     folded(BENT, Stage::Damaged.suffix())
 }
 
-/// The heavily damaged mast (WP12.9-10): folded half way down.
+/// The heavily damaged mast (WP12.9-10): folded well below half way.
 pub fn relay_transmitter_heavily_damaged() -> Model {
     folded(BROKEN, Stage::Heavy.suffix())
 }

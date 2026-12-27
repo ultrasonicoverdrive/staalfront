@@ -29,7 +29,7 @@ use sf_model_gen::files;
 // a dark slot's vertex colour. Every file moved; no recipe or kit geometry changed, so only COLOR_0
 // and the material factors differ (every file is 60-80 bytes shorter than on main: the factor of
 // each dark slot now prints as 0.15).
-const PINNED: [(&str, usize, u64); 143] = [
+const PINNED: [(&str, usize, u64); 144] = [
     ("meridian_advanced_defences.glb", 456748, 0x4ce0f07825f2bb8e),
     (
         "meridian_advanced_defences_damaged.glb",
@@ -296,16 +296,21 @@ const PINNED: [(&str, usize, u64); 143] = [
     ("neutral_generator_rubble.glb", 69364, 0xb6aff55f930f2ed9),
     ("neutral_rail_spur.glb", 146216, 0x535cb7c3fe17448c),
     ("neutral_rail_spur_destroyed.glb", 57592, 0x3a7a5c0c666af979),
-    ("neutral_relay_transmitter.glb", 414228, 0x96cbace1fafbf77c),
+    ("neutral_relay_transmitter.glb", 414676, 0x7b6b28f457921b6a),
     (
         "neutral_relay_transmitter_damaged.glb",
-        293080,
-        0x16571ae2299c359a,
+        235112,
+        0x6cf9b254ff5d5f80,
+    ),
+    (
+        "neutral_relay_transmitter_heavily_damaged.glb",
+        181984,
+        0x4a0a779d76679de0,
     ),
     (
         "neutral_relay_transmitter_rubble.glb",
-        196188,
-        0xb53047755983b7ed,
+        203716,
+        0x504f1a0906951f2d,
     ),
     ("neutral_rubble_1x1.glb", 32124, 0xfee9f04e3a6eb272),
     ("neutral_rubble_2x2.glb", 101620, 0x230603f423b6c4a3),

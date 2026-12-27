@@ -3,7 +3,7 @@
 //! (bb7f284, WP11.6c), except the marked rows. A recipe change that moves a far level on purpose updates this table.
 
 /// (stem, LOD1, LOD2) triangles on main bb7f284.
-const FAR: [(&str, usize, usize); 157] = [
+const FAR: [(&str, usize, usize); 158] = [
     ("meridian_advanced_defences", 976, 208),
     ("meridian_advanced_defences_damaged", 296, 204),
     ("meridian_advanced_defences_foundation", 138, 68),
@@ -90,9 +90,10 @@ const FAR: [(&str, usize, usize); 157] = [
     ("neutral_rail_spur", 106, 70),
     ("neutral_rail_spur_destroyed", 109, 31),
     // WP12.9-9: the new low guyed mast.
-    ("neutral_relay_transmitter", 938, 114),
-    ("neutral_relay_transmitter_damaged", 134, 112),
-    ("neutral_relay_transmitter_rubble", 344, 126),
+    ("neutral_relay_transmitter", 938, 118),
+    ("neutral_relay_transmitter_damaged", 400, 134),
+    ("neutral_relay_transmitter_heavily_damaged", 254, 134),
+    ("neutral_relay_transmitter_rubble", 352, 134),
     ("neutral_rubble_1x1", 56, 20),
     ("neutral_rubble_2x2", 158, 20),
     ("neutral_rubble_2x3", 226, 30),
@@ -169,7 +170,7 @@ const FAR: [(&str, usize, usize); 157] = [
 #[test]
 fn the_far_levels_are_what_they_were_before_the_shape_round() {
     // WP11.6d added 14 decor and wreck files that were not in the set before the shape round; the
-    // 157 older ones are what the table says.
+    // 158 older ones are what the table says.
     let all = crate::fixtures::model_set().to_vec();
     assert_eq!(all.len(), FAR.len() + sf_model_gen::decor::recipes().len());
     let models: Vec<_> = all
