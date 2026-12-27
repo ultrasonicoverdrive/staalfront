@@ -162,6 +162,10 @@ pub(in crate::fx) struct Fires {
     /// Of each of `lamp_glows`: its place, and whether it is a door (0) or a flood lamp (1).
     lamp_heads: Vec<(Vec3, usize)>,
     lamp_scored: Vec<(f32, u16)>,
+    /// The glows of this frame's lit lamps: the `n`th belongs to the `n`th of `lamp_lit`.
+    lamp_pieces: Vec<Piece>,
+    /// The share of a glow that hides what is behind it; the rest of it only adds light.
+    glow_cover: f32,
     lamp_lit: Vec<FxLight>,
     /// Of each lamp glow at the end of `out`: its place in `out` (before the dropped pieces go) and in `lamp_lit`.
     glow_ranks: Vec<(usize, usize)>,
@@ -268,6 +272,8 @@ impl Fires {
             lamp_glows: Vec::with_capacity(MOST_FIRES),
             lamp_heads: Vec::with_capacity(MOST_FIRES),
             lamp_scored: Vec::with_capacity(MOST_FIRES),
+            lamp_pieces: Vec::with_capacity(LIVE_LIGHTS),
+            glow_cover: w.glow_cover,
             lamp_lit: Vec::with_capacity(LIVE_LIGHTS),
             glow_ranks: Vec::with_capacity(LIVE_LIGHTS),
             fires: [
@@ -293,8 +299,8 @@ impl Fires {
             idle_pieces: Vec::with_capacity(MOST),
             glows: Vec::with_capacity(LIVE_LIGHTS),
             scored: Vec::with_capacity(LIVE_LIGHTS),
-            out: Vec::with_capacity(MOST_FIRES + 2 * MOST + SPRITE_CAPACITY),
-            of: Vec::with_capacity(MOST_FIRES + 2 * MOST + SPRITE_CAPACITY),
+            out: Vec::with_capacity(MOST_FIRES + 2 * MOST + SPRITE_CAPACITY + LIVE_LIGHTS),
+            of: Vec::with_capacity(MOST_FIRES + 2 * MOST + SPRITE_CAPACITY + LIVE_LIGHTS),
             px: 0.0,
             lit: Vec::with_capacity(LIVE_LIGHTS),
             lit_screens: 0.0,
@@ -322,6 +328,7 @@ impl Fires {
             + self.lamp_glows.capacity()
             + self.lamp_scored.capacity()
             + self.lamp_lit.capacity()
+            + self.lamp_pieces.capacity()
             + self.glow_ranks.capacity()
     }
 
@@ -583,15 +590,13 @@ impl Fires {
             v,
         );
         let next = self.lamp_scored.get(self.max_lamps).map_or(0.0, |s| s.0);
-        let smoke = self.idle_pieces.len();
+        // A list of their own: full smoke must not take the glow from a lamp that has its light.
+        self.lamp_pieces.clear();
         for &(score, i) in self.lamp_scored.iter().take(self.max_lamps) {
-            if self.idle_pieces.len() == MOST {
-                break;
-            }
             let (at, which) = self.lamp_heads[usize::from(i)];
             let mut glow = self.glow_at(at, which);
             glow.live.opacity *= ((score - next) / LIGHT_SOFT).clamp(0.0, 1.0);
-            self.idle_pieces.push(glow);
+            self.lamp_pieces.push(glow);
         }
         self.out.clear();
         self.of.clear();
@@ -599,11 +604,13 @@ impl Fires {
         let burning = self.firsts.iter().chain(&self.standing).chain(&self.loose);
         let mut fire_sprites = 0;
         // The glows come last, in the order of `lamp_lit`.
-        let first_glow = self.firsts.len() + self.standing.len() + self.loose.len() + smoke;
+        let first_glow =
+            self.firsts.len() + self.standing.len() + self.loose.len() + self.idle_pieces.len();
         self.glow_ranks.clear();
         for (n, (p, idle)) in burning
             .map(|p| (p, false))
             .chain(self.idle_pieces.iter().map(|p| (p, true)))
+            .chain(self.lamp_pieces.iter().map(|p| (p, true)))
             .enumerate()
         {
             let mut live = p.live;
@@ -619,11 +626,16 @@ impl Fires {
                 Tint::Ground => ([1.0; 3], 1.0),
             };
             let share = (p.part, p.thick);
-            if let Some((sprite, px)) = live.drawn(&entries[i], limits[i], share, eye, wind, v) {
+            if let Some((mut sprite, px)) = live.drawn(&entries[i], limits[i], share, eye, wind, v)
+            {
+                let glow = n.checked_sub(first_glow);
+                if glow.is_some() {
+                    sprite.colour[3] *= self.glow_cover;
+                }
                 self.out.push(sprite);
                 self.of.push((p.worth, px));
                 fire_sprites += usize::from(!idle);
-                if let Some(rank) = n.checked_sub(first_glow) {
+                if let Some(rank) = glow {
                     self.glow_ranks.push((self.out.len() - 1, rank));
                 }
             }
@@ -633,7 +645,8 @@ impl Fires {
         let mut left = most.min((self.share * SPRITE_CAPACITY as f32) as usize);
         self.px = 0.0;
         // What burns first; what works gets what that leaves, by a line of its own.
-        for part_of in [0..fire_sprites, fire_sprites..self.out.len()] {
+        let glows = self.out.len() - self.glow_ranks.len();
+        for part_of in [0..fire_sprites, fire_sprites..glows] {
             let line = self.line(&self.of[part_of.clone()], budget - self.px, left as f32);
             for i in part_of {
                 let (worth, px) = self.of[i];
@@ -647,6 +660,19 @@ impl Fires {
                 s.pos_scale[3] *= part.sqrt();
                 self.px += px * part;
             }
+        }
+        // The glows are not thinned by the fill: a lit lamp shows its glow. Only the sprite count can end them, and
+        // then the lamps without one give up their light too.
+        for (k, &(i, rank)) in self.glow_ranks.iter().enumerate() {
+            if left == 0 {
+                for &(j, _) in &self.glow_ranks[k..] {
+                    self.out[j].anim[0] = -1.0;
+                }
+                self.lamp_lit.truncate(rank);
+                break;
+            }
+            left -= 1;
+            self.px += self.of[i].1;
         }
         let out = &self.out;
         self.glow_ranks.retain(|&(i, _)| out[i].anim[0] >= 0.0);
