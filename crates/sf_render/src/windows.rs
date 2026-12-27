@@ -2,7 +2,7 @@
 //!
 //! A painted model has one image and one material, so its glass cannot be told from the file.
 //! `assets/config/window_panes.ron` (written from the model recipes) lists a box per pane; the corners
-//! of a triangle that lies wholly in one, flat across its thin side (the face, not an edge), get the team weight `-(1 + pane)`, which `scene.wgsl` reads as
+//! of an upright triangle that lies wholly in one get the team weight `-(1 + pane)`, which `scene.wgsl` reads as
 //! "glass of that pane". The vertex layout, the draw calls and the models stay as they are.
 
 use std::collections::BTreeMap;
@@ -42,16 +42,9 @@ pub fn mark_file(model: &mut LoadedModel, path: &str) {
         return;
     };
     let m = |(x, y, z): Mm| Vec3::new(x as f32, y as f32, z as f32) / 1000.0;
-    // Per pane its box and the axis it is thinnest along.
-    let boxes: Vec<(Vec3, Vec3, usize)> = panes
+    let boxes: Vec<(Vec3, Vec3)> = panes
         .iter()
-        .map(|&(lo, hi)| {
-            let size = m(hi) - m(lo);
-            let thin = (0..3)
-                .min_by(|&a, &b| size[a].total_cmp(&size[b]))
-                .unwrap_or(0);
-            (m(lo) - SLACK, m(hi) + SLACK, thin)
-        })
+        .map(|&(lo, hi)| (m(lo) - SLACK, m(hi) + SLACK))
         .collect();
     for level in &mut model.levels {
         for part in &mut level.parts {
@@ -63,11 +56,19 @@ pub fn mark_file(model: &mut LoadedModel, path: &str) {
                 .map(|v| rest.transform_point3(Vec3::from_array(v.position)))
                 .collect();
             for tri in mesh.indices.chunks_exact(3) {
-                let found = boxes.iter().position(|&(lo, hi, thin)| {
-                    let first = at[tri[0] as usize][thin];
+                // Upright faces only: no pane faces up, and the top edge of a pane is no window.
+                let flat = |axis: usize| {
+                    let first = at[tri[0] as usize][axis];
+                    tri.iter()
+                        .all(|&i| (at[i as usize][axis] - first).abs() < 0.001)
+                };
+                if !flat(0) && !flat(2) {
+                    continue;
+                }
+                let found = boxes.iter().position(|&(lo, hi)| {
                     tri.iter().all(|&i| {
                         let p = at[i as usize];
-                        p.cmpge(lo).all() && p.cmple(hi).all() && (p[thin] - first).abs() < 0.001
+                        p.cmpge(lo).all() && p.cmple(hi).all()
                     })
                 });
                 if let Some(pane) = found {
@@ -102,7 +103,14 @@ mod tests {
                         seen[(-v.color[3]) as usize - 1] = true;
                     }
                 }
-                let missing = seen.iter().filter(|s| !**s).count();
+                // A break can leave a splinter of a pane a few centimetres big, with no face to mark.
+                let missing = seen
+                    .iter()
+                    .zip(&table()[file])
+                    .filter(|&(seen, &((x, y, z), (a, b, c)))| {
+                        !*seen && (y - b).abs() >= 100 && ((x - a).abs().max((z - c).abs()) >= 100)
+                    })
+                    .count();
                 assert_eq!(missing, 0, "{file}: panes without a triangle");
             }
             models += 1;
