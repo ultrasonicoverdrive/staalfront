@@ -541,6 +541,7 @@ probes themselves are in neither the set nor the game. Numbers: `veyran` of
 - A stepped concrete keep: a hall, a set-back keep and a control cab under closed roofs, seven sloped buttresses with a broad team band each, a garage with a bulldozer on the front, a yellow tower crane with a long jib, counterweight and load at the back, a red and white mast at the back left, a fenced stock yard on +x. Numbers `veyran_center` of `structures_v6.ron`.
 - The apron is laid in pieces that follow the hall and the garage: a piece over a volume is cut along that volume's break, which runs below the ground outside it.
 - Damaged: the hall roof is holed, the crane's load is gone. Heavily damaged: the roof is open, the jib lies down, the mast is a stump, one lamp is left.
+- The slit windows of the keep and the glazed band of the cab are `arch_glass` faces and listed in `assets/config/window_panes.ron`, so they light in the dusk presets (`light_look.md`, "Windows").
 - Named points of the finished working building (empty nodes, pinned by `the_veyran_center_names_its_points`; model mm, y up):
 
 | name | x, y, z |

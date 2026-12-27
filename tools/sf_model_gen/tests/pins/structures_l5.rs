@@ -1733,12 +1733,6 @@ fn the_committed_ruin_files_are_what_a_fresh_run_writes_and_are_pinned() {
             865626,
             0x6c085b94a5bcddfa,
         ),
-        ("veyran_power_plant_ruin.glb", 669592, 0x5e3268f3afa6c80f),
-        (
-            "veyran_power_plant_ruin_basecolor.png",
-            864003,
-            0x625173bee88719ec,
-        ),
         (
             "veyran_construction_center_ruin.glb",
             763120,
@@ -1748,6 +1742,12 @@ fn the_committed_ruin_files_are_what_a_fresh_run_writes_and_are_pinned() {
             "veyran_construction_center_ruin_basecolor.png",
             877739,
             0x40bfe9b32f7e51c5,
+        ),
+        ("veyran_power_plant_ruin.glb", 669592, 0x5e3268f3afa6c80f),
+        (
+            "veyran_power_plant_ruin_basecolor.png",
+            864003,
+            0x625173bee88719ec,
         ),
         ("veyran_refinery_ruin.glb", 898656, 0x8bfae0913f2b3dcb),
         (
