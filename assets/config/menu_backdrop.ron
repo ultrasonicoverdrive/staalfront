@@ -3,13 +3,13 @@
 (
     // The staged scene: a match file, relative to the assets folder. Not under matches/: it is no match to play.
     scene: "menu/backdrop_scene.ron",
-    light: "dusk",
+    light: "menu_dusk",
     // Ticks run before the scene is held: the objects enter on tick 0, the guards and the harvester settle.
     hold_tick: 60,
     camera: (
         // Where the camera looks, metres on the ground (x to the east, z to the south), and the zoom (0 closest).
-        focus_m: (172.0, 187.0),
-        zoom: 0.32,
+        focus_m: (163.0, 184.0),
+        zoom: 0.23,
         // The slow drift: to and fro, this far east and west of the focus, one round in this many seconds.
         drift_m: 3.0,
         drift_period_s: 40.0,
@@ -18,7 +18,7 @@
         // The start menu's panel stands this far from the left edge (logical pixels) instead of in the middle.
         left_px: 72,
         // A light dim over the whole scene, and a darker fade from the left edge to this share of the width.
-        dim: (6, 12, 34, 110),
+        dim: (6, 12, 34, 70),
         fade: (0, 0, 0, 240),
         fade_width: 0.55,
     ),

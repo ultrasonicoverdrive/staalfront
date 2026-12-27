@@ -40,7 +40,8 @@ All words, sizes and colours are `menu_look.ron` (`sf_game::menu_look`, checked 
 ## The backdrop
 
 Work package **WP11.17d**. Behind the start menu of the plain `sf_game` stands a staged scene, not a match: a Meridian base
-by the river of the map `m2` at dusk, with vehicles, soldiers, props, lit lamps and smoking chimneys. Presentation only; no
+by the river of the map `m2` in late dusk (the light preset `menu_dusk`), close on the vehicle factory with vehicles parked
+before it, soldiers, sandbags, tank traps, walls, fences, lit lamps and smoking chimneys. Presentation only; no
 `sf_sim` change.
 
 * **Data.** `assets/config/menu_backdrop.ron` names the scene file, the light preset, the tick it is held at, the camera
@@ -51,7 +52,7 @@ by the river of the map `m2` at dusk, with vehicles, soldiers, props, lit lamps 
 * **Held.** Its sim only steps when told to: it runs to the hold tick and stands. Effects run on the frame clock, so smoke
   goes on; idle smoke, lamps and fires, which are a function of the match clock, get the time the backdrop has stood
   added (`set_held_seconds`, not with "Reduce motion"). Water, foliage and unit animations stand still.
-* **Cost** (WP11.17d, dev profile, the builder's laptop with other builds running, two runs each): the menu's first frame
+* **Cost** (WP11.17d, measured on the first staging of the scene, before the closer camera and darker light; dev profile, the builder's laptop with other builds running, two runs each): the menu's first frame
   came at 3.9 and 4.1 s with the backdrop and at 6.1 and 7.7 s with the sandbox behind it; the scene behind the menu at
   7.8 and 7.9 s against 10.7 and 12.1 s. Frames settle at the 60 fps cap in both (16.66 ms), so no per-frame cost was
   measured; the laptop benchmarks are not run.
@@ -67,6 +68,11 @@ by the river of the map `m2` at dusk, with vehicles, soldiers, props, lit lamps 
 **Known gaps.** The camera has a fixed direction and looks down, so there is no horizon or sky. The drift has no turn. One
 scene for every player: none per faction. A match or sandbox chosen from the start menu is now always built when chosen
 (before, the one the program started with stood ready).
+The clutter is what the game has as props and building models; there is no wreck and no loose crate prop.
+
+**Landmarks.** The development landmarks (`world_markers`: a grid of coloured pillars every 16 m and a few blocks, drawn
+in a world without fog) are not shown in a session that opens on the start menu (`Options::landmarks`), so the menu's
+**Sandbox** shows none. A run that names its scene keeps them.
 
 ## When the start menu shows
 

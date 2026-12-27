@@ -94,14 +94,14 @@ mod tests {
     fn the_shipped_backdrop_is_pinned() {
         let b = Backdrop::embedded();
         assert_eq!(b.scene, "menu/backdrop_scene.ron");
-        assert_eq!((b.light.as_str(), b.hold_tick), ("dusk", 60));
+        assert_eq!((b.light.as_str(), b.hold_tick), ("menu_dusk", 60));
         let c = b.camera;
-        assert_eq!((c.focus_m, c.zoom), ((172.0, 187.0), 0.32));
+        assert_eq!((c.focus_m, c.zoom), ((163.0, 184.0), 0.23));
         assert_eq!((c.drift_m, c.drift_period_s), (3.0, 40.0));
         let m = b.menu;
         assert_eq!(
             (m.left_px, m.dim, m.fade),
-            (72, (6, 12, 34, 110), (0, 0, 0, 240))
+            (72, (6, 12, 34, 70), (0, 0, 0, 240))
         );
         assert_eq!(m.fade_width, 0.55);
     }
@@ -110,7 +110,7 @@ mod tests {
     fn a_backdrop_that_cannot_work_is_refused() {
         for (from, to) in [
             ("hold_tick: 60", "hold_tick: 0"),
-            ("zoom: 0.32", "zoom: 1.5"),
+            ("zoom: 0.23", "zoom: 1.5"),
             ("drift_period_s: 40.0", "drift_period_s: 0.0"),
             ("fade_width: 0.55", "fade_width: 2.0"),
         ] {

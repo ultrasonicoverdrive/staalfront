@@ -15,7 +15,8 @@ fn the_preset_names_their_order_and_the_active_one_are_pinned() {
             "dusk",
             "clear_day",
             "low_dusk",
-            "grey_day"
+            "grey_day",
+            "menu_dusk"
         ]
     );
     assert_eq!(look.active, "clear_day");
@@ -30,7 +31,8 @@ fn the_preset_names_their_order_and_the_active_one_are_pinned() {
             "dusk",
             "clear_day",
             "low_dusk",
-            "grey_day"
+            "grey_day",
+            "low_dusk"
         ]
     );
 }
@@ -464,10 +466,11 @@ fn a_flash_shows_little_by_day_and_more_at_dusk() {
             "dusk",
             "clear_day",
             "low_dusk",
-            "grey_day"
+            "grey_day",
+            "menu_dusk"
         ]
         .map(f),
-        [0.3, 0.3, 0.4, 1.0, 0.18, 1.5, 0.3]
+        [0.3, 0.3, 0.4, 1.0, 0.18, 1.5, 0.3, 3.0]
     );
     for bad in ["flash: 4.1", "flash: -0.1", "flash: NaN", "flush: 1.0"] {
         let text = EMBEDDED_LIGHT_LOOK.replacen("flash: 1.5", bad, 1);

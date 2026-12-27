@@ -46,6 +46,18 @@
         (def: "pine", cell: (36, 57), facing: 167),
         (def: "sapling", cell: (50, 50), facing: 96),
         (def: "broadleaf", cell: (51, 51), facing: 144),
+        // the clutter of the workshop
+        (def: "sandbag_wall", cell: (37, 43), facing: 64),
+        (def: "sandbag_wall", cell: (37, 44), facing: 64),
+        (def: "sandbag_wall", cell: (37, 45), facing: 64),
+        (def: "tank_trap", cell: (36, 44)),
+        (def: "tank_trap", cell: (36, 45)),
+        (def: "fence", cell: (37, 51)),
+        (def: "fence", cell: (38, 52)),
+        (def: "fence", cell: (39, 52)),
+        (def: "fence", cell: (40, 52)),
+        (def: "stone_wall", cell: (37, 41)),
+        (def: "stone_wall", cell: (38, 41)),
         // yard copse at (6, 7)
         (def: "rock_small", cell: (6, 7), facing: 1),
         (def: "rock_small", cell: (105, 104), facing: 129),

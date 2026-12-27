@@ -1685,10 +1685,11 @@ impl Runner {
     }
 
     /// The landmarks the scene shows on the ground (a grid of pillars and a few blocks, development
-    /// scenery). A world with vision rules has none (WP8.3): they would stand out of the shroud. Nor has a match
+    /// scenery). None in a session that opened on the start menu (`Options::landmarks`). A world with vision rules has none (WP8.3): they would stand out of the shroud. Nor has a match
     /// shown without its fog (`--reveal`).
     fn scene_markers(&self) -> Vec<sf_render::scene::SceneObject> {
-        if self.snap.fog_version().is_some() || self.snap.watching().is_none() {
+        if !self.options.landmarks || self.snap.fog_version().is_some() || self.snap.watching().is_none()
+        {
             return Vec::new();
         }
         let (ground, map) = (&self.ground, &self.map);
