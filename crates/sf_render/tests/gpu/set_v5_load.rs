@@ -180,7 +180,8 @@ fn the_folder_holds_the_models_and_the_pack_lists_them() {
     // of WP11.6a, 24 mission objects and states, 6 heaps.
     // WP11.6d: 14 decor and wreck files (4 wrecks, 2 rocks, fence, cliff edge, 4 ore field
     // stages, 2 broadleaf trees).
-    assert_eq!(on_disk.len(), 6 + 14 + 22 * 5 - 3 + 24 + 6 + 14);
+    // WP12.9-10: 1 heavily damaged relay transmitter.
+    assert_eq!(on_disk.len(), 6 + 14 + 22 * 5 - 3 + 24 + 6 + 14 + 1);
     let config = std::fs::read_to_string(assets().join(glb::MODELS_CONFIG)).unwrap();
     let file: PackFile = ron::from_str(&config).unwrap();
     let spec = file
