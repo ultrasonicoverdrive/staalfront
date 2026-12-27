@@ -55,7 +55,7 @@ data (`automated_gun`, `unmanned_artillery`) with a different owner shoots every
 ## Power
 
 `World::defences_powered(player)` ([`power.md`](power.md)) is true while the owner's speed is at least
-`defence_cutoff_permille` (shipped **1000**: any shortage switches the defences off) and always in a world without
+`defence_cutoff_permille` (shipped **700** since WP15.2a: the defences go off when more than 30 % of the used power is missing) and always in a world without
 power rules. A defence reads it **only if its own `power` is below zero**: the fortified bunker (no weapon, `power`
 0) and any structure that makes or uses no power are never switched off by their owner's shortage, so a mission
 structure with a weapon and no power number (the neutral `automated_gun`, `unmanned_artillery`) shoots whatever

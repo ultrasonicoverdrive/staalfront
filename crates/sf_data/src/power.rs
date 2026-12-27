@@ -85,7 +85,7 @@ mod tests {
     fn the_shipped_numbers_are_pinned() {
         let s = PowerSettings::embedded();
         assert_eq!(s.shortage_floor_permille, 250);
-        assert_eq!(s.defence_cutoff_permille, 1000);
+        assert_eq!(s.defence_cutoff_permille, 700);
     }
 
     #[test]

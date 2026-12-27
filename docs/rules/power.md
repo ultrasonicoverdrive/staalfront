@@ -80,8 +80,8 @@ and uses nothing from the next count (it does not stand); a sale itself is not s
 
 ## Defences (the hook; read since WP6.7)
 
-`World::defences_powered(player)` is true while the speed is at least `defence_cutoff_permille` (shipped 1000: any shortage
-switches defences off; 0 never does; 733 would keep them on down to a quarter missing,
+`World::defences_powered(player)` is true while the speed is at least `defence_cutoff_permille` (shipped 700 since WP15.2a, 1000 before:
+defences stay on while at most 30 % of the used power is missing; 0 never does; 733 would keep them on down to a quarter missing,
 `the_defence_cutoff_is_a_number_of_the_rules`), and always in a world without power rules. **Since WP6.7 the defences read it**
 ([`defences.md`](defences.md)): a standing armed structure whose own `power` is below zero drops its target and fires
 nothing while its owner's `defences_powered` is false, and fires again after the next look once it is true (the totals are those
@@ -104,7 +104,7 @@ the unit and building tables, after the match rules (they stay last) and for num
 | Number | Shipped | Meaning |
 |---|---|---|
 | `shortage_floor_permille` | 250 | The lowest speed a shortage brings things down to (the file takes 1 to 1000). |
-| `defence_cutoff_permille` | 1000 | Defences work at or above this speed (0 to 1000). |
+| `defence_cutoff_permille` | 700 | Defences work at or above this speed (0 to 1000). |
 
 Both are placeholders for the balance rounds of phase 15 and the playtest of M1. Validated on load
 (`numbers_out_of_bounds_are_refused`) and pinned with literals (`the_shipped_numbers_are_pinned`); the bridge test
@@ -135,7 +135,7 @@ Screenshots from the real renderer: `docs/screenshots/wp6.4/` (`power_screenshot
 The hook is per player, and WP6.7 also keys on the structure's own number: the fortified bunker is a Defence with `power` 0 and
 the decoy a Decoy with 0 (the follow-up noted in `docs/progress.md` since WP6.1), so a shortage switches off a defence only
 when `power < 0` (`the_bunker_does_nothing` and `a_defence_that_uses_power_is_silent_in_a_shortage_and_one_that_does_not_is_not`
-show a defence with power 0 firing in a shortage). The shipped cutoff stays 1000. For the M1 match: the opponent's tower goes
+show a defence with power 0 firing in a shortage). The shipped cutoff is 700 since WP15.2a. The next measurement was made with 1000. For the M1 match: the opponent's tower goes
 dark when its plant has less than 420 of 600 hit points (measured, `defences.md`).
 
 ## Pinned scenario `power`
