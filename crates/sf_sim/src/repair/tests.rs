@@ -530,7 +530,7 @@ fn cancelling_a_part_paid_structure_gives_back_exactly_what_was_paid() {
     for _ in 0..7 {
         w.step();
     }
-    // 7 of 20 ticks of a 97-credit hut: 97 * 7 / 20.
+    // 7 of 20 ticks of a 97-credit hut (97 * 7 / 20 = 33 credits).
     assert_eq!(w.credits(P0), 5000 - 33);
     assert_eq!(w.credits_spent(P0), 33);
     // The step of the command pays one more tick (38 in all) before the command runs.
