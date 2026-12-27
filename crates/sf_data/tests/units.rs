@@ -873,7 +873,7 @@ fn every_role_is_wired_to_its_art_set() {
     // A role of one faction, or a neutral one: its file is the model.
     for (id, file) in [
         ("decoy_emplacement", "set_v5/meridian_decoy_emplacement"),
-        ("fortified_bunker", "set_v5/veyran_fortified_bunker"),
+        ("fortified_bunker", "set_v6/veyran_fortified_bunker"),
         ("sniper", "set_v6/meridian_sniper"),
         ("medic", "set_v6/veyran_medic"),
         ("combat_engineer", "set_v6/veyran_combat_engineer"),
@@ -951,6 +951,7 @@ fn every_role_is_wired_to_its_art_set() {
     // WP11.13a: and the rifleman of both factions (2 more, out of the v3 count).
     // WP11.13b-1: and the rocket trooper, engineer and scout of both factions (6 more, likewise).
     // WP11.13b-2: and the seven roles of one side (six out of the v3 count, the heavy gun team out of the v5 count).
+    // WP11.14s1: and the shipyard of both factions (2 more). WP11.14b1: and the Veyran bunker (1 more).
     // WP11.14v1: and the Veyran power plant (1 more; it leaves the v5 pairs).
     // WP11.14v2: and the Veyran barracks (likewise).
     // WP11.14v3: and the Veyran refinery (likewise).
@@ -960,12 +961,20 @@ fn every_role_is_wired_to_its_art_set() {
     // WP12.9-1: the guarded_transmitter names the relay_transmitter's set v5 file (1 more in the v5 count).
     assert_eq!(
         counted[3],
-        10 + 6 + 1 + 2 + 1 + 3 + 2 + 6 + 7 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1,
+        10 + 6 + 1 + 2 + 1 + 3 + 2 + 6 + 7 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 2,
         "the set v6 files"
     );
     assert_eq!(
         counted[2],
-        v5_pairs.len() + 7 + 15 + 2 + 11 + 1 - 16 - 1 - 2 - 1 - 3 - 1 + 1 - 1 - 1 - 1 - 1 - 1 - 1, // WP11.14v2..v7: the Veyran barracks, refinery, vehicle factory, center, radar and ore silo left
+        v5_pairs.len() + 7 + 15 + 2 + 11 + 1 - 16 - 1 - 2 - 1 - 3 - 1 + 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 1
+            - 2, // WP11.14b1: the bunker. WP11.14v2..v7: the Veyran barracks, refinery, vehicle factory, center, radar and ore silo left; WP11.14s1: the two shipyards
         "the set v5 files"
     );
 }

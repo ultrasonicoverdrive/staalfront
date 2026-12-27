@@ -572,6 +572,8 @@ mod tests {
                 format!("set_v6/{side}_shipyard_ruin.glb"),
             ));
         }
+        let bunker = "set_v6/veyran_fortified_bunker_ruin.glb".to_owned();
+        want.push(("fortified_bunker", Faction::Veyran, bunker));
         assert_eq!(ruins, want);
         // Every model the file names is on disk.
         let models = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");

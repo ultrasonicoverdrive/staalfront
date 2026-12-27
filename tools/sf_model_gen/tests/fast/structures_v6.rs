@@ -1914,3 +1914,49 @@ fn the_veyran_detail_places_are_pinned_and_checked() {
         .map(|f| format!("veyran_barracks.{f}: out of range"))
     );
 }
+
+/// WP11.14b1: the Veyran bunker's numbers as literals, and bad ones refused with their fields named.
+#[test]
+fn the_veyran_bunker_numbers_are_pinned_and_checked() {
+    let b = Config::shipped().veyran_bunker;
+    assert_eq!((b.apron_mm, b.roof_mm), ((3850, 150), (320, 120)));
+    assert_eq!(b.hull_mm, (2900, 2450, 850, 420, 800, 1750));
+    assert_eq!(b.slit_mm, (950, 200, 1000, 420));
+    assert_eq!(
+        (b.slits_x_mm.as_slice(), b.slits_z_mm.as_slice()),
+        ([-1500, 1500].as_slice(), [-850, 850].as_slice())
+    );
+    assert_eq!(
+        (b.door_mm, b.cheek_mm),
+        ((1100, 1350), (1450, 950, 850, 1150))
+    );
+    assert_eq!(b.stripe_mm, (280, 170, 520));
+    assert_eq!(
+        b.teeth_mm,
+        [
+            (-3450, -3200, 320, 750),
+            (3450, -3200, 320, 750),
+            (-3450, 3200, 320, 750),
+            (3450, 3200, 320, 750),
+            (-3450, -2500, 260, 550),
+            (3450, -2500, 260, 550),
+        ]
+    );
+    assert_eq!(b.sandbags_mm, [(-2500, 3450, 1500), (2500, 3450, 1500)]);
+    assert_eq!(b.sandbag_courses, 3);
+    assert_eq!((b.crates_mm, b.drum_mm), ((-3200, -600), (3400, -1500)));
+    assert_eq!(b.cupola_mm, (-900, -500, 650, 520));
+    assert_eq!(b.hatch_mm, (800, 600, 420));
+    assert_eq!(b.vents_mm, [(1100, -900), (200, -1200)]);
+    assert_eq!((b.antenna_mm, b.ladder_z_mm), ((1900, -1200, 2200), -900));
+    assert_eq!(b.check(), Vec::<String>::new());
+    let mut bad = b.clone();
+    bad.sandbag_courses = 7;
+    bad.stripe_mm = (280, 170, 280);
+    bad.ladder_z_mm = 2450;
+    assert_eq!(
+        bad.check(),
+        ["stripe_mm", "sandbag_courses", "ladder_z_mm"]
+            .map(|f| format!("veyran_bunker.{f}: out of range"))
+    );
+}
