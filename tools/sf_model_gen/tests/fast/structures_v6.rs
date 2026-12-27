@@ -1492,6 +1492,7 @@ fn the_far_hall_has_inner_faces_that_look_inwards() {
 #[test]
 fn the_veyran_structures_keep_the_state_rules() {
     use sf_model_gen::v6::structures::veyran_barracks::VEYRAN_BARRACKS;
+    use sf_model_gen::v6::structures::veyran_center::VEYRAN_CENTER;
     use sf_model_gen::v6::structures::veyran_factory::VEYRAN_FACTORY;
     use sf_model_gen::v6::structures::veyran_power::VEYRAN_POWER;
     use sf_model_gen::v6::structures::veyran_refinery::VEYRAN_REFINERY;
@@ -1502,6 +1503,7 @@ fn the_veyran_structures_keep_the_state_rules() {
         VEYRAN_POWER,
         VEYRAN_BARRACKS,
         VEYRAN_REFINERY,
+        VEYRAN_CENTER,
         VEYRAN_FACTORY,
     ] {
         let set = Setup {
@@ -1642,6 +1644,30 @@ fn the_veyran_ramp_is_on_the_dock_row_and_clear() {
             }
         }
     }
+}
+
+/// WP11.14v5: the named points of the finished Veyran construction center (`structures_v6.md`), at the finest level.
+#[test]
+fn the_veyran_center_names_its_points() {
+    use sf_model_gen::v6::structures::veyran_center::VEYRAN_CENTER;
+    let f = fixture();
+    let set = Setup {
+        k: &f.k,
+        c: &f.c,
+        pal: &f.pal,
+        s: &VEYRAN_CENTER,
+    };
+    let (_, anchors) = level(&set, State::Finished, Lod(0));
+    let got: Vec<(String, [i32; 3])> = anchors.into_iter().collect();
+    let want = [
+        ("fx_chimney_0", [-4700, 5500, -3500]),
+        ("fx_steam_0", [1500, 4150, -600]),
+        ("light_flood_0", [-6300, 3580, 6300]),
+        ("light_flood_1", [3100, 3580, 6400]),
+        ("light_door", [-2300, 2300, 4080]),
+    ];
+    let want: Vec<(String, [i32; 3])> = want.iter().map(|&(n, p)| (n.to_owned(), p)).collect();
+    assert_eq!(got, want);
 }
 
 /// WP11.14v4: the named points of the finished Veyran vehicle factory, by name and place (`structures_v6.md`), at the

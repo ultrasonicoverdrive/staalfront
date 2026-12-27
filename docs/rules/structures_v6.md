@@ -535,6 +535,23 @@ probes themselves are in neither the set nor the game. Numbers: `veyran` of
 - Damaged breaks a tower lip and holes the hall roof; heavily damaged breaks both towers low and tears the stack.
 - **Rule:** in the damaged, heavy and ruin states of a Veyran structure brick, plaster, stone, timber, char and rust of the shared pieces become concrete and plate (`states.rs::veyran_rubble`).
 
+## The Veyran construction center (WP11.14v5)
+
+- Kind 0, 4 x 4. `unit_defs.ron` names `set_v6/veyran_construction_center.glb`; `wrecks.ron` `ruins` names its cold ruin (last entry). There is no build card.
+- A stepped concrete keep: a hall, a set-back keep and a control cab under closed roofs, seven sloped buttresses with a broad team band each, a garage with a bulldozer on the front, a yellow tower crane with a long jib, counterweight and load at the back, a red and white mast at the back left, a fenced stock yard on +x. Numbers `veyran_center` of `structures_v6.ron`.
+- The apron is laid in pieces that follow the hall and the garage: a piece over a volume is cut along that volume's break, which runs below the ground outside it.
+- Damaged: the hall roof is holed, the crane's load is gone. Heavily damaged: the roof is open, the jib lies down, the mast is a stump, one lamp is left.
+- The slit windows of the keep (two on the front, two narrow ones on +x, all between the buttresses), the glazed band of the cab and the windows of the hall shell (-x, -z and +x) are `arch_glass` faces and listed in `assets/config/window_panes.ron`, so they light in the dusk presets (`light_look.md`, "Windows").
+- Named points of the finished working building (empty nodes, pinned by `the_veyran_center_names_its_points`; model mm, y up):
+
+| name | x, y, z |
+|---|---|
+| `fx_chimney_0` | -4700, 5500, -3500 |
+| `fx_steam_0` | 1500, 4150, -600 |
+| `light_flood_0` | -6300, 3580, 6300 |
+| `light_flood_1` | 3100, 3580, 6400 |
+| `light_door` | -2300, 2300, 4080 |
+
 ## The Veyran vehicle factory (WP11.14v4)
 
 - Kind 4, 3 x 4. `unit_defs.ron` names `set_v6/veyran_vehicle_factory.glb`; `wrecks.ron` `ruins` names its cold ruin (last entry).

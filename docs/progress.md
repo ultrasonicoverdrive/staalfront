@@ -6225,6 +6225,10 @@ from the menu its briefing comes only once it has one (`--briefing F1-M02` plays
 mission cannot be played). Ambience, music and effect cues in the scenes name no files and are silent. The voices were
 not judged by ear in this package. The image budget test of the briefings is removed (decision of 15-12-2026).
 
+### WP11.14v5 note: the Veyran construction center (27-12-2026, `wp/11.14v5-veyran-center`)
+
+A stepped concrete keep with sloped buttresses, a closed control cab, a garage with a bulldozer, a yellow tower crane at the back, a mast and a fenced stock yard, in set v6 with all states and its cold ruin (`docs/rules/structures_v6.md`). The center has no build card. The apron is laid in pieces that follow the hall and garage: as one slab the damaged state's break cut a corner of it away.
+
 ### WP11.14v3 note: the Veyran refinery (27-12-2026, `wp/11.14v3-veyran-refinery`)
 
 * The third Veyran structure in the set and the game, all states and a cold ruin: crusher hall with the dock bay on +x, plant block with a stack, two silos, a conveyor, a service wing. Recipe `v6/structures/veyran_refinery.rs`, numbers `veyran_refinery` of `structures_v6.ron`; rules in `docs/rules/structures_v6.md`.

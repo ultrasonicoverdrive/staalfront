@@ -438,7 +438,7 @@ mod tests {
                 ((4, 5), "set_v6/neutral_rubble_4x5.glb"),
             ]
         );
-        // WP11.14l-5: the seven Meridian structures. WP11.14v1: and the Veyran power plant. WP11.14v2: and the Veyran barracks. WP11.14v3: and the Veyran refinery. WP11.14v4: and the Veyran vehicle factory (last).
+        // WP11.14l-5: the seven Meridian structures. WP11.14v1: and the Veyran power plant. WP11.14v2: and the Veyran barracks. WP11.14v3: and the Veyran refinery. WP11.14v5: and the Veyran construction center. WP11.14v4: and the Veyran vehicle factory (last).
         let ruins: Vec<_> = w
             .ruins
             .iter()
@@ -464,6 +464,8 @@ mod tests {
         want.push(("barracks", Faction::Veyran, veyran_barracks));
         let veyran_refinery = "set_v6/veyran_refinery_ruin.glb".to_owned();
         want.push(("refinery", Faction::Veyran, veyran_refinery));
+        let veyran_center = "set_v6/veyran_construction_center_ruin.glb".to_owned();
+        want.push(("construction_center", Faction::Veyran, veyran_center));
         let veyran_factory = "set_v6/veyran_vehicle_factory_ruin.glb".to_owned();
         want.push(("vehicle_factory", Faction::Veyran, veyran_factory));
         assert_eq!(ruins, want);
