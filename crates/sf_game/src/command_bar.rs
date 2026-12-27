@@ -273,15 +273,27 @@ struct Offer {
 /// the rally button is for every selected one that stands ([`crate::rally::set_all`]).
 fn offers(world: &SimSnapshot, selection: &Selection, kinds: usize) -> Option<(bool, Vec<Offer>)> {
     let item = |what: CommandButton, live: bool, set: bool| Offer { what, live, set };
-    let (mut any, mut armed) = (false, false);
+    let (mut any, mut armed, mut aims) = (false, false, false);
     for id in selection.orderable_iter(world) {
         any = true;
-        armed |= world
+        let has_weapon = world
             .stats_of(id)
             .is_some_and(|s| s.weapon_range > sf_math::Fx::ZERO);
+        armed |= has_weapon;
+        // The same rule as the cursor's force fire ([`SimSnapshot::fires_at_points`]).
+        aims |= has_weapon
+            && world
+                .get(id)
+                .is_some_and(|own| world.fires_at_points(own.kind));
     }
     if any {
-        let all = CommandButton::UNITS.map(|b| item(b, armed || !b.needs_weapon(), false));
+        let all = CommandButton::UNITS.map(|b| {
+            let live = match b {
+                CommandButton::Fire => aims,
+                _ => armed || !b.needs_weapon(),
+            };
+            item(b, live, false)
+        });
         return Some((false, all.into()));
     }
     let (id, _) = selected_factory(world, selection)?;

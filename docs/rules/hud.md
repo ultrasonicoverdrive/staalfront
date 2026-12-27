@@ -165,7 +165,7 @@ there is room, and its present key in the corner, in the ink of the name for the
 
 | Selection | Buttons | Off when |
 |---|---|---|
-| units (one or a group), a factory among them or not | Attack, Stop, Hold / Guard, Scatter, Fire at | Attack and Fire at: nothing selected has a weapon |
+| units (one or a group), a factory among them or not | Attack, Stop, Hold / Guard, Scatter, Fire at | Attack: nothing selected has a weapon. Fire at: nothing selected has a weapon that may fire at a point (demolition teams alone, `demolition_teams_alone_have_no_fire_at`) |
 | a factory without units | Rally, Add, Next kind, Cancel | no selected factory stands (each is going up or being sold; one that stands is enough, `rally_is_live_while_any_selected_factory_can_take_a_point`); nothing to add; one kind only; an empty queue |
 | another structure, something not ours, a replay | none | |
 
