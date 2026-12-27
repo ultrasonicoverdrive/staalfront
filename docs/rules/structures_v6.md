@@ -585,3 +585,18 @@ probes themselves are in neither the set nor the game. Numbers: `veyran` of
 - The portrait (225 x 303) cuts the rear of every wide structure (`structure_wider_pct`): the tower stands far enough forward to stay whole, the back end of the dormitory is cut.
 - Gap: window, tower and yard offsets are literals in the recipe, not RON.
 
+## The Veyran radar (WP11.14v6)
+
+- Kind 5, 2 x 2. `unit_defs.ron` names `set_v6/veyran_radar.glb`; `wrecks.ron` `ruins` names its cold ruin (last entry).
+- A concrete blockhouse with eight sloped buttresses (a team band on each; two on the back, which the build card shows) under a closed flat roof, a large ribbed dish on a lattice tower on the roof, a small mesh antenna beside it, a diesel generator with a chimney on +x, a low fence and two lamps. Numbers `veyran_radar` of `structures_v6.ron`.
+- Damaged: the roof is holed, the mesh antenna is gone. Heavily damaged: the roof is open, the dish stands on its rim in the front yard, the tower is cut, one lamp is left.
+- Lit windows (`assets/config/window_panes.ron`): a slit on the back and one on -x, and two beside the door, all between the sloped buttresses (`slits_mm`, `windows_mm`). +x has none (the generator stands before it). Heavily damaged, the two beside the door are gone (the fallen dish lies before them).
+- Nothing turns the dish (structures have no turning part).
+- Named points of the finished working building (empty nodes, pinned by `the_veyran_radar_names_its_points`; model mm, y up):
+
+| name | x, y, z |
+|---|---|
+| `fx_chimney_0` | 3050, 3350, -450 |
+| `light_flood_0` | -3300, 2780, 3350 |
+| `light_flood_1` | 3250, 2780, -3300 |
+| `light_door` | -800, 1940, 1860 |

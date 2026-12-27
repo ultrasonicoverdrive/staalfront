@@ -259,8 +259,8 @@ fn the_v6_categories_are_these_names_and_write_these_files() {
     // count was left at 5 by l3, which red-failed this test).
     // Seven since WP11.12l-5.
     // Eight since WP11.14l-5: each structure also has its ruin's model and image.
-    // WP11.14v1: and the Veyran power plant; v2 the barracks, v3 the refinery, v4 the vehicle factory, v5 the center.
-    assert_eq!(st.len(), 12 * 8);
+    // WP11.14v1: and the Veyran power plant; v2 the barracks, v3 the refinery, v4 the vehicle factory, v5 the center, v6 the radar.
+    assert_eq!(st.len(), 13 * 8);
     assert_eq!(st[0], "meridian_construction_center.glb");
     // WP11.13a: the infantry has its first files, the rifleman of both factions (tests/fast/infantry.rs pins them).
     let inf: Vec<String> = Category::Infantry

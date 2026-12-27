@@ -37,7 +37,8 @@ const MIN_TEAM_PX: u32 = 250;
 /// low halls.
 /// Re-pinned in WP11.14v3 triangle fix (was 18311766dfa25786): the card of the Veyran refinery alone, its repacked image.
 /// Re-pinned in WP11.14v4 (was 5983cf5bbb5eb0ce): the card of the Veyran vehicle factory alone, its new model.
-const CARDS_PIN: &str = "267fde225d9cbc1d";
+/// Re-pinned in WP11.14v6 (was 267fde225d9cbc1d): the card of the Veyran radar alone, its new model.
+const CARDS_PIN: &str = "322be7c2cca0489f";
 
 fn assets() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets")

@@ -1288,7 +1288,7 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
         .into_iter()
         .filter(|(n, _)| !n.contains("_ruin"))
         .collect();
-    assert_eq!(written.len(), 72);
+    assert_eq!(written.len(), 78);
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/set_v6");
     for (name, bytes) in &written[24..] {
         let committed = std::fs::read(dir.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -1308,7 +1308,7 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
     }
 }
 
-const PINS: [&str; 48] = [
+const PINS: [&str; 54] = [
     "meridian_power_plant.glb 981444 0xd5fac7f4829eac35",
     "meridian_power_plant_foundation.glb 109156 0x2dd73ca32e1384b6",
     "meridian_power_plant_scaffolding.glb 633900 0xaee5c081e6c22f42",
@@ -1357,6 +1357,12 @@ const PINS: [&str; 48] = [
     "veyran_vehicle_factory_damaged.glb 1060312 0x734fdab15b171a75",
     "veyran_vehicle_factory_heavily_damaged.glb 1139824 0x8ccb283b49e2af16",
     "veyran_vehicle_factory_basecolor.png 3047514 0xa597e28c80577b32",
+    "veyran_radar.glb 884956 0xf22b11c4329ed7dc",
+    "veyran_radar_foundation.glb 97832 0x0c370ca3fd9320bd",
+    "veyran_radar_scaffolding.glb 392856 0xb19067babac99816",
+    "veyran_radar_damaged.glb 952376 0x76428b47c2e58ef1",
+    "veyran_radar_heavily_damaged.glb 890288 0x3d369cc9f8b2d751",
+    "veyran_radar_basecolor.png 3308160 0x0f0481e80898f9de",
 ];
 
 /// The small numbers that moved out of the factory's, barracks' and refinery's Rust into RON (sweep #252 D4, sweep #255):
@@ -1675,10 +1681,10 @@ fn the_l6_numbers_are_these_and_checked() {
     }
 }
 
-/// The twenty-two ruin files (WP11.14l-5) are what a fresh run writes, pinned by length and hash.
+/// The twenty-four ruin files (WP11.14l-5) are what a fresh run writes, pinned by length and hash.
 #[test]
 fn the_committed_ruin_files_are_what_a_fresh_run_writes_and_are_pinned() {
-    const PINS: [(&str, usize, u64); 24] = [
+    const PINS: [(&str, usize, u64); 26] = [
         ("meridian_barracks_ruin.glb", 716_404, 0x55b8_d4b1_d59d_666e),
         (
             "meridian_barracks_ruin_basecolor.png",
@@ -1754,6 +1760,12 @@ fn the_committed_ruin_files_are_what_a_fresh_run_writes_and_are_pinned() {
             "veyran_power_plant_ruin_basecolor.png",
             864003,
             0x625173bee88719ec,
+        ),
+        ("veyran_radar_ruin.glb", 461340, 0xeea6cb5b62f882bb),
+        (
+            "veyran_radar_ruin_basecolor.png",
+            836139,
+            0x3175979b8feed7af,
         ),
         ("veyran_refinery_ruin.glb", 898656, 0x8bfae0913f2b3dcb),
         (

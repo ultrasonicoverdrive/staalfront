@@ -2649,7 +2649,7 @@ mod tests {
     }
 
     /// WP11.14l-5, on the shipped roster: each Meridian structure with a ruin leaves it, and the Veyran power plant
-    /// (WP11.14v1) its own and its barracks (WP11.14v2) and refinery (WP11.14v3) and center (WP11.14v5) and vehicle factory (WP11.14v4); every other Veyran structure and a structure without a ruin the rubble of the footprint.
+    /// (WP11.14v1) its own and its barracks (WP11.14v2) and refinery (WP11.14v3) and center (WP11.14v5) and vehicle factory (WP11.14v4) and radar (WP11.14v6); every other Veyran structure and a structure without a ruin the rubble of the footprint.
     #[test]
     fn a_destroyed_structure_leaves_its_own_ruin_else_the_rubble_of_its_footprint() {
         let (defs, roster) = built(true);
@@ -2702,13 +2702,15 @@ mod tests {
                 assert_eq!(kind, ruin_wreck_kind(10), "{unit}");
             } else if unit == "vehicle_factory" {
                 assert_eq!(kind, ruin_wreck_kind(11), "{unit}");
+            } else if unit == "radar" {
+                assert_eq!(kind, ruin_wreck_kind(12), "{unit}");
             } else {
                 assert_eq!(kind, rubble, "{unit}");
             }
         }
         let (kind, rubble) = of("defence_tower", meridian);
         assert_eq!(kind, rubble);
-        assert!(roster.wreck_looks().any(|(k, _)| k == ruin_wreck_kind(11)));
+        assert!(roster.wreck_looks().any(|(k, _)| k == ruin_wreck_kind(12)));
         assert_eq!(ruin_wreck_kind(0), Kind(0xFF40));
         assert_eq!(ruin_wreck_kind(63), Kind(0xFF7F));
     }

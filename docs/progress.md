@@ -6225,6 +6225,10 @@ from the menu its briefing comes only once it has one (`--briefing F1-M02` plays
 mission cannot be played). Ambience, music and effect cues in the scenes name no files and are silent. The voices were
 not judged by ear in this package. The image budget test of the briefings is removed (decision of 15-12-2026).
 
+### WP11.14v6 note: the Veyran radar (27-12-2026, `wp/11.14v6-veyran-radar`)
+
+A buttressed blockhouse under a closed flat roof, a large ribbed dish on a lattice tower, a small mesh antenna and a generator with a chimney, in set v6 with all states and its cold ruin (`docs/rules/structures_v6.md`). The build card comes from the finished model.
+
 ### WP11.14v5 note: the Veyran construction center (27-12-2026, `wp/11.14v5-veyran-center`)
 
 A stepped concrete keep with sloped buttresses, a closed control cab, a garage with a bulldozer, a yellow tower crane at the back, a mast and a fenced stock yard, in set v6 with all states and its cold ruin (`docs/rules/structures_v6.md`). The center has no build card. The apron is laid in pieces that follow the hall and garage: as one slab the damaged state's break cut a corner of it away.

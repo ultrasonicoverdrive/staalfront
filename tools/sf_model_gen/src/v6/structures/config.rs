@@ -1520,6 +1520,103 @@ impl VeyranRefinery {
     }
 }
 
+/// The Veyran radar (WP11.14v6, `veyran_radar.rs`): x, z pairs and sizes in mm.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct VeyranRadar {
+    /// x range and z range of the apron.
+    pub apron_mm: ((i32, i32), (i32, i32)),
+    /// The blockhouse (x0, z0, x1, z1), its wall height, corner chamfer and parapet.
+    pub hall_mm: (i32, i32, i32, i32),
+    pub hall_h_mm: i32,
+    pub chamfer_mm: i32,
+    pub parapet_mm: i32,
+    /// The spacing of the lift lines, whole and heavily damaged.
+    pub lift_mm: i32,
+    pub broken_lift_mm: i32,
+    /// The shell's own small buttresses (width, foot, head, pitch).
+    pub pilaster_mm: (i32, i32, i32, i32),
+    /// The door (width, height); the windows beside it (width, height, sill) and their middles along x.
+    pub gate_mm: (i32, i32),
+    pub window_mm: (i32, i32, i32),
+    pub windows_mm: [i32; 2],
+    /// The shell's slit windows on the back and -x walls, from the wall's middle: between the big buttresses.
+    pub slits_mm: (i32, i32),
+    /// The big buttresses: side (0 front, 1 +x, 2 -x) and place; width, reach in and out; height in and out; the band's shares.
+    pub buttresses_mm: Vec<(i32, i32)>,
+    pub buttress_mm: (i32, i32, i32),
+    pub buttress_h_mm: (i32, i32),
+    pub band_t: (i32, i32),
+    /// The dish tower: x, z, top, half width.
+    pub tower_mm: (i32, i32, i32, i32),
+    /// The dish: its centre and radius; its depth and the way it looks (thousandths).
+    pub dish_mm: (i32, i32, i32, i32),
+    pub dish_depth_mm: i32,
+    pub dish_axis: (i32, i32, i32),
+    /// The dish thrown down: centre, radius and axis.
+    pub fallen_mm: (i32, i32, i32, i32),
+    pub fallen_axis: (i32, i32, i32),
+    /// The small antenna: x, z, mast top, width and height of the mesh.
+    pub mesh_mm: (i32, i32, i32, i32, i32),
+    /// The generator (x0, z0, x1, z1, height); its chimney (x, z, radius, top).
+    pub generator_mm: (i32, i32, i32, i32, i32),
+    pub chimney_mm: (i32, i32, i32, i32),
+    /// The fence: start x, end x, z.
+    pub fence_mm: (i32, i32, i32),
+    /// Lamp posts: x, z and the arm (dx, dz); their height.
+    pub lamps_mm: Vec<(i32, i32, i32, i32)>,
+    pub lamp_h_mm: i32,
+    /// Width of the team strips.
+    pub strip_mm: i32,
+    /// Where the crates and barrels stand.
+    pub clutter_mm: [(i32, i32); 2],
+    /// Team markers on the apron of a building going up or broken down.
+    pub marks_mm: [(i32, i32); 2],
+}
+
+impl VeyranRadar {
+    /// What is wrong (empty: nothing).
+    pub fn check(&self) -> Vec<String> {
+        // A unit vector in thousandths that is not straight up (the dish's sideways axis comes from it).
+        let unit = |(x, y, z): (i32, i32, i32)| {
+            let n = i64::from(x).pow(2) + i64::from(y).pow(2) + i64::from(z).pow(2);
+            (960_000..=1_040_000).contains(&n) && (x, z) != (0, 0)
+        };
+        [
+            ("hall_h_mm", (1000..=4000).contains(&self.hall_h_mm)),
+            ("chamfer_mm", (100..=1100).contains(&self.chamfer_mm)),
+            ("parapet_mm", (50..=600).contains(&self.parapet_mm)),
+            ("lift_mm", (500..=4000).contains(&self.lift_mm)),
+            (
+                "broken_lift_mm",
+                (500..=4000).contains(&self.broken_lift_mm),
+            ),
+            (
+                "buttress_h_mm",
+                self.buttress_h_mm.1 > 0 && self.buttress_h_mm.0 > self.buttress_h_mm.1,
+            ),
+            (
+                "band_t",
+                0 <= self.band_t.0 && self.band_t.0 < self.band_t.1 && self.band_t.1 <= 100,
+            ),
+            (
+                "tower_mm",
+                self.tower_mm.2 > self.hall_h_mm + self.parapet_mm,
+            ),
+            ("dish_mm", self.dish_mm.3 > 0 && self.fallen_mm.3 > 0),
+            ("dish_axis", unit(self.dish_axis) && unit(self.fallen_axis)),
+            ("generator_mm", self.generator_mm.0 < self.generator_mm.2),
+            ("chimney_mm", self.chimney_mm.3 > self.generator_mm.4),
+            ("lamps_mm", self.lamps_mm.len() == 2),
+            ("strip_mm", (100..=1200).contains(&self.strip_mm)),
+        ]
+        .into_iter()
+        .filter(|(_, ok)| !ok)
+        .map(|(f, _)| format!("veyran_radar.{f}: out of range"))
+        .collect()
+    }
+}
+
 /// The Veyran construction center (WP11.14v5, `veyran_center.rs`): x, z pairs and sizes in mm.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -1745,6 +1842,7 @@ pub struct Config {
     pub veyran_refinery: VeyranRefinery,
     pub veyran_center: VeyranCenter,
     pub veyran_factory: VeyranFactory,
+    pub veyran_radar: VeyranRadar,
     pub vehicle_factory: Factory,
     pub barracks: Barracks,
     pub refinery: Refinery,
@@ -2272,6 +2370,7 @@ impl Config {
         e.extend(c.veyran_refinery.check());
         e.extend(c.veyran_center.check());
         e.extend(c.veyran_factory.check());
+        e.extend(c.veyran_radar.check());
         e.extend(super::ruin::check(&c.ruin, c.cell_mm));
         e.extend(super::remains::check(&c.remains, |id| {
             // A Veyran yard `veyran_<record>` stands on the record's footprint.

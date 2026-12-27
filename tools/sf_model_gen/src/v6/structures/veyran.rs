@@ -179,6 +179,19 @@ pub fn concrete_hall(
     h: i32,
     gate: (i32, i32),
 ) -> Mesh {
+    concrete_hall_slits(cx, s, rect, h, gate, |_| Some(650))
+}
+
+/// [`concrete_hall`] with its own slit windows: `slit` gives, for a wall of the chamfered outline (0, 2 and 6), how far
+/// from the wall's middle its window stands, or nothing for a blind wall.
+pub fn concrete_hall_slits(
+    cx: &Ctx,
+    s: Skin,
+    rect: (i32, i32, i32, i32),
+    h: i32,
+    gate: (i32, i32),
+    slit: impl Fn(usize) -> Option<i32>,
+) -> Mesh {
     let v = &cx.c.veyran;
     let lod = cx.lod.0;
     let pts = chamfered(rect, v.chamfer_mm);
@@ -292,10 +305,14 @@ pub fn concrete_hall(
             }
         }
         // Slit windows with a steel hood.
-        if lod <= 1 && i % 2 == 0 && i != 4 {
+        if lod <= 1
+            && i % 2 == 0
+            && i != 4
+            && let Some(off) = slit(i)
+        {
             let n = (r.len / 2600).max(1);
             for j in 0..n {
-                let u = r.len * (2 * j + 1) / (2 * n) + 650;
+                let u = r.len * (2 * j + 1) / (2 * n) + off;
                 if u + 500 > r.len {
                     continue;
                 }
