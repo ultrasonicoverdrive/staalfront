@@ -1311,7 +1311,7 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
     }
 }
 
-const PINS: [&str; 96] = [
+const PINS: [&str; 108] = [
     "meridian_power_plant.glb 981444 0xd5fac7f4829eac35",
     "meridian_power_plant_foundation.glb 109156 0x2dd73ca32e1384b6",
     "meridian_power_plant_scaffolding.glb 633900 0xaee5c081e6c22f42",
@@ -1408,6 +1408,18 @@ const PINS: [&str; 96] = [
     "meridian_decoy_emplacement_damaged.glb 350888 0x2ed1cfa075f3ff6f",
     "meridian_decoy_emplacement_heavily_damaged.glb 498704 0xea58575c487b1fa6",
     "meridian_decoy_emplacement_basecolor.png 2848967 0xa88d36b22a421919",
+    "meridian_advanced_defences.glb 393732 0xf3d04022f3a658aa",
+    "meridian_advanced_defences_foundation.glb 98064 0xdf2223d72c481268",
+    "meridian_advanced_defences_scaffolding.glb 143684 0x35164ea5667b6b6d",
+    "meridian_advanced_defences_damaged.glb 511080 0x588d1625f684842b",
+    "meridian_advanced_defences_heavily_damaged.glb 609992 0x095fe0fe65d5589f",
+    "meridian_advanced_defences_basecolor.png 3170310 0x76d5406403329945",
+    "veyran_advanced_defences.glb 377536 0x10f951973f3c6f12",
+    "veyran_advanced_defences_foundation.glb 98052 0xbec98396e634491c",
+    "veyran_advanced_defences_scaffolding.glb 161676 0x01f2736cc391567c",
+    "veyran_advanced_defences_damaged.glb 509436 0xffe6040225c7acdc",
+    "veyran_advanced_defences_heavily_damaged.glb 587192 0x3e21d78ddcff4d97",
+    "veyran_advanced_defences_basecolor.png 2989226 0x5f788209c6ee59cd",
 ];
 
 /// The small numbers that moved out of the factory's, barracks' and refinery's Rust into RON (sweep #252 D4, sweep #255):

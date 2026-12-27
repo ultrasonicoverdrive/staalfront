@@ -260,7 +260,7 @@ fn the_v6_categories_are_these_names_and_write_these_files() {
     // Seven since WP11.12l-5.
     // Eight since WP11.14l-5: each structure also has its ruin's model and image.
     // WP11.14v1: and the Veyran power plant; v2 the barracks, v3 the refinery, v4 the vehicle factory, v5 the center, v6 the radar, v7 the silo; s1 the two shipyards, b1 the Veyran bunker.
-    assert_eq!(st.len(), 20 * 8);
+    assert_eq!(st.len(), 22 * 8);
     assert_eq!(st[0], "meridian_construction_center.glb");
     // WP11.13a: the infantry has its first files, the rifleman of both factions (tests/fast/infantry.rs pins them).
     let inf: Vec<String> = Category::Infantry

@@ -575,6 +575,8 @@ mod tests {
         let bunker = "set_v6/veyran_fortified_bunker_ruin.glb".to_owned();
         want.push(("fortified_bunker", Faction::Veyran, bunker));
         for (unit, faction, side) in [
+            ("advanced_defences", Faction::Meridian, "meridian"),
+            ("advanced_defences", Faction::Veyran, "veyran"),
             ("defence_tower", Faction::Meridian, "meridian"),
             ("defence_tower", Faction::Veyran, "veyran"),
             ("decoy_emplacement", Faction::Meridian, "meridian"),

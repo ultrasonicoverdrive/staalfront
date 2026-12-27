@@ -79,20 +79,22 @@ pub struct Tower {
 
 impl DefenceTowers {
     pub fn check(&self) -> Vec<String> {
-        let mut e = self.meridian.check("meridian");
-        e.extend(self.veyran.check("veyran"));
+        let mut e = self.meridian.check("defence_tower.meridian", 2000);
+        e.extend(self.veyran.check("defence_tower.veyran", 2000));
         e
     }
 }
 
 impl Tower {
-    fn check(&self, who: &str) -> Vec<String> {
+    /// `half` is half the footprint's side, millimetres.
+    pub(super) fn check(&self, who: &str, half: i32) -> Vec<String> {
         let (foot, top, c, h) = self.bastion_mm;
         let (len, r, gap) = self.barrel_mm;
         [
             (
                 "apron_mm",
-                (1000..=2000).contains(&self.apron_mm.0) && (1..=400).contains(&self.apron_mm.1),
+                (half / 2..=half).contains(&self.apron_mm.0)
+                    && (1..=400).contains(&self.apron_mm.1),
             ),
             (
                 "bastion_mm",
@@ -119,35 +121,35 @@ impl Tower {
                     && self.turret_mm.1 <= self.turret_mm.0
                     && self.turret_mm.2 > 0,
             ),
-            // The muzzles stay inside the one-cell footprint at every turn of the turret.
+            // The muzzles stay inside the footprint at every turn of the turret.
             (
                 "joint_mm",
-                self.joint_mm.0 > 0 && self.joint_mm.0 + len <= 1980 && self.joint_mm.1 > 0,
+                self.joint_mm.0 > 0 && self.joint_mm.0 + len <= half - 20 && self.joint_mm.1 > 0,
             ),
             ("barrel_mm", len > 0 && r > 0 && gap > r),
             ("light_mm", self.light_mm.3 > 0),
             (
                 "sandbag_mm",
-                self.sandbag_mm.0 > 0 && self.sandbag_mm.1 <= 1800,
+                self.sandbag_mm.0 > 0 && self.sandbag_mm.1 <= half - 200,
             ),
             ("sandbag_courses", (1..=6).contains(&self.sandbag_courses)),
             ("heavy_mm", 0 < self.heavy_mm.0 && self.heavy_mm.0 < h),
         ]
         .into_iter()
         .filter(|(_, ok)| !ok)
-        .map(|(f, _)| format!("defence_tower.{who}.{f}: out of range"))
+        .map(|(f, _)| format!("{who}.{f}: out of range"))
         .collect()
     }
 }
 
 /// The materials of one tower.
 #[derive(Clone, Copy)]
-struct Paint {
-    wall: Mat,
-    lip: Mat,
-    armour: Mat,
-    dark: Mat,
-    barrel: Mat,
+pub(super) struct Paint {
+    pub(super) wall: Mat,
+    pub(super) lip: Mat,
+    pub(super) armour: Mat,
+    pub(super) dark: Mat,
+    pub(super) barrel: Mat,
 }
 
 fn build_meridian(cx: &Ctx) -> Built {
@@ -158,7 +160,7 @@ fn build_meridian(cx: &Ctx) -> Built {
         dark: cx.pal.mat("st_olive_dark"),
         barrel: cx.k.mat("arch_steel"),
     };
-    build(cx, &cx.c.defence_tower.meridian, p, false)
+    build(cx, &cx.c.defence_tower.meridian, p, false, None)
 }
 
 fn build_decoy(cx: &Ctx) -> Built {
@@ -169,7 +171,7 @@ fn build_decoy(cx: &Ctx) -> Built {
         dark: cx.pal.mat("st_olive_dark"),
         barrel: cx.k.mat("arch_planks"),
     };
-    build(cx, &cx.c.defence_tower.meridian, p, false)
+    build(cx, &cx.c.defence_tower.meridian, p, false, None)
 }
 
 fn build_veyran(cx: &Ctx) -> Built {
@@ -180,7 +182,7 @@ fn build_veyran(cx: &Ctx) -> Built {
         dark: cx.pal.mat("st_plate_dark"),
         barrel: cx.k.mat("arch_steel"),
     };
-    build(cx, &cx.c.defence_tower.veyran, p, true)
+    build(cx, &cx.c.defence_tower.veyran, p, true, None)
 }
 
 fn toned(mut m: Mesh, tone: Tone) -> Mesh {
@@ -237,7 +239,8 @@ fn ring(a: i32, c: i32, width: i32, y: i32, mat: Mat) -> Mesh {
     m
 }
 
-fn build(cx: &Ctx, p: &Tower, paint: Paint, veyran: bool) -> Built {
+/// `open` is the side (quarter turns from the front) left without sandbags besides the back-left one.
+pub(super) fn build(cx: &Ctx, p: &Tower, paint: Paint, veyran: bool, open: Option<u8>) -> Built {
     let lod = cx.lod;
     let team = cx.pal.team();
     let void = cx.k.mat("arch_dark");
@@ -404,7 +407,7 @@ fn build(cx: &Ctx, p: &Tower, paint: Paint, veyran: bool) -> Built {
     if lod.0 < 2 && !veyran {
         let (len, r) = p.sandbag_mm;
         for (turn, keep) in [(0u8, true), (1, true), (2, true), (3, false)] {
-            if keep && !cx.bare {
+            if keep && !cx.bare && open != Some(turn) {
                 body.add(
                     sandbag_run(cx.k, lod, len, p.sandbag_courses)
                         .moved([0, ap, r])

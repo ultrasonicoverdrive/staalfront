@@ -848,6 +848,7 @@ fn every_role_is_wired_to_its_art_set() {
                 || v6_roles.contains(&id)
                 || v6_pairs.contains(&(faction, id))
                 || id == "defence_tower"
+                || id == "advanced_defences"
             {
                 "set_v6"
             } else if v5_pairs.contains(&(faction, id)) || structure.contains(&id) {
@@ -965,7 +966,7 @@ fn every_role_is_wired_to_its_art_set() {
     // WP11.14s1: and the Meridian and Veyran shipyards (2 more; they leave the v5 count).
     assert_eq!(
         counted[3],
-        10 + 6 + 1 + 2 + 1 + 3 + 2 + 6 + 7 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 2 + 3,
+        10 + 6 + 1 + 2 + 1 + 3 + 2 + 6 + 7 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 2 + 3 + 2,
         "the set v6 files"
     );
     assert_eq!(
@@ -979,7 +980,8 @@ fn every_role_is_wired_to_its_art_set() {
             - 1
             - 1
             - 2
-            - 3, // WP11.14t1: the two towers and the decoy. WP11.14b1: the bunker. WP11.14v2..v7: the Veyran barracks, refinery, vehicle factory, center, radar and ore silo left; WP11.14s1: the two shipyards
+            - 3
+            - 2, // WP11.14t2: the two advanced defences. WP11.14t1: the two towers and the decoy. WP11.14b1: the bunker. WP11.14v2..v7: the Veyran barracks, refinery, vehicle factory, center, radar and ore silo left; WP11.14s1: the two shipyards
         "the set v5 files"
     );
 }

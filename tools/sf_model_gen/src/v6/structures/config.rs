@@ -1990,6 +1990,7 @@ pub struct Config {
     pub veyran_shipyard: super::veyran_shipyard::VeyranShipyard,
     pub veyran_bunker: super::veyran_bunker::VeyranBunker,
     pub defence_tower: super::defence_tower::DefenceTowers,
+    pub advanced_defences: super::advanced_defences::AdvancedDefences,
     /// What a destroyed building leaves (WP11.14l-1).
     pub ruin: super::ruin::Ruin,
     /// What stands of a player's structure when it is destroyed (WP11.14l-5).
@@ -2517,6 +2518,7 @@ impl Config {
         e.extend(c.veyran_shipyard.check());
         e.extend(c.veyran_bunker.check());
         e.extend(c.defence_tower.check());
+        e.extend(c.advanced_defences.check());
         e.extend(super::ruin::check(&c.ruin, c.cell_mm));
         e.extend(super::remains::check(&c.remains, |id| {
             // A Veyran yard `veyran_<record>` stands on the record's footprint.

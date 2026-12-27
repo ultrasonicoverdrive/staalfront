@@ -106,6 +106,8 @@
         (unit: "defence_tower", faction: Meridian, model: "set_v6/meridian_defence_tower_ruin.glb"),
         (unit: "defence_tower", faction: Veyran, model: "set_v6/veyran_defence_tower_ruin.glb"),
         (unit: "decoy_emplacement", faction: Meridian, model: "set_v6/meridian_decoy_emplacement_ruin.glb"),
+        (unit: "advanced_defences", faction: Meridian, model: "set_v6/meridian_advanced_defences_ruin.glb"),
+        (unit: "advanced_defences", faction: Veyran, model: "set_v6/veyran_advanced_defences_ruin.glb"),
     ],
     // How a destroyed structure comes down (WP11.14l-3, sf_game::collapse, docs/rules/destruction.md). Everything is
     // worked out from how long the rubble has lain; 20 ticks are a second.
