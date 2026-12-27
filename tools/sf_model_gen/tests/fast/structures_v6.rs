@@ -1849,3 +1849,43 @@ fn the_veyran_barracks_names_its_points() {
         ],
     );
 }
+
+/// WP11.14v8: the shipped places of the new Veyran details, and their checks.
+#[test]
+fn the_veyran_detail_places_are_pinned_and_checked() {
+    let c = Config::shipped();
+    let (power, barracks) = (&c.veyran_power, &c.veyran_barracks);
+    assert_eq!(power.clerestory_mm, [-600, -100, 400]);
+    assert_eq!(power.monitor_slits_mm, [-550, -50]);
+    assert_eq!(power.jumpers_mm, [-400, 400]);
+    assert_eq!(barracks.side_windows_mm, [-2900, -2100, -300, 500]);
+    assert_eq!(barracks.yard_lamp_mm, (-3200, 3100, 3100));
+    assert_eq!(barracks.barrels_at_mm, (1700, -4600));
+    assert_eq!(barracks.crates_at_mm, (1200, 4900));
+    assert_eq!(barracks.cable_tray_z_mm, (-4100, 1500));
+
+    let mut p = power.clone();
+    (p.clerestory_mm, p.monitor_slits_mm, p.jumpers_mm) = ([0, 200, 600], [0, 300], [-700, 0]);
+    assert_eq!(
+        p.check(),
+        ["clerestory_mm", "monitor_slits_mm", "jumpers_mm"]
+            .map(|f| format!("veyran_power.{f}: out of range"))
+    );
+    let mut b = barracks.clone();
+    b.side_windows_mm = [0, 600, 1400, 2200];
+    b.yard_lamp_mm = (-3600, 3100, 3100);
+    b.barrels_at_mm = (1700, -5700);
+    b.crates_at_mm = (3600, 4900);
+    b.cable_tray_z_mm = (1500, -4100);
+    assert_eq!(
+        b.check(),
+        [
+            "yard_lamp_mm",
+            "barrels_at_mm",
+            "crates_at_mm",
+            "cable_tray_z_mm",
+            "side_windows_mm",
+        ]
+        .map(|f| format!("veyran_barracks.{f}: out of range"))
+    );
+}

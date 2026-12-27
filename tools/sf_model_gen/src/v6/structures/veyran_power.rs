@@ -330,7 +330,8 @@ pub fn build(cx: &Ctx) -> Built {
     // The clerestory over the gate, to the south.
     if !cx.bare && lod.0 < 2 {
         let xm = (x0 + x1) / 2;
-        for dx in [-600, -100, 400] {
+        // Pane size and height under the eave are the recipe's; the places are data.
+        for dx in p.clerestory_mm {
             body.add(pane(
                 [(xm + dx, z1 + 30), (xm + dx + 200, z1 + 30)],
                 (h - 420, h - 160),
@@ -383,7 +384,7 @@ pub fn build(cx: &Ctx) -> Built {
             z += 620;
         }
         // The monitor's south end has two slits of its own.
-        for x in [xm - 550, xm - 50] {
+        for x in p.monitor_slits_mm.map(|dx| xm + dx) {
             body.add(pane(
                 [(x, z1 - 890), (x + 300, z1 - 890)],
                 (h + 200, h + 600),
@@ -598,6 +599,7 @@ pub fn build(cx: &Ctx) -> Built {
     }
     // The yard's cabling: a conduit on the ground by the portal with a lead to each transformer, and jumpers
     // between the two.
+    // Its radii and lead ends follow the portal and the transformers, so they stay in the recipe.
     if !cx.bare && lod.0 == 0 {
         let y = APRON + 70;
         body.add(tube(
@@ -626,7 +628,7 @@ pub fn build(cx: &Ctx) -> Built {
         if cx.wear < 2 {
             let top = p.transformer_mm.1 + 720;
             let [(ax, az), (bx, bz)] = p.transformers_mm;
-            for dx in [-400, 400] {
+            for dx in p.jumpers_mm {
                 body.add(wire(
                     &cx.c.yard.wire,
                     lod,

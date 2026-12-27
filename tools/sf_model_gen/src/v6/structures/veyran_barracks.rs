@@ -347,7 +347,8 @@ pub fn build(cx: &Ctx) -> Built {
         }
         anchors.push(("light_door".into(), [xm, p.gate_mm.1 + 300, z1 + 500]));
         // The yard lamp on the door side, and the steam of the mess kitchen off a roof vent.
-        let (lx, lz, lh) = (ax0 + 350, az1 - 2500, 3100);
+        // Arm and pole sizes are the lamp's shape. The steam sits over the first mess-side roof vent below.
+        let (lx, lz, lh) = p.yard_lamp_mm;
         body.add(tube([lx, 0, lz], [lx, lh, lz], 60, 45, 4, s.dark, PLAIN));
         body.add(block(
             [lx, lh - 80, lz - 90],
@@ -371,11 +372,14 @@ pub fn build(cx: &Ctx) -> Built {
     }
     // Yard clutter: drums at the tower's foot, a cable tray along the dormitory and stacked crates.
     if !cx.bare && lod.0 == 0 {
-        body.add(barrel_pile(cx.k, lod).moved([1700, APRON, -4600]));
-        body.add(crate_pile(cx.k, lod).moved([1200, APRON, 4900]));
+        let ((bx, bz), (kx, kz)) = (p.barrels_at_mm, p.crates_at_mm);
+        body.add(barrel_pile(cx.k, lod).moved([bx, APRON, bz]));
+        body.add(crate_pile(cx.k, lod).moved([kx, APRON, kz]));
+        // The tray hugs the dormitory wall: only its run is data.
+        let (tray0, tray1) = p.cable_tray_z_mm;
         body.add(block(
-            [x1 + 60, APRON, -4100],
-            [x1 + 260, APRON + 90, 1500],
+            [x1 + 60, APRON, tray0],
+            [x1 + 260, APRON + 90, tray1],
             s.dark,
             850,
         ));
