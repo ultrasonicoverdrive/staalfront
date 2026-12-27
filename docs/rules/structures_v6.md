@@ -544,7 +544,7 @@ probes themselves are in neither the set nor the game. Numbers: `veyran` of
   `fx_chimney_0` (-2700, 6450, -4550), `fx_chimney_1` (-1600, 6450, -4550), `fx_steam_0` (1700, 5800, 600), `light_flood_0` (4900, 2980, 4800), `light_flood_1` (-4800, 2980, 7000), `light_door` (-850, 2700, 4650, the south door).
 - Team: one broad band on each bay of the south slope, two strips on the canopy, one upright band each side of the south door, strips on the roof top and annex, slashes on the gate frame; apron markers only while going up or heavily damaged.
 - Damaged opens one slope bay and one roof plate and breaks windows; heavily damaged opens the roof wide, drops the crane girder, breaks an exhaust and takes one floodlight.
-- Windows are single flat quads in `arch_glass` (dark now).
+- Windows are single flat quads in `arch_glass`. The upright ones are listed in `assets/config/window_panes.ron` and light in the dusk presets; the skylights are flat and stay dark. The heavily damaged state has no third window over the gate (the break runs through its place).
 
 ## The Veyran refinery (WP11.14v3)
 
@@ -552,7 +552,7 @@ probes themselves are in neither the set nor the game. Numbers: `veyran` of
 - A concrete crusher hall with an open dock bay on +x and a ramp to the +x edge on the row z +2000 (where the sim docks), a plant block with a steel stack, two plate silos, a cased conveyor up to them, a low service wing. Numbers `veyran_refinery` of `structures_v6.ron`.
 - The halls are long and low with closed plate roofs inside a low parapet (`parapet_mm`), with roof boxes and ducts. Team marks are a few large bands: one round each silo, one along the wing wall and over the dock mouth (`band_mm`), and strips along the parapets (`strip_mm`). Apron markers only while going up or heavily damaged.
 - A hall going up has no crimson trim (the scaffolding cut runs through it). At the far level a standing hall is one closed block with its holes as dark patches, a hall going up a block without trim. A heavily damaged hall draws no lift lines (`broken_lift_mm`, triangle budget).
-- Ore is the material `st_ore` (warm orange). Windows are single flat quads facing out in `arch_glass` (dark now, to be lit later).
+- Ore is the material `st_ore` (warm orange). Windows are single flat quads facing out in `arch_glass` (listed in `assets/config/window_panes.ron`, lit in the dusk presets).
 - Named points of the finished working building (empty nodes, pinned by `the_veyran_refinery_names_its_points`; model mm, y up):
   `fx_chimney_0` (-4000, 8300, 5600), `fx_steam_0` (-1600, 5150, 4000), `light_flood_0` (5000, 2980, -400), `light_flood_1` (-4600, 2980, 7300), `light_door` (3500, 2800, 2000).
 - Damaged holes the roofs, tears a hole in one silo with ore at its foot, hangs the belt and breaks windows; heavily damaged opens the roofs, tears that silo open (`fx_smoke_silo_1`), drops the conveyor and takes one floodlight.

@@ -29,7 +29,7 @@ pub const VEYRAN_FACTORY: Structure = Structure {
 /// The apron's top.
 const APRON: i32 = 100;
 
-/// Window glass: its own material, dark for now (lit later).
+/// Window glass: its own material, lit in the dusk presets.
 const GLASS: &str = "arch_glass";
 
 /// A flat quad in the plane x = `x` facing `out` (+1 or -1), corners as (z, y).
@@ -419,6 +419,10 @@ pub fn build(cx: &Ctx) -> Built {
         }
         for z in [gz0 + 150, zc - 450, zc + 550] {
             k += 1;
+            // The heavy break runs through the last window and would leave slivers of it: it is left out.
+            if cx.wear >= 2 && z == zc + 550 {
+                continue;
+            }
             let y = gh + 380;
             body.add(face_x(
                 x1 + 25,

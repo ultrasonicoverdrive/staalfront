@@ -1714,7 +1714,7 @@ fn the_veyran_factory_lane_is_clear() {
         pal: &f.pal,
         s: &VEYRAN_FACTORY,
     };
-    for state in [State::Finished, State::Damaged] {
+    for state in [State::Finished, State::Damaged, State::Heavy] {
         let (body, _) = level(&set, state, Lod(0));
         for t in &body.tris {
             let middle: [i32; 3] =

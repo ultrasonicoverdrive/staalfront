@@ -273,7 +273,9 @@ pub fn window_panes() -> String {
             states::State::Heavy,
         ] {
             let (body, _) = states::level(&set, state, crate::kit::Lod(0));
-            let panes = pane_boxes(&body, pal.mat("arch_glass"));
+            let mut panes = pane_boxes(&body, pal.mat("arch_glass"));
+            // Flat glass (skylights) is left out: only upright faces light (`sf_render::windows`).
+            panes.retain(|(lo, hi)| lo[1] != hi[1]);
             if panes.is_empty() {
                 continue;
             }
