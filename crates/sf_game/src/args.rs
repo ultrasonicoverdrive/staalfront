@@ -1091,7 +1091,9 @@ mod tests {
         );
         assert!(game.role_models);
         assert!(!game.landmarks && !parse(Preset::Game, "--menu start").landmarks);
-        assert!(parse(Preset::Game, "--sandbox").landmarks && parse(Preset::Game, "--crowd").landmarks);
+        assert!(
+            parse(Preset::Game, "--sandbox").landmarks && parse(Preset::Game, "--crowd").landmarks
+        );
         let demo = parse(Preset::Demo, "");
         assert_eq!(
             (demo.scene, demo.units, demo.models.as_deref()),

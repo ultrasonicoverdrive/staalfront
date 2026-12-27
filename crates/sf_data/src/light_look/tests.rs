@@ -220,7 +220,7 @@ fn the_cycle_visits_every_preset_and_comes_back() {
     let look = LightLook::embedded();
     let mut name = "day";
     let mut seen = vec![name];
-    for _ in 0..7 {
+    for _ in 0..8 {
         name = look.next_name(name);
         seen.push(name);
     }
@@ -233,6 +233,7 @@ fn the_cycle_visits_every_preset_and_comes_back() {
             "clear_day",
             "low_dusk",
             "grey_day",
+            "menu_dusk",
             "neutral",
             "day"
         ]

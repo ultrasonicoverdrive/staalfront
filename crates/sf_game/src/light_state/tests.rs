@@ -41,7 +41,7 @@ fn the_lighting_handed_to_the_renderer_is_the_preset() {
 fn the_cycle_visits_every_preset_and_comes_back() {
     let mut l = embedded(None);
     let mut seen = vec![l.name().to_owned()];
-    for _ in 0..7 {
+    for _ in 0..8 {
         l.cycle();
         seen.push(l.name().to_owned());
     }
@@ -51,6 +51,7 @@ fn the_cycle_visits_every_preset_and_comes_back() {
             "clear_day",
             "low_dusk",
             "grey_day",
+            "menu_dusk",
             "neutral",
             "day",
             "overcast",

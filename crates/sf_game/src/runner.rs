@@ -1688,7 +1688,9 @@ impl Runner {
     /// scenery). None in a session that opened on the start menu (`Options::landmarks`). A world with vision rules has none (WP8.3): they would stand out of the shroud. Nor has a match
     /// shown without its fog (`--reveal`).
     fn scene_markers(&self) -> Vec<sf_render::scene::SceneObject> {
-        if !self.options.landmarks || self.snap.fog_version().is_some() || self.snap.watching().is_none()
+        if !self.options.landmarks
+            || self.snap.fog_version().is_some()
+            || self.snap.watching().is_none()
         {
             return Vec::new();
         }

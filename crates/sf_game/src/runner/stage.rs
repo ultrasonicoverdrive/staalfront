@@ -245,6 +245,9 @@ mod tests {
         let lod = sf_render::TerrainConfig::embedded().lod;
         let r = Runner::launch(o, lod, None, Arc::new(AtomicBool::new(false))).expect("a runner");
         assert!(!r.stage.shown && !r.stage.enabled);
-        assert!(!r.scene_markers().is_empty(), "a dev run keeps its landmarks");
+        assert!(
+            !r.scene_markers().is_empty(),
+            "a dev run keeps its landmarks"
+        );
     }
 }
