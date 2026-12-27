@@ -423,6 +423,8 @@ pub struct DeckKit {
     pub mud_m: f32,
     pub torn_m: f32,
     pub soft_m: f32,
+    /// How dark the wheel tracks along the deck are (0 none), half as dark away from its ends on land.
+    pub rut_dark: f32,
 }
 
 impl DeckLook {
@@ -449,6 +451,7 @@ impl DeckLook {
             ("kit.mud_m", self.kit.mud_m, 0.3, 1.9),
             ("kit.torn_m", self.kit.torn_m, 0.0, 1.0),
             ("kit.soft_m", self.kit.soft_m, 0.02, 1.0),
+            ("kit.rut_dark", self.kit.rut_dark, 0.0, 0.8),
             // The ground knows of a bridge half a cell away.
             (
                 "kit.mud_m + torn_m",

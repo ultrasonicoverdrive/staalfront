@@ -847,8 +847,11 @@ impl Runner {
             &map,
             terrain_water_look(&options, options.splat && !options.terrain_photo).as_ref(),
             &mut instancer,
+            &dressing.ditches,
             sf_engine::AssetRoot::resolve().root(),
         );
+        // The deck of a bridge over a dry ditch crosses it; the simulation has its own heights.
+        let map = bridges.level(map, &dressing.ditches);
         lap("the bed of the water and the bridges", laying);
         bridges.update(&snap);
         // Waits for the list, made meanwhile on a thread of its own.

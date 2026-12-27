@@ -1251,6 +1251,12 @@ fn lay_deck(under: Surface, deck: Deck, p: vec2<f32>, px: f32, fade: f32, dpx: v
         dirty = params.deck_wear.w * smoothstep(0.3, 0.7, drag) * min(band + near_land, 1.0);
         // Without a road there is no colour of its mud.
         c = c * mix(one, max(params.lane_mud.rgb, vec3<f32>(0.4)), dirty);
+        // Wheel tracks along the deck (under the kit): a pair in every other lane, ragged, darker near the ends on land.
+        let across = (fract(place.x / (2.0 * LANE_M)) - 0.5) * 2.0 * LANE_M;
+        let track = 1.0 - smoothstep(0.0, params.lane_band.z + px,
+            abs(abs(across) - params.lane_band.x) - params.lane_band.y);
+        let ends = 1.0 - smoothstep(0.0, FAR_OFF, deck.land);
+        c = c * (1.0 - params.deck_foot.w * track * (0.5 + 0.5 * ends) * (0.6 + 0.4 * drag));
         rough = rough * mix(1.0, params.deck_worn.w, band);
         slope = slope * (1.0 - 0.4 * band);
         // Damp along the sides, and the beam stands over the planks: they are dark at its foot.
