@@ -337,6 +337,11 @@ fn write_command(h: &mut Fnv1a64, c: &Command) {
             h.write_u32(structure.index());
             h.write_u32(structure.generation());
         }
+        Command::CancelStructure { structure } => {
+            h.write_u8(19);
+            h.write_u32(structure.index());
+            h.write_u32(structure.generation());
+        }
         Command::Order { ids, order, queued } => {
             h.write_u8(8);
             h.write_u64(len64(ids.len()));

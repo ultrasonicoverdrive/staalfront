@@ -2415,7 +2415,8 @@ impl World {
             | Command::SetRally { .. }
             | Command::SetRepeat { .. }
             | Command::Repair { .. }
-            | Command::Sell { .. } => false,
+            | Command::Sell { .. }
+            | Command::CancelStructure { .. } => false,
             Command::Despawn { id } => self.despawn(id),
             Command::Order { ids, order, queued } => {
                 let (pos_min, pos_max) = self.pos_range();

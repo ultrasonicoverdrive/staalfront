@@ -496,6 +496,101 @@ fn a_structure_under_construction_or_being_sold_cannot_be_repaired_or_sold() {
     assert!(!w.is_repairing(plant));
 }
 
+fn start_hut(w: &mut World) -> EntityId {
+    send(
+        w,
+        P0,
+        Command::BuildStructure {
+            kind: HUT,
+            cell: Cell::new(12, 12),
+        },
+    );
+    w.occupant_at(Cell::new(12, 12)).unwrap()
+}
+
+fn cancel(w: &mut World, player: PlayerId, structure: EntityId) {
+    send(w, player, Command::CancelStructure { structure });
+}
+
+fn assert_hut_gone(w: &World, hut: EntityId) {
+    assert!(w.construction_of(hut).is_none());
+    assert!(w.live_index(hut).is_none());
+    for cell in [(12, 12), (13, 12), (12, 13), (13, 13)] {
+        assert_eq!(w.occupant_at(Cell::new(cell.0, cell.1)), None);
+    }
+}
+
+#[test]
+fn cancelling_a_part_paid_structure_gives_back_exactly_what_was_paid() {
+    let mut w = world();
+    place(&mut w, P0, ANCHOR, (4, 4));
+    // The plant keeps the power up, so the hut advances every tick.
+    place(&mut w, P0, PLANT, (10, 20));
+    let hut = start_hut(&mut w);
+    for _ in 0..7 {
+        w.step();
+    }
+    // 7 of 20 ticks of a 97-credit hut: 97 * 7 / 20.
+    assert_eq!(w.credits(P0), 5000 - 33);
+    assert_eq!(w.credits_spent(P0), 33);
+    // The step of the command pays one more tick (38 in all) before the command runs.
+    cancel(&mut w, P0, hut);
+    assert_eq!(w.credits(P0), 5000);
+    assert_eq!(w.credits_spent(P0), 0);
+    assert_eq!(w.credits(P1), 5000);
+    assert!(w.repair_rejections().is_empty());
+    assert_hut_gone(&w, hut);
+    // The cells can be built on again.
+    let again = start_hut(&mut w);
+    assert!(w.construction_of(again).is_some());
+}
+
+#[test]
+fn a_structure_is_placed_without_money_and_cancelling_it_gives_nothing() {
+    let mut w = world_with(Some(RULES), 0);
+    place(&mut w, P0, ANCHOR, (4, 4));
+    let hut = start_hut(&mut w);
+    w.step();
+    assert!(w.is_stalled(hut));
+    cancel(&mut w, P0, hut);
+    assert_eq!(w.credits(P0), 0);
+    assert_eq!(w.credits_spent(P0), 0);
+    assert!(!w.is_stalled(hut));
+    assert_hut_gone(&w, hut);
+}
+
+#[test]
+fn only_an_own_structure_under_construction_can_be_cancelled() {
+    let mut w = world();
+    place(&mut w, P0, ANCHOR, (4, 4));
+    let plant = place(&mut w, P0, PLANT, (10, 20));
+    cancel(&mut w, P0, plant);
+    assert_eq!(last_refusal(&w), Some(RepairError::NotUnderConstruction));
+    assert!(w.stands(plant));
+    let hut = start_hut(&mut w);
+    cancel(&mut w, P1, hut);
+    assert_eq!(last_refusal(&w), Some(RepairError::NotYours));
+    assert!(w.construction_of(hut).is_some());
+    set_hp(&mut w, hut, 0);
+    cancel(&mut w, P0, hut);
+    assert_eq!(last_refusal(&w), Some(RepairError::NotStanding));
+    send(
+        &mut w,
+        P0,
+        Command::SpawnUnit {
+            kind: RIFLE,
+            pos: sf_math::Vec2::new(Fx::from_int(30), Fx::from_int(30)),
+            owner: P0,
+        },
+    );
+    let unit = EntityId::new(3, 0);
+    assert!(w.live_index(unit).is_some());
+    cancel(&mut w, P0, unit);
+    assert_eq!(last_refusal(&w), Some(RepairError::NoSuchStructure));
+    cancel(&mut w, P0, EntityId::new(500, 0));
+    assert_eq!(last_refusal(&w), Some(RepairError::NoSuchStructure));
+}
+
 #[test]
 fn a_world_without_the_rules_ignores_both_commands() {
     let mut w = world_with(None, 5000);

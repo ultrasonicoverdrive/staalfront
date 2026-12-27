@@ -888,6 +888,7 @@ pub(crate) fn command_tag(c: &Command) -> u8 {
         Command::Despawn { .. } => 15,
         Command::SetWanderArea { .. } => 16,
         Command::MoveTo { .. } => 17,
+        Command::CancelStructure { .. } => 18,
     }
 }
 
@@ -932,7 +933,9 @@ pub fn write_command(w: &mut ByteWriter, c: &Command) -> Result<(), ByteError> {
             put_id(w, *structure);
             w.bool(*on);
         }
-        Command::Sell { structure } => put_id(w, *structure),
+        Command::Sell { structure } | Command::CancelStructure { structure } => {
+            put_id(w, *structure);
+        }
         Command::Order { ids, order, queued } => {
             put_ids(w, ids)?;
             put_order(w, *order);
@@ -1033,6 +1036,9 @@ pub fn read_command(r: &mut ByteReader<'_>) -> Result<Command, SaveError> {
         17 => Command::MoveTo {
             ids: get_ids(r)?,
             target: get_vec2(r)?,
+        },
+        18 => Command::CancelStructure {
+            structure: get_id(r)?,
         },
         _ => return Err(SaveError::Corrupt("unknown command")),
     })

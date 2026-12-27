@@ -131,7 +131,7 @@ entity, 6 scatter, 7 hold, 8 pursue, and since WP11.14k 9 attack-ground with its
 index `u32`, its aim point and its edge `Fx`; see *WP11.14k: force fire* below). Command tags: 0 `Spawn`, 1 `Place`, 2 `SpawnUnit`, 3
 `PlaceStructure`, 4 `BuildStructure`, 5 `QueueUnit`, 6 `CancelUnit`, 7 `SetRally`, 8 `SetRepeat`, 9
 `Repair`, 10 `Sell`, 11 `Order`, 12 `Stop`, 13 `AimTurret`, 14 `TakeOre`, 15 `Despawn`, 16
-`SetWanderArea`, 17 `MoveTo`; the fields follow in declaration order. The binary command encoding
+`SetWanderArea`, 17 `MoveTo`, 18 `CancelStructure` (WP6.12); the fields follow in declaration order. The binary command encoding
 (`save::write_command` / `read_command`) is public: the replay of WP13.2 and the command log of
 WP13.1e use it. All tags are pinned by `command_tags_are_pinned` and `the_header_is_pinned`.
 

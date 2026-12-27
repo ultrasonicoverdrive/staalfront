@@ -1,7 +1,8 @@
 //! The repair and sell modes of the sidebar (WP6.6, `docs/rules/repair_sell.md`, `sidebar.md`,
 //! `cursor.md`). Presentation only: the modes are what the player has switched on in the sidebar; a
 //! left click on one of the player's structures in a mode turns into [`Command::Repair`] or
-//! [`Command::Sell`], and the simulation checks it again at its tick. Nothing here decides a rule:
+//! [`Command::Sell`] (or [`Command::CancelStructure`] on one that is still going up), and the
+//! simulation checks it again at its tick. Nothing here decides a rule:
 //! the choices below (a structure at full health is not offered a repair, a structure being sold
 //! gets nothing) only keep the cursor and the click from promising what the simulation would refuse.
 //!
@@ -54,11 +55,13 @@ pub enum Target {
     StopRepair,
     /// Sell it.
     Sell,
+    /// Cancel it: it is still under construction (WP6.12).
+    Cancel,
 }
 
 /// What a click on `entity` does in `mode` for `player`, read from the snapshot. Anything that is not
-/// a structure of the player's, a structure under construction, one that is being sold and one at 0
-/// hit points is [`Target::Nothing`]; a repair is started on a structure that is hurt and stopped on
+/// a structure of the player's, one that is being sold and one at 0 hit points is
+/// [`Target::Nothing`]; a structure under construction is only offered a cancel, in sell mode; a repair is started on a structure that is hurt and stopped on
 /// one that is repairing; a sale is offered on every other structure.
 pub fn target(
     snap: &SimSnapshot,
@@ -73,11 +76,7 @@ pub fn target(
         return Target::Nothing;
     };
     let is_structure = snap.stats_of(id).is_some_and(|s| s.footprint.is_some());
-    if view.owner != player
-        || !is_structure
-        || snap.construction_of(id).is_some()
-        || snap.sale_of(id).is_some()
-    {
+    if view.owner != player || !is_structure || snap.sale_of(id).is_some() {
         return Target::Nothing;
     }
     let max = snap.max_hp(&view);
@@ -85,6 +84,12 @@ pub fn target(
     // (the simulation refuses it too). One that cannot be damaged has `max` 0 and stands.
     if view.hp == 0 && max > 0 {
         return Target::Nothing;
+    }
+    if snap.construction_of(id).is_some() {
+        return match mode {
+            ToolMode::Sell => Target::Cancel,
+            ToolMode::Repair => Target::Nothing,
+        };
     }
     match mode {
         ToolMode::Sell => Target::Sell,
@@ -133,6 +138,7 @@ pub fn click(
             on: false,
         }),
         Target::Sell => Some(Command::Sell { structure }),
+        Target::Cancel => Some(Command::CancelStructure { structure }),
     }
 }
 
