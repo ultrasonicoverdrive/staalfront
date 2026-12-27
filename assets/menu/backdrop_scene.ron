@@ -1,0 +1,50 @@
+// The staged scene behind the start menu (WP11.17d, docs/rules/menus.md "The backdrop"): a Meridian base by the
+// river of the map m2 at dusk. A picture, not a match to play: it is run to the hold tick of menu_backdrop.ron and
+// stands there. The one Veyran construction centre far off is there because a match needs two players.
+(
+    name: "menu_backdrop",
+    map: "m2",
+    seed: 458758,
+    players: [
+        (
+            id: 0,
+            faction: Meridian,
+            credits: 0,
+            objects: [
+                (role: "construction_center", cell: (43, 41)),
+                (role: "vehicle_factory", cell: (39, 43)),
+                (role: "radar", cell: (39, 39)),
+                (role: "barracks", cell: (46, 49)),
+                (role: "power_plant", cell: (35, 49)),
+                (role: "ore_silo", cell: (49, 43)),
+                (role: "defence_tower", cell: (49, 39)),
+                (role: "light_tank", cell: (39, 47)),
+                (role: "heavy_tank", cell: (42, 47)),
+                (role: "repair_truck", cell: (41, 49)),
+                (role: "light_transport", cell: (45, 47)),
+                (role: "harvester", cell: (37, 46)),
+                (role: "light_transport", cell: (38, 50)),
+                (role: "light_tank", cell: (45, 50)),
+                (role: "engineer", cell: (40, 47)),
+                (role: "engineer", cell: (43, 46)),
+                (role: "engineer", cell: (40, 49)),
+                (role: "rifleman", cell: (44, 48)),
+                (role: "rifleman", cell: (44, 49)),
+                (role: "rifleman", cell: (38, 48)),
+                (role: "rifleman", cell: (47, 47)),
+                (role: "rifleman", cell: (48, 47)),
+                (role: "rifleman", cell: (43, 51)),
+                (role: "rifleman", cell: (36, 48)),
+            ],
+        ),
+        (
+            id: 1,
+            faction: Veyran,
+            credits: 0,
+            objects: [
+                (role: "construction_center", cell: (96, 98)),
+            ],
+        ),
+    ],
+    props: Some("props_menu.ron"),
+)

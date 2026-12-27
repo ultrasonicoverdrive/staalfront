@@ -74,6 +74,10 @@ pub struct Options {
     /// Placeholder wanderers: the crowd of the crowd scene, extra ones on top
     /// of the sandbox (none by default).
     pub units: u32,
+    /// Whether a world without fog shows the development landmarks (`sf_render::scene::world_markers`: a grid of
+    /// coloured pillars and a few blocks). Not in a session that opens on the start menu, so nothing chosen there
+    /// shows them; every run that names its scene keeps them.
+    pub landmarks: bool,
     /// Model pack name for the crowd scene, `None` = placeholder shapes only.
     pub models: Option<String>,
     /// Draw the roles of the unit definitions with their glTF models
@@ -297,6 +301,7 @@ impl Options {
             preset,
             scene: if demo { Scene::Crowd } else { Scene::Sandbox },
             units: if demo { DEMO_UNITS } else { 0 },
+            landmarks: true,
             models: demo.then(|| DEMO_PACK.to_owned()),
             role_models: true,
             map_dir: None,
@@ -850,6 +855,7 @@ impl Options {
             Some(preset) => !demo && preset == crate::menu::Preset::Start,
             None => plain,
         };
+        o.landmarks = !o.menu;
         if bench {
             o.bench = Some(BenchOptions {
                 seconds: bench_seconds,
@@ -1084,6 +1090,10 @@ mod tests {
             (Scene::Sandbox, 0, None)
         );
         assert!(game.role_models);
+        assert!(!game.landmarks && !parse(Preset::Game, "--menu start").landmarks);
+        assert!(
+            parse(Preset::Game, "--sandbox").landmarks && parse(Preset::Game, "--crowd").landmarks
+        );
         let demo = parse(Preset::Demo, "");
         assert_eq!(
             (demo.scene, demo.units, demo.models.as_deref()),
