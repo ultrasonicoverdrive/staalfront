@@ -22,7 +22,7 @@ use crate::grade_look::GradeLook;
 pub const EMBEDDED_LIGHT_LOOK: &str = include_str!("../../../assets/config/light_look.ron");
 
 /// One light. Linear RGB colours; the numbers of the `neutral` preset are the engine's own default.
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LightParams {
     /// The direction the sun's light travels in (from the sun into the scene), not normalised; each
@@ -43,6 +43,24 @@ pub struct LightParams {
     /// The glow of lit window panes in this light (WP11.11r); absent = the panes stay dark glass.
     #[serde(default)]
     pub windows: Option<WindowGlow>,
+}
+
+/// Written like the derived one, but without `windows` when there are none: the icon pictures hash this text
+/// of their light (`sf_data::pictures::light_text`), and a light without lit windows is the same light as before.
+impl std::fmt::Debug for LightParams {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut s = f.debug_struct("LightParams");
+        s.field("sun_direction", &self.sun_direction)
+            .field("sun_color", &self.sun_color)
+            .field("sky", &self.sky)
+            .field("ground", &self.ground)
+            .field("team_saturation", &self.team_saturation)
+            .field("team_value", &self.team_value);
+        if let Some(windows) = &self.windows {
+            s.field("windows", windows);
+        }
+        s.finish()
+    }
 }
 
 /// Lit window panes (`docs/rules/light_look.md`, "Windows").
