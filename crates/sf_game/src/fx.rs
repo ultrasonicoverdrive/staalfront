@@ -378,6 +378,9 @@ impl Tables {
 
 /// The effects of the game. See the module documentation.
 pub struct FxPlayer {
+    /// Seconds added to the match clock of what is a function of time (idle smoke, lamps, fires): a scene whose sim
+    /// is held (the menu's backdrop, WP11.17d) still moves. `0` in every game.
+    held_seconds: f64,
     tables: Tables,
     pool: ParticlePool,
     /// Events taken from the sim thread whose tick the picture has not reached.
@@ -432,6 +435,16 @@ pub struct FxPlayer {
 }
 
 impl FxPlayer {
+    #[cfg(test)]
+    pub(crate) fn held_seconds(&self) -> f64 {
+        self.held_seconds
+    }
+
+    /// The clock of a held scene (`held_seconds`).
+    pub fn set_held_seconds(&mut self, seconds: f64) {
+        self.held_seconds = seconds;
+    }
+
     /// The shipped `effects.ron` against the shipped definitions.
     pub fn embedded() -> FxPlayer {
         FxPlayer::new(Effects::embedded(), &UnitDefs::embedded())
@@ -467,6 +480,7 @@ impl FxPlayer {
         let damage_puffs = [puffs_of(false), puffs_of(true)];
         let l = &tables.effects.limits;
         Ok(FxPlayer {
+            held_seconds: 0.0,
             pool: ParticlePool::new(l),
             pending: Vec::with_capacity(crate::fx_events::FX_QUEUE_CAP),
             ready: Vec::with_capacity(crate::fx_events::FX_QUEUE_CAP),
@@ -709,7 +723,7 @@ impl FxPlayer {
             // The picture is between the state before the last tick and the one after it.
             let ticks = snap.tick().0 as f64 - 1.0 + f64::from(f.alpha.clamp(0.0, 1.0));
             book.fires
-                .begin(ticks / f64::from(sf_math::TICKS_PER_SECOND));
+                .begin(ticks / f64::from(sf_math::TICKS_PER_SECOND) + self.held_seconds);
         }
         self.release(snap, ground, anchors, scene, f.alpha, band);
         if self.sprites.is_some() {

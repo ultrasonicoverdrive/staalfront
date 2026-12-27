@@ -6,6 +6,7 @@
 
 use sf_ui::{Anchor, Color, Cut, Rect, Ui, UiInput};
 
+use crate::backdrop::Backdrop;
 use crate::hud_material::fill_bar;
 use crate::map_list::MapPreview;
 use crate::menu::{Fit, Item, Kind, Menu, Model, Progress, Row};
@@ -612,14 +613,57 @@ fn draw_progress(ui: &mut Ui, bar: &LoadingBar, rect: Rect, p: Progress) {
 /// Draws `model` on `ui` and returns the button that was clicked this frame, if one was. The caller
 /// has already given the UI the real pointer input (the game's panels were built blind).
 pub fn frame(ui: &mut Ui, model: &Model, look: &MenuLook) -> Option<Item> {
+    frame_over(ui, model, look, None)
+}
+
+/// The dim behind a menu. Over the backdrop (WP11.17d) it is light, with a darker fade from the side the menu stands on.
+fn shade(ui: &mut Ui, look: &MenuLook, backdrop: Option<&Backdrop>) {
+    let screen = ui.screen();
+    let Some(b) = backdrop else {
+        ui.fill(screen, color(look.dim));
+        return;
+    };
+    let m = &b.menu;
+    ui.fill(screen, color(m.dim));
+    const STRIPS: u16 = 64;
+    let width = (screen.w * m.fade_width).floor();
+    for i in 0..STRIPS {
+        let edge = |i: u16| screen.x + (width * f32::from(i) / f32::from(STRIPS)).round();
+        // Smooth from full at the edge to nothing: no visible step at either end.
+        let t = 1.0 - (f32::from(i) + 0.5) / f32::from(STRIPS);
+        let alpha = (f32::from(m.fade.3) * t * t * (3.0 - 2.0 * t)).round() as u8;
+        let strip = Rect::new(edge(i), screen.y, edge(i + 1) - edge(i), screen.h);
+        ui.fill(strip, color((m.fade.0, m.fade.1, m.fade.2, alpha)));
+    }
+}
+
+/// Puts the column of a list of buttons `left` from the window's left edge instead of in the middle.
+fn move_left(lay: &mut Layout, left: f32) {
+    let dx = (left - lay.panel.x).min(0.0).round();
+    lay.panel.x += dx;
+    lay.title.x += dx;
+    for r in lay.buttons.iter_mut().chain(&mut lay.notice) {
+        r.x += dx;
+    }
+}
+
+fn frame_over(
+    ui: &mut Ui,
+    model: &Model,
+    look: &MenuLook,
+    backdrop: Option<&Backdrop>,
+) -> Option<Item> {
     let screen = ui.screen();
     let scale = ui.scale();
     let measure = |t: &str| ui.measure(t).0;
-    let lay = layout(model, look, screen, scale, &measure);
+    let mut lay = layout(model, look, screen, scale, &measure);
+    if let Some(b) = backdrop {
+        move_left(&mut lay, screen.x + px(b.menu.left_px, scale));
+    }
     let mut clicked = None;
 
     // The window behind: dimmed, and nothing in it is the game's.
-    ui.fill(screen, color(look.dim));
+    shade(ui, look, backdrop);
     ui.block_rect(screen);
     ui.panel_rect(lay.panel);
 
@@ -791,7 +835,7 @@ pub fn finish_frame(ui: &mut Ui, real: UiInput, menu: Option<&Menu>) -> Option<I
         let look = menu.look();
         let fit = fit(ui.screen(), ui.scale(), look);
         if let Some(model) = menu.model(fit) {
-            clicked = frame(ui, &model, look);
+            clicked = frame_over(ui, &model, look, menu.backdrop_front());
         }
     }
     ui.end_frame();

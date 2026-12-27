@@ -113,6 +113,7 @@ pub mod alerts;
 pub mod anim_book;
 pub mod announce;
 pub mod args;
+pub mod backdrop;
 pub mod bench;
 pub mod bench_scene;
 pub mod bridge_view;
@@ -317,8 +318,7 @@ pub fn run(preset: Preset) -> i32 {
     let scene = {
         let failed = failed.clone();
         move || {
-            let map = runner::make_map(&options)?;
-            let mut app = runner::Runner::new(options, map, lod, pack, failed)?;
+            let mut app = runner::Runner::launch(options, lod, pack, failed)?;
             app.set_settings(loaded.settings, settings::Store::new(settings_path));
             Ok(app)
         }

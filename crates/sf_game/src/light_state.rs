@@ -29,10 +29,24 @@ impl LightState {
         Ok(Self { look, name })
     }
 
+    /// The shipped presets with a staged light in force (the start menu's backdrop, WP11.17d).
+    pub fn staged(name: &str) -> Result<Self, String> {
+        let look = LightLook::embedded();
+        if look.staged_preset(name).is_none() {
+            return Err(format!("no staged light \"{name}\" in light_look.ron"));
+        }
+        Ok(Self {
+            look,
+            name: name.to_owned(),
+        })
+    }
+
+    fn find<'a>(look: &'a LightLook, name: &str) -> Option<&'a sf_data::light_look::LightPreset> {
+        look.preset(name).or_else(|| look.staged_preset(name))
+    }
+
     fn preset(&self) -> &sf_data::light_look::LightPreset {
-        self.look
-            .preset(&self.name)
-            .expect("the name is always one of the presets")
+        Self::find(&self.look, &self.name).expect("the name is always in the file")
     }
 
     /// The numbers in force.
@@ -82,7 +96,7 @@ impl LightState {
 
     /// Use the preset `name` if the file has it (a new match's light); `true` when the light changed.
     pub fn follow(&mut self, name: &str) -> bool {
-        if self.name == name || self.look.preset(name).is_none() {
+        if self.name == name || Self::find(&self.look, name).is_none() {
             return false;
         }
         self.name = name.to_owned();
@@ -99,7 +113,7 @@ impl LightState {
     pub fn reload(&mut self, text: &str, grades: &GradeLook) -> Result<(), String> {
         let look = LightLook::parse(text)?;
         look.check_grades(grades)?;
-        if look.preset(&self.name).is_none() {
+        if Self::find(&look, &self.name).is_none() {
             self.name = look.active.clone();
         }
         self.look = look;
