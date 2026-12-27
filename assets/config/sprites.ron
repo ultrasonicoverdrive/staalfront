@@ -60,13 +60,14 @@
 
     lights: (
         // At most this many light quads in one frame, and of them at most `max_flame_lights` from steady fires. The
-        // quads cover at most `max_light_screens` screens together: a light costs what it covers.
+        // quads of flashes and fires cover at most `max_light_screens` screens together: a light costs what it covers.
+        // The lamps of working buildings come on top of that, up to `working.max_lamp_screens`.
         max_lights: 64,
         max_flame_lights: 8,
         max_light_screens: 0.5,
     ),
 
-    // The two smokes: `colour` (sRGB bytes) is multiplied into the entry, `opacity` (0.05 to 1) into colour and cover
+    // The smokes and the steam: `colour` (sRGB bytes) is multiplied into the entry, `opacity` (0.05 to 1) into colour and cover
     // alike. The start values are those of `smoke_muzzle` and `damage_smoke` in effects.ron.
     smoke: (
         grey:  (colour: (150, 150, 150), opacity: 0.4),
@@ -346,7 +347,8 @@
 
     // Finished, living buildings in sight (WP11.12v), from the anchors of their models: smoke out of `fx_chimney*`,
     // steam out of `fx_steam*`, a steady lamp at `light_door*` and `light_flood*`. The pieces are let go as a fire's
-    // and share its fill, and are the first to go. The lamps take only the light slots that flashes and fires leave.
+    // and get only the fill of the standing fires that everything burning leaves; the glows of the lamps go last of them.
+    // The lamps take only the light slots that flashes and fires leave; the lamps that get a light get the glow.
     working: (
         max_anchors: 4,
         // The small soft disc at a lamp's head. Its `glow_opacity` and the ground light are both times the `flash`

@@ -25,8 +25,6 @@ const MOST: usize = 2 * SPRITE_CAPACITY;
 const MOST_FIRES: usize = SPRITE_CAPACITY / 2;
 /// Steps of the worth in which the area is added up.
 const BINS: usize = 64;
-/// What a working building gives off goes before anything that burns: its pieces have the worths from here on.
-const IDLE_FROM: f32 = 0.6;
 
 /// What a finished building gives off (WP11.12v).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -140,8 +138,11 @@ pub(in crate::fx) struct Fires {
     /// Of this frame only: the first flame of each fire, and the rest.
     firsts: Vec<Piece>,
     standing: Vec<Piece>,
+    /// Of this frame only: what working buildings give off. It gets only the fill that all the above leaves.
+    idle_pieces: Vec<Piece>,
     glows: Vec<FxLight>,
-    scored: Vec<(f32, FxLight)>,
+    /// Scores of the lights and their places in their list, nearest to the middle of the screen first.
+    scored: Vec<(f32, u16)>,
     out: Vec<SpriteInstance>,
     /// Of `out`: worth and pixels.
     of: Vec<(f32, f32)>,
@@ -158,7 +159,9 @@ pub(in crate::fx) struct Fires {
     /// The glow at a lamp's head: its entry, and its size at a door and at a flood lamp.
     glow: (u8, [Head; 2]),
     lamp_glows: Vec<FxLight>,
-    lamp_scored: Vec<(f32, FxLight)>,
+    /// Of each of `lamp_glows`: its place, and whether it is a door (0) or a flood lamp (1).
+    lamp_heads: Vec<(Vec3, usize)>,
+    lamp_scored: Vec<(f32, u16)>,
     lamp_lit: Vec<FxLight>,
 }
 
@@ -260,8 +263,9 @@ impl Fires {
             lamps: [lamp(&w.door), lamp(&w.flood)],
             max_lamps: w.max_lamps as usize,
             max_lamp_screens: w.max_lamp_screens,
-            lamp_glows: Vec::with_capacity(LIVE_LIGHTS),
-            lamp_scored: Vec::with_capacity(LIVE_LIGHTS),
+            lamp_glows: Vec::with_capacity(MOST_FIRES),
+            lamp_heads: Vec::with_capacity(MOST_FIRES),
+            lamp_scored: Vec::with_capacity(MOST_FIRES),
             lamp_lit: Vec::with_capacity(LIVE_LIGHTS),
             fires: [
                 fire(&f.damage_vehicle)?,
@@ -283,10 +287,11 @@ impl Fires {
             loose: Vec::with_capacity(SPRITE_CAPACITY),
             firsts: Vec::with_capacity(MOST_FIRES),
             standing: Vec::with_capacity(MOST),
+            idle_pieces: Vec::with_capacity(MOST),
             glows: Vec::with_capacity(LIVE_LIGHTS),
             scored: Vec::with_capacity(LIVE_LIGHTS),
-            out: Vec::with_capacity(MOST_FIRES + MOST + SPRITE_CAPACITY),
-            of: Vec::with_capacity(MOST_FIRES + MOST + SPRITE_CAPACITY),
+            out: Vec::with_capacity(MOST_FIRES + 2 * MOST + SPRITE_CAPACITY),
+            of: Vec::with_capacity(MOST_FIRES + 2 * MOST + SPRITE_CAPACITY),
             px: 0.0,
             lit: Vec::with_capacity(LIVE_LIGHTS),
             lit_screens: 0.0,
@@ -304,6 +309,8 @@ impl Fires {
         self.loose.capacity()
             + self.firsts.capacity()
             + self.standing.capacity()
+            + self.idle_pieces.capacity()
+            + self.lamp_heads.capacity()
             + self.glows.capacity()
             + self.scored.capacity()
             + self.out.capacity()
@@ -321,30 +328,24 @@ impl Fires {
             Idle::Steam => self.idle[1],
             Idle::Vent => self.idle[2],
             Idle::Door | Idle::Flood => {
-                if self.lamp_glows.len() < LIVE_LIGHTS {
+                if self.lamp_glows.len() < MOST_FIRES {
                     let which = usize::from(kind == Idle::Flood);
                     let mut l = self.lamps[which];
                     l.pos_radius[..3].copy_from_slice(&at.to_array());
                     self.lamp_glows.push(l);
-                    if self.firsts.len() < MOST_FIRES && self.lamp_glows.len() <= self.max_lamps {
-                        self.firsts.push(self.glow_at(at, which));
-                    }
+                    self.lamp_heads.push((at, which));
                 }
                 return;
             }
         };
-        let from = self.standing.len();
         give(
             &g,
             (seed, 20 + 16 * kind as usize + nth),
             (at, 0.0, 1.0, Vec3::ZERO),
             (f64::NEG_INFINITY, self.now),
             &|_| (1.0, 1.0),
-            &mut self.standing,
+            &mut self.idle_pieces,
         );
-        for p in &mut self.standing[from..] {
-            p.worth = IDLE_FROM + (1.0 - IDLE_FROM) * p.worth;
-        }
     }
 
     /// The `flash` of the light preset in force.
@@ -362,6 +363,8 @@ impl Fires {
             .retain(|p| !back && now - p.born < f64::from(p.live.life));
         self.firsts.clear();
         self.standing.clear();
+        self.idle_pieces.clear();
+        self.lamp_heads.clear();
         self.glows.clear();
         self.lamp_glows.clear();
     }
@@ -568,10 +571,32 @@ impl Fires {
         eye: Option<Vec3>,
         v: &SpriteView,
     ) {
+        // The lamps have a budget of their own. Those that get a light get a glow, and it fades with it.
+        pick_lights(
+            &self.lamp_glows,
+            (&mut self.lamp_scored, &mut self.lamp_lit),
+            (self.max_lamps, self.max_lamp_screens),
+            v,
+        );
+        let next = self.lamp_scored.get(self.max_lamps).map_or(0.0, |s| s.0);
+        for &(score, i) in self.lamp_scored.iter().take(self.max_lamps) {
+            if self.idle_pieces.len() == MOST {
+                break;
+            }
+            let (at, which) = self.lamp_heads[usize::from(i)];
+            let mut glow = self.glow_at(at, which);
+            glow.live.opacity *= ((score - next) / LIGHT_SOFT).clamp(0.0, 1.0);
+            self.idle_pieces.push(glow);
+        }
         self.out.clear();
         self.of.clear();
         let wind = v.wind.map(|w| w * self.wind_times);
-        for p in self.firsts.iter().chain(&self.standing).chain(&self.loose) {
+        let burning = self.firsts.iter().chain(&self.standing).chain(&self.loose);
+        let mut fire_sprites = 0;
+        for (p, idle) in burning
+            .map(|p| (p, false))
+            .chain(self.idle_pieces.iter().map(|p| (p, true)))
+        {
             let mut live = p.live;
             let i = usize::from(live.entry);
             if !entries[i].loops {
@@ -588,22 +613,28 @@ impl Fires {
             if let Some((sprite, px)) = live.drawn(&entries[i], limits[i], share, eye, wind, v) {
                 self.out.push(sprite);
                 self.of.push((p.worth, px));
+                fire_sprites += usize::from(!idle);
             }
         }
         let screen = v.viewport[0] * v.viewport[1];
-        let most = most.min((self.share * SPRITE_CAPACITY as f32) as usize);
-        let line = self.line(self.share * fill * screen, most as f32);
+        let budget = self.share * fill * screen;
+        let mut left = most.min((self.share * SPRITE_CAPACITY as f32) as usize);
         self.px = 0.0;
-        let mut left = most;
-        for (s, (worth, px)) in self.out.iter_mut().zip(&self.of) {
-            let part = kept(line, *worth);
-            if part <= 0.0 || left == 0 {
-                s.anim[0] = -1.0;
-                continue;
+        // What burns first; what works gets what that leaves, by a line of its own.
+        for part_of in [0..fire_sprites, fire_sprites..self.out.len()] {
+            let line = self.line(&self.of[part_of.clone()], budget - self.px, left as f32);
+            for i in part_of {
+                let (worth, px) = self.of[i];
+                let s = &mut self.out[i];
+                let part = kept(line, worth);
+                if part <= 0.0 || left == 0 {
+                    s.anim[0] = -1.0;
+                    continue;
+                }
+                left -= 1;
+                s.pos_scale[3] *= part.sqrt();
+                self.px += px * part;
             }
-            left -= 1;
-            s.pos_scale[3] *= part.sqrt();
-            self.px += px * part;
         }
         self.out.retain(|s| s.anim[0] >= 0.0);
         self.lit_screens = pick_lights(
@@ -612,19 +643,12 @@ impl Fires {
             (self.max_lights, self.light_share * light),
             v,
         );
-        // The lamps have a budget of their own.
-        pick_lights(
-            &self.lamp_glows,
-            (&mut self.lamp_scored, &mut self.lamp_lit),
-            (self.max_lamps, self.max_lamp_screens),
-            v,
-        );
     }
 
     /// The line at which all that is kept covers `budget` pixels and is `most` pieces at most.
-    fn line(&self, budget: f32, most: f32) -> f32 {
+    fn line(&self, of: &[(f32, f32)], budget: f32, most: f32) -> f32 {
         let mut bins = [(0.0f32, 0.0f32); BINS];
-        for &(worth, px) in &self.of {
+        for &(worth, px) in of {
             let b = &mut bins[((worth * BINS as f32) as usize).min(BINS - 1)];
             *b = (b.0 + px, b.1 + 1.0);
         }
@@ -677,29 +701,29 @@ impl Fires {
 /// takes its place, and when they cover too much all of them are smaller.
 fn pick_lights(
     glows: &[FxLight],
-    (scored, lit): (&mut Vec<(f32, FxLight)>, &mut Vec<FxLight>),
+    (scored, lit): (&mut Vec<(f32, u16)>, &mut Vec<FxLight>),
     (most, screens): (usize, f32),
     v: &SpriteView,
 ) -> f32 {
     lit.clear();
     scored.clear();
     let mut total = 0.0;
-    for l in glows {
+    for (i, l) in glows.iter().enumerate() {
         let c = v.view_proj * Vec3::from_slice(&l.pos_radius[..3]).extend(1.0);
         if c.w > 0.05 {
             let score = 1.0 - (c.x.abs().max(c.y.abs()) / c.w) / 1.4;
             if score > 0.0 {
-                scored.push((score, *l));
+                scored.push((score, i as u16));
             }
         }
     }
-    scored.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
+    scored.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
     let next = scored.get(most).map_or(0.0, |s| s.0);
     let size = (v.viewport[0] as u32, v.viewport[1] as u32);
     let screen = v.viewport[0] * v.viewport[1];
-    for (score, l) in scored.iter().take(most) {
+    for &(score, i) in scored.iter().take(most) {
         let bright = ((score - next) / LIGHT_SOFT).clamp(0.0, 1.0) * v.weight;
-        let mut l = *l;
+        let mut l = glows[usize::from(i)];
         for c in &mut l.light[..3] {
             *c *= bright;
         }

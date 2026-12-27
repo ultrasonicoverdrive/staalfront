@@ -150,3 +150,135 @@ fn lamps_that_cover_too_much_are_smaller() {
     let (wide, tight) = (radius(4.0), radius(0.05));
     assert!(tight < 0.8 * wide, "{tight} {wide}");
 }
+
+/// Anchors by slot: a working building's points stand where `at` says, and a slot without one has none.
+struct BySlot(fn(u32) -> Option<[f32; 2]>, &'static str);
+
+impl Anchors for BySlot {
+    fn anchor(&self, slot: u32, prefix: &str, n: usize, _: f32) -> Option<[f32; 3]> {
+        if !prefix.starts_with(self.1) {
+            return None;
+        }
+        let [x, z] = (self.0)(slot)?;
+        Some([x + (n % 2) as f32, 0.0, z])
+    }
+}
+
+/// `plants` power plants; the first has `hp`.
+fn plants(plants: usize, hp: u32) -> SimSnapshot {
+    let mut items = vec![("power_plant", 3, 3, 500); plants];
+    items[0].3 = hp;
+    let (views, table) = damaged_views(&items);
+    SimSnapshot::of_views(views, table)
+}
+
+#[test]
+fn working_plants_take_nothing_from_a_burning_building() {
+    // The burning one (slot 0) has no anchors of work, so all it draws is its fire.
+    let others = BySlot(
+        |slot| (slot > 0).then_some([8.0 + (slot % 8) as f32, 10.0 + (slot / 8) as f32]),
+        "fx_",
+    );
+    let mut t = SpriteTable::embedded();
+    t.fill.max_fill_screens = 0.25;
+    let drawn = |many: usize| {
+        let mut p = player_of(&t);
+        let mut snap = plants(1 + many, 60);
+        for tick in 150..=200 {
+            snap.set_tick_for_test(tick);
+            p.frame_with(&snap, &FlatGround::default(), &others, &now());
+        }
+        p.sprites_and_lights().0.to_vec()
+    };
+    let (alone, crowd) = (drawn(0), drawn(30));
+    assert!(alone.len() > 5, "{}", alone.len());
+    assert!(crowd.len() > alone.len(), "nothing of the plants is drawn");
+    for s in &alone {
+        assert!(
+            crowd
+                .iter()
+                .any(|c| c.pos_scale == s.pos_scale && c.anim == s.anim),
+            "a piece of the fire is gone or smaller: {:?}",
+            s.pos_scale
+        );
+    }
+}
+
+#[test]
+fn the_glows_are_those_of_the_lamps_that_are_lit() {
+    // Slots 0 to 11 are off the screen, 12 to 15 on it, each one farther from its middle than the one before.
+    let lamps = BySlot(
+        |slot| Some([if slot < 12 { 300.0 } else { 0.0 }, 12.0]),
+        "light_flood",
+    );
+    let near = BySlot(
+        |slot| {
+            Some(match slot {
+                0..12 => [300.0, 12.0],
+                _ => [12.0 + 3.0 * (15 - slot) as f32, 12.0],
+            })
+        },
+        "light_flood",
+    );
+    let given = |anchors: &BySlot, max: u32| {
+        let mut t = roomy();
+        t.working.max_lamps = max;
+        let mut p = player_of(&t);
+        p.frame_with(&plants(16, 500), &FlatGround::default(), anchors, &now());
+        let mut lit: Vec<i32> = (p.sprites_and_lights().1.iter())
+            .map(|l| l.pos_radius[0].round() as i32)
+            .collect();
+        let mut glows: Vec<i32> = (of(&p, "dot").iter())
+            .map(|s| s.pos_scale[0].round() as i32)
+            .collect();
+        lit.sort_unstable();
+        glows.sort_unstable();
+        (lit, glows)
+    };
+    // The glow is drawn a step nearer to the eye than its lamp, along the view.
+    let (lit, glows) = given(&near, 2);
+    assert_eq!(lit, [12, 13]);
+    assert_eq!(glows.len(), 2);
+    assert!(
+        glows.iter().zip(&lit).all(|(g, l)| (g - l).abs() <= 1),
+        "{glows:?}"
+    );
+    // More lamps than `max_lamps` off the screen take no glow from those on it.
+    let (lit, glows) = given(&lamps, 8);
+    assert_eq!([lit.len(), glows.len()], [8, 8]);
+}
+
+/// Counts what is asked of the points of work. Nothing of the sprites is drawn at strategic zoom whatever is made, so
+/// the gate shows in that the buildings are not looked at.
+struct Asked(std::cell::Cell<u32>);
+
+impl Anchors for Asked {
+    fn anchor(&self, slot: u32, prefix: &str, n: usize, alpha: f32) -> Option<[f32; 3]> {
+        let work = ["fx_chimney", "fx_steam", "light_"];
+        if work.iter().any(|w| prefix.starts_with(w)) {
+            self.0.set(self.0.get() + 1);
+        }
+        TALL.anchor(slot, prefix, n, alpha)
+    }
+}
+
+#[test]
+fn nothing_works_at_strategic_zoom() {
+    let asked = |model_weight: f32| {
+        let mut p = player_of(&roomy());
+        let anchors = Asked(Default::default());
+        let f = FxFrame {
+            dt: 0.0,
+            ..super::tests::frame(model_weight, 200.0)
+        };
+        p.frame_with(
+            &world("power_plant", 500),
+            &FlatGround::default(),
+            &anchors,
+            &f,
+        );
+        anchors.0.get()
+    };
+    assert!(asked(1.0) > 0, "close: the buildings are looked at");
+    assert_eq!(asked(0.0), 0, "strategic");
+}
