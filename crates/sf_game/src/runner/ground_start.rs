@@ -70,6 +70,8 @@ pub(super) const MODEL_UPLOAD_PER_FRAME: std::time::Duration = std::time::Durati
 /// How far the start is. A runner without a window has nothing to wait for.
 pub(super) struct Start {
     pub(super) step: Step,
+    /// What a frame of [`Step::Models`] may spend: [`MODEL_UPLOAD_PER_FRAME`], a test sets another.
+    pub(super) model_budget: std::time::Duration,
     /// Why the ground will never be drawn.
     pub(super) error: Option<String>,
     /// Which first frames the trace has told: the menu, the scene behind it, the match.
@@ -87,6 +89,7 @@ impl Start {
     pub(super) fn done() -> Self {
         Self {
             step: Step::Done,
+            model_budget: MODEL_UPLOAD_PER_FRAME,
             error: None,
             told: [false; 3],
             ground: None,

@@ -5404,7 +5404,7 @@ impl Runner {
                 let budget = if wait {
                     Duration::MAX
                 } else {
-                    ground_start::MODEL_UPLOAD_PER_FRAME
+                    self.start.model_budget
                 };
                 if !renderer.upload_models_step(&self.instancer, budget) {
                     self.renderer = Some(renderer);
