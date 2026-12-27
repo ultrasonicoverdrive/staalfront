@@ -220,7 +220,7 @@ fn lattice(
                 PLAIN,
             ));
             // One brace a face (the front two faces only at the middle level).
-            if lod == 0 || k >= 1 && k <= 2 {
+            if lod == 0 || (1..=2).contains(&k) {
                 m.add(tube(
                     [x + cx, a, z + cz],
                     [x + nx, b, z + nz],
