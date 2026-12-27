@@ -508,7 +508,28 @@ fn the_pack_set_v6_lists_exactly_the_folder_and_loads() {
     // and the rubble of three footprints (WP11.14l-1) and of three more (WP11.14l-2).
     assert_eq!(
         pack.set.models().len(),
-        16 + 43 + 5 + 5 + 5 + 5 + 15 + 2 + 6 + 7 + 9 + 6 + 1 + 6 + 5 + 5 + 5 + 5 + 5 + 5 + 5 + 5 + 5 // + 5 each: the Meridian and Veyran shipyards (WP11.14s1), + 5: the Veyran ore silo (WP11.14v7), + 5: the Veyran vehicle factory (WP11.14v4), + 5: the Veyran radar (WP11.14v6), + 5: the Veyran construction center (WP11.14v5), + 5: the Veyran refinery (WP11.14v3), + 5: the Veyran barracks (WP11.14v2), + 5: the Veyran power plant (WP11.14v1)
+        16 + 43
+            + 5
+            + 5
+            + 5
+            + 5
+            + 15
+            + 2
+            + 6
+            + 7
+            + 9
+            + 6
+            + 1
+            + 6
+            + 5
+            + 5
+            + 5
+            + 5
+            + 5
+            + 5
+            + 5
+            + 5
+            + 5 // + 5 each: the Meridian and Veyran shipyards (WP11.14s1), + 5: the Veyran ore silo (WP11.14v7), + 5: the Veyran vehicle factory (WP11.14v4), + 5: the Veyran radar (WP11.14v6), + 5: the Veyran construction center (WP11.14v5), + 5: the Veyran refinery (WP11.14v3), + 5: the Veyran barracks (WP11.14v2), + 5: the Veyran power plant (WP11.14v1)
     );
 }
 
