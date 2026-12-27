@@ -549,6 +549,8 @@ fn cancelling_a_part_paid_structure_gives_back_exactly_what_was_paid() {
 fn a_structure_is_placed_without_money_and_cancelling_it_gives_nothing() {
     let mut w = world_with(Some(RULES), 0);
     place(&mut w, P0, ANCHOR, (4, 4));
+    // Full power, so every tick tries to pay.
+    place(&mut w, P0, PLANT, (10, 20));
     let hut = start_hut(&mut w);
     w.step();
     assert!(w.is_stalled(hut));
