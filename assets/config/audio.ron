@@ -138,6 +138,7 @@
             "announce.training": (priority: 2, repeat_gap_ms: 2000),
             "announce.cancelled": (priority: 2, repeat_gap_ms: 2000),
             "announce.repairing": (priority: 2, repeat_gap_ms: 5000),
+            "announce.refused": (priority: 4, repeat_gap_ms: 2000),
         },
     ),
 

@@ -445,6 +445,23 @@ fn rifle<const V: u32>(rng: &mut Rng, n: usize) -> Mix {
     m
 }
 
+/// `announce.refused` (WP11.2e): two short sine tones, a higher one and then a lower one, "no" without words.
+/// Not a fight sound: it has no noise, so the seed is unused.
+fn refused(_rng: &mut Rng, n: usize) -> Mix {
+    let mut m = Mix::new(n);
+    for (at_ms, hz) in [(0, 660), (150, 440)] {
+        let len = ms(120);
+        let mut x = tone(len, hz, hz);
+        let release = ms(12);
+        for (i, s) in x.iter_mut().enumerate() {
+            let gain = (i + 1).min(len - i).min(release);
+            *s = (i64::from(*s) * gain as i64 / release as i64) as i32;
+        }
+        m.add(&x, 100, ms(at_ms));
+    }
+    m
+}
+
 fn precision(rng: &mut Rng, n: usize) -> Mix {
     let mut m = Mix::new(n);
     m.add(&burst(rng, n, 235, Some(30), 0, ms(18)), 100, 0);
@@ -862,7 +879,7 @@ macro_rules! spec {
 /// Every fight sound, in the order of the sound table of `docs/rules/audio.md`. An event with variants has
 /// one entry per file: the first is the bank entry's `file`, the rest are its `variants`, in this order.
 #[rustfmt::skip]
-pub const SOUNDS: [SoundSpec; 30] = [
+pub const SOUNDS: [SoundSpec; 31] = [
     spec!("weapon.fire.bullet", "weapon_fire_bullet.wav", 101, 450, rifle::<0>,
         "rifle: sharp report, muzzle blast with low end, action click, outdoor slap"),
     spec!("weapon.fire.bullet", "weapon_fire_bullet_mg.wav", 119, 500, rifle::<1>,
@@ -923,6 +940,8 @@ pub const SOUNDS: [SoundSpec; 30] = [
         "medium explosion with a rumbling tail and echo"),
     spec!("explosion.large", "explosion_large.wav", 118, 2400, explosion_large,
         "large explosion (80 to 26 Hz), sub, long rumble and echoes"),
+    spec!("announce.refused", "announce_refused.wav", 201, 300, refused,
+        "two short tones, the second lower: a queue command was refused"),
 ];
 
 /// All files as (name, bytes), for the writer and the checker.
