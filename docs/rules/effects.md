@@ -533,7 +533,8 @@ lamp light and the glow are both times the `flash` of the light preset, so a lam
 Damaged ones still work where their damaged model has the anchors. The pieces are worked out from the clock and the
 building's own number. Their smoke and steam get only the fill of the standing fires that everything burning leaves, so
 working plants never cut the smoke of a burning building; the glows of the lamps share that rest and go last of it.
-The lamp lights have a count (`max_lamps`, the nearest to the middle of the screen, and those lamps have the glows) and an
+The lamp lights have a count (`max_lamps`, the nearest to the middle of the screen, and those lamps have the glows; a lamp
+whose light finds no slot has no glow) and an
 area (`max_lamp_screens`, on top of `max_light_screens`) of their own and take only the light slots that flashes and fires
 leave. Picture only: the sim knows nothing of it.
 
