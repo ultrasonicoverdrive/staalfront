@@ -3410,7 +3410,10 @@ impl Renderer {
         globals.wind2 = self.wind.wind2;
         globals.wind3 = self.wind.wind3;
         globals.eye = crate::surface::eye_field(view_proj, &self.surface_look);
-        (globals.surface, globals.surface2) = crate::surface::surface_fields(&self.surface_look);
+        let (surface, surface2) = crate::surface::surface_fields(&self.surface_look);
+        globals.surface = surface;
+        // Only x: the rest of `surface2` is the window openings' (`Globals::new`).
+        globals.surface2[0] = surface2[0];
         // The sun shadow (WP11.11c): fit the map to this view and give both passes the light's matrix.
         self.sun_light_frame = None;
         if let (Some(sun), Some(gpu)) = (&self.sun, &self.sun_gpu) {

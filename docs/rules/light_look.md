@@ -107,7 +107,9 @@ In the dusk presets the window panes of the v6 buildings light up. Presentation 
   ruin stay dark, and so does a building that is gone. A model drawn dimmed (out of sight, remembered in the fog)
   or singed stays dark. Which panes are lit is a hash of the pane and the building's place, so it does not change.
 - **Frames.** The Meridian glass has its frame in the texture. The Veyran openings are painted dark, so the shader
-  draws a dark cross in them (`bar`) and lets the light fall off downwards (`falloff`), from the place on the pane.
+  gives them a dimmer room light (`opening`, a factor on `glow`), draws two uprights (`upright` from the sides)
+  and a crossbar (`transom`, height above the foot) of half width `bar`, and lets the light fall off downwards
+  (`falloff`), all from the place on the pane.
 - **Gaps.** Buildings still drawn with set v5 models (Veyran construction center, vehicle factory and radar)
   have no panes. Power and damage do not switch windows off. A lit pane does not light the ground and is
   not a bloom source.

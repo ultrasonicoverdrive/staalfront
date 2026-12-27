@@ -71,10 +71,16 @@ pub struct WindowGlow {
     pub glow: [f32; 3],
     /// The share of panes that are lit, `0.0..=1.0`.
     pub share: f32,
-    /// Half width of the dark cross in an opening without a painted frame, share of the pane, `0.0..=0.25`.
+    /// Half width of the dark mullions in an opening without a painted frame, share of the pane, `0.0..=0.25`.
     pub bar: f32,
     /// The share of such an opening's light gone at its foot, `0.0..=1.0`.
     pub falloff: f32,
+    /// The factor on the glow in such an opening, `0.0..=1.0`.
+    pub opening: f32,
+    /// The distance of its two uprights from the sides, share of the pane, `0.0..=0.5`.
+    pub upright: f32,
+    /// The height of its crossbar above the foot, share of the pane, `0.0..=1.0`.
+    pub transom: f32,
 }
 
 /// A named light and the grade it goes with.
@@ -360,6 +366,9 @@ impl LightParams {
             checks.push(("windows.share".into(), w.share, 0.0, 1.0));
             checks.push(("windows.bar".into(), w.bar, 0.0, 0.25));
             checks.push(("windows.falloff".into(), w.falloff, 0.0, 1.0));
+            checks.push(("windows.opening".into(), w.opening, 0.0, 1.0));
+            checks.push(("windows.upright".into(), w.upright, 0.0, 0.5));
+            checks.push(("windows.transom".into(), w.transom, 0.0, 1.0));
         }
         for (name, v, lo, hi) in checks {
             if !(lo..=hi).contains(&v) {

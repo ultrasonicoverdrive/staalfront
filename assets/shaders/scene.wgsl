@@ -25,7 +25,8 @@ struct Globals {
     ambient_ground: vec4<f32>,
     // x: saturation of the team colour in the world, y: its brightness factor (WP11.11b), z: the share of
     // window panes that are lit (WP11.11r; the glow itself is in the w of light_color, ambient and ambient_ground);
-    // w: the half width of the dark bars of an unframed pane; light_dir.w: how much its glow falls off downwards.
+    // w: the half width of the dark mullions of an unframed pane; light_dir.w: how much its glow falls off downwards.
+    // surface2.yzw: the factor on its glow, the distance of its uprights from the sides, its crossbar height.
         team: vec4<f32>,
     // The sun shadow (WP11.11c, sf_render::sun_shadow): world to the shadow map's clip space, and
     // x strength (0 = off), y filter tap spacing in texels, z one texel (1 / size), w normal offset (m).
@@ -370,10 +371,13 @@ struct SceneOut {
 @fragment
 fn fs_main(in: VertexOut) -> SceneOut {
     let c = scene_colour(in);
-    // The bars of an opening without a painted frame: a cross, soft over one pixel, and less light lower down.
-    let from_bar = min(abs(in.pane.x - 0.5), abs(in.pane.y - 0.5));
+    // An opening without a painted frame: a dimmer room light, two uprights and a crossbar, soft over one
+    // pixel, and less light lower down.
+    let upright = min(abs(in.pane.x - globals.surface2.z), abs(in.pane.x - (1.0 - globals.surface2.z)));
+    let from_bar = min(upright, abs(in.pane.y - globals.surface2.w));
     let clear = clamp((from_bar - globals.team.w) / max(fwidth(from_bar), 1e-4) + 0.5, 0.0, 1.0);
-    let barred = select(1.0, clear * (1.0 - globals.light_dir.w * (1.0 - in.pane.y)), in.pane.z > 0.5);
+    let room = globals.surface2.y * clear * (1.0 - globals.light_dir.w * (1.0 - in.pane.y));
+    let barred = select(1.0, room, in.pane.z > 0.5);
     return SceneOut(embers(vec4<f32>(c.rgb + in.glow * barred, c.a), in.burn), 1.0);
 }
 

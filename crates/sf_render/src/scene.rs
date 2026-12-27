@@ -78,10 +78,15 @@ pub struct Lighting {
     pub window_glow: Vec3,
     /// The share of window panes that are lit, 0..=1.
     pub window_share: f32,
-    /// Half width of the dark bars across an opening without a painted frame, as a share of the pane.
+    /// Half width of the dark mullions across an opening without a painted frame, as a share of the pane.
     pub window_bar: f32,
     /// How much of such an opening's light is gone at its foot, 0..=1.
     pub window_falloff: f32,
+    /// The factor on the glow in such an opening.
+    pub window_opening: f32,
+    /// The distance of its uprights from the sides and the height of its crossbar, shares of the pane.
+    pub window_upright: f32,
+    pub window_transom: f32,
 }
 
 impl Default for Lighting {
@@ -97,6 +102,9 @@ impl Default for Lighting {
             window_share: 0.0,
             window_bar: 0.0,
             window_falloff: 0.0,
+            window_opening: 0.0,
+            window_upright: 0.0,
+            window_transom: 0.0,
         }
     }
 }
@@ -115,6 +123,9 @@ impl Lighting {
             window_share: p.windows.map_or(0.0, |w| w.share),
             window_bar: p.windows.map_or(0.0, |w| w.bar),
             window_falloff: p.windows.map_or(0.0, |w| w.falloff),
+            window_opening: p.windows.map_or(0.0, |w| w.opening),
+            window_upright: p.windows.map_or(0.0, |w| w.upright),
+            window_transom: p.windows.map_or(0.0, |w| w.transom),
         }
     }
 
@@ -315,7 +326,8 @@ pub struct Globals {
     /// The surface look (WP11.11h, [`crate::surface::surface_fields`]): normal strength, sun specular,
     /// ambient specular, roughness floor.
     pub surface: [f32; 4],
-    /// x: the specular anti-aliasing share; the rest is zero.
+    /// x: the specular anti-aliasing share; y, z, w: the glow factor, upright and crossbar of a window
+    /// opening without a painted frame (WP11.11r).
     pub surface2: [f32; 4],
     /// The sun shadow on the ground (WP11.18a): x strength, y radius of the disc filter in texels, z 1 when the
     /// ground has numbers of its own (0 = the shaders take `shadow` for it), w 0.
@@ -347,7 +359,12 @@ impl Globals {
             wind3: [0.0; 4],
             eye: [0.0; 4],
             surface: [0.0; 4],
-            surface2: [0.0; 4],
+            surface2: [
+                0.0,
+                lighting.window_opening,
+                lighting.window_upright,
+                lighting.window_transom,
+            ],
             shadow2: [0.0; 4],
         }
     }
