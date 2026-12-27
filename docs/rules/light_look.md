@@ -94,3 +94,30 @@ dE 12 of the terrain, team stripe dE >= 30. The limits are those of the ungraded
 No exception list is needed. The margins are small on the stripes (smallest 30.9) and the mute is what is
 paid for them: at saturation 0.85 and value 0.95 the day look already has stripes at 28.5 (measured while
 tuning), so a stronger mute fails the test and the limit wins.
+
+## Windows (WP11.11r)
+
+In the dusk presets the window panes of the v6 buildings light up. Presentation only.
+
+- **Data.** A preset's `light.windows` (`glow` the light a lit pane adds, `share` the share of panes lit). Only
+  `dusk` and `low_dusk` have it; `clear_day`, `day`, `overcast`, `grey_day` and `neutral` keep dark glass.
+- **Which triangles are glass.** A painted model has one image and one material, so the glass cannot be read from
+  the file. `assets/config/window_panes.ron` lists a box per pane, written from the model recipes (the pieces of
+  `arch_glass`); the loader (`sf_render::windows`) gives the triangles inside a box the team weight `-(1 + code)`: the pane and the
+  corner's place on it.
+  The models, the vertex layout and the draw calls are unchanged. A changed recipe makes
+  `window_panes_file_is_current` fail; `SF_WRITE_PANES=1` on that test writes the file again.
+- **Who is lit.** Only the finished, damaged and heavily damaged models have panes: foundation, scaffolding and
+  ruin stay dark, and so does a building that is gone. A model drawn dimmed (out of sight, remembered in the fog)
+  or singed stays dark, as do a fog ghost and a building that comes down (`Motion::with_dark_windows`). Which panes
+  are lit is a hash of the pane's number in its model file and the building's place: it holds while the building
+  keeps its model, but can change when damage swaps the model, whose list of panes is another one.
+- **Frames.** The Meridian glass has its frame in the texture. The Veyran openings are painted dark, so the shader
+  gives them a dimmer room light (`opening`, a factor on `glow`), draws two uprights (`upright` from the sides)
+  and a crossbar (`transom`, height above the foot) of half width `bar`, and lets the light fall off downwards
+  (`falloff`), all from the place on the pane.
+- **Gaps.** Buildings still drawn with set v5 models (Veyran construction center, vehicle factory and radar)
+  have no panes. Power and damage do not switch windows off. A lit pane does not light the ground and is
+  not a bloom source. Only the levels of detail that keep a pane's triangles light it: LOD2 (under 30 px) has no
+  lit pane in any model, and LOD1 loses some (12 of 43 on the Veyran barracks, 7 of 16 on the heavily damaged
+  Veyran refinery).

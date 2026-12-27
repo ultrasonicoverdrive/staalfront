@@ -22,7 +22,7 @@ use crate::grade_look::GradeLook;
 pub const EMBEDDED_LIGHT_LOOK: &str = include_str!("../../../assets/config/light_look.ron");
 
 /// One light. Linear RGB colours; the numbers of the `neutral` preset are the engine's own default.
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LightParams {
     /// The direction the sun's light travels in (from the sun into the scene), not normalised; each
@@ -40,6 +40,57 @@ pub struct LightParams {
     pub team_saturation: f32,
     /// Brightness factor of the team colour in the world, `0.3..=1.0`.
     pub team_value: f32,
+    /// The glow of lit window panes in this light (WP11.11r); absent = the panes stay dark glass.
+    #[serde(default)]
+    pub windows: Option<WindowGlow>,
+}
+
+/// Written like the derived one, but without `windows` when there are none: the icon pictures hash this text
+/// of their light (`sf_data::pictures::light_text`), and a light without lit windows is the same light as before.
+impl std::fmt::Debug for LightParams {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // No `..`: a new field must be placed here, or it would not reach the hash.
+        let Self {
+            sun_direction,
+            sun_color,
+            sky,
+            ground,
+            team_saturation,
+            team_value,
+            windows,
+        } = self;
+        let mut s = f.debug_struct("LightParams");
+        s.field("sun_direction", sun_direction)
+            .field("sun_color", sun_color)
+            .field("sky", sky)
+            .field("ground", ground)
+            .field("team_saturation", team_saturation)
+            .field("team_value", team_value);
+        if let Some(windows) = windows {
+            s.field("windows", windows);
+        }
+        s.finish()
+    }
+}
+
+/// Lit window panes (`docs/rules/light_look.md`, "Windows").
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WindowGlow {
+    /// The light a lit pane adds, linear RGB, each channel `0.0..=4.0`.
+    pub glow: [f32; 3],
+    /// The share of panes that are lit, `0.0..=1.0`.
+    pub share: f32,
+    /// Half width of the dark mullions in an opening without a painted frame, share of the pane, `0.0..=0.25`.
+    pub bar: f32,
+    /// The share of such an opening's light gone at its foot, `0.0..=1.0`.
+    pub falloff: f32,
+    /// The factor on the glow in such an opening, `0.0..=1.0`.
+    pub opening: f32,
+    /// The distance of its two uprights from the sides, share of the pane, `0.0..=0.5`.
+    pub upright: f32,
+    /// The height of its crossbar above the foot, share of the pane, `0.0..=1.0`.
+    pub transom: f32,
 }
 
 /// A named light and the grade it goes with.
@@ -301,6 +352,7 @@ impl LightParams {
         ground: [0.22, 0.25, 0.30],
         team_saturation: 1.0,
         team_value: 1.0,
+        windows: None,
     };
 
     /// Checks every number against its range. The error names the field.
@@ -320,6 +372,17 @@ impl LightParams {
         }
         for (i, v) in self.ground.iter().enumerate() {
             checks.push((format!("ground[{i}]"), *v, 0.0, 1.0));
+        }
+        if let Some(w) = &self.windows {
+            for (i, v) in w.glow.iter().enumerate() {
+                checks.push((format!("windows.glow[{i}]"), *v, 0.0, 4.0));
+            }
+            checks.push(("windows.share".into(), w.share, 0.0, 1.0));
+            checks.push(("windows.bar".into(), w.bar, 0.0, 0.25));
+            checks.push(("windows.falloff".into(), w.falloff, 0.0, 1.0));
+            checks.push(("windows.opening".into(), w.opening, 0.0, 1.0));
+            checks.push(("windows.upright".into(), w.upright, 0.0, 0.5));
+            checks.push(("windows.transom".into(), w.transom, 0.0, 1.0));
         }
         for (name, v, lo, hi) in checks {
             if !(lo..=hi).contains(&v) {

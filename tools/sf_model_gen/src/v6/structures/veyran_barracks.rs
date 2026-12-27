@@ -41,7 +41,7 @@ fn window(
     let h = if broken { 420 } else { 650 };
     m.face(
         &[q(-250, 30, 0), q(250, 30, 0), q(250, 30, h), q(-250, 30, h)],
-        s.void,
+        s.glass,
         out,
     );
     if lod == 0 {

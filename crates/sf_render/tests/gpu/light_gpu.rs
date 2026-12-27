@@ -368,3 +368,112 @@ fn the_terrain_gets_the_sky_ambient() {
     );
     assert!(sky_only > ground_only + 20.0, "the pictures differ at all");
 }
+
+/// Lit window panes (WP11.11r) on the shipped barracks, loaded the way the game loads a building: the glow
+/// shows only when the light has one, only on a model drawn at its full light (not one the fog of war dims),
+/// only for the finished model (not the scaffolding), and not every pane is lit.
+#[test]
+fn window_panes_glow_in_a_lit_preset_only_for_a_building_in_sight() {
+    use sf_math::render_bridge::metres_to_cells;
+    use sf_math::{Facing, Vec2};
+    use sf_render::{FrameView, Frustum, Instancer, Motion, Style, UnitId};
+
+    let assets = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let config = std::fs::read_to_string(assets.join(sf_render::glb::MODELS_CONFIG)).unwrap();
+    // The number of pixels the window glow changes, of a building drawn with light factor `dim`.
+    let changed = |file: &str, off: Lighting, on: Lighting, dim: f32, ghost: bool| -> usize {
+        let pack = sf_render::glb::load_pack_model(&config, file, IconId(0), &assets, None)
+            .expect("barracks");
+        let mut inst = Instancer::new(Style::embedded(), (64.0, 64.0));
+        inst.set_models(pack.set);
+        let mut r = renderer(W, H);
+        r.set_scene(&[]);
+        let at = Vec3::new(32.0, 0.0, 32.0);
+        let p = Vec2::new(metres_to_cells(32.0), metres_to_cells(32.0));
+        let unit = Motion::from_fixed(0, 0, p, p, Facing::new(0), Facing::new(0))
+            .with_id(UnitId::from_parts(1, 0))
+            .with_dim(dim);
+        let unit = if ghost {
+            unit.with_dark_windows()
+        } else {
+            unit
+        };
+        // Two sides at once: every side of the building with a window is seen from one of the two.
+        let mut shots = Vec::new();
+        for eye in [Vec3::new(14.0, 9.0, 11.0), Vec3::new(-14.0, 9.0, -11.0)] {
+            let vp = sf_render::glam::camera::rh::proj::directx::perspective(
+                35_f32.to_radians(),
+                W as f32 / H as f32,
+                0.5,
+                100.0,
+            ) * sf_render::glam::camera::rh::view::look_at_mat4(at + eye, at, Vec3::Y);
+            inst.update_tick([unit]);
+            let frustum = Frustum::from_view_proj(vp);
+            inst.build_frame(&FrameView::models_only(&frustum, 1.0), |_, _| 0.0);
+            r.set_view_proj(vp);
+            r.upload_units(&inst);
+            r.set_lighting(off);
+            let dark = r.render_to_image().expect("render");
+            r.set_lighting(on);
+            shots.push((dark, r.render_to_image().expect("render")));
+        }
+
+        shots
+            .iter()
+            .map(|(a, b)| {
+                (0..H)
+                    .flat_map(|y| (0..W).map(move |x| (x, y)))
+                    .filter(|&(x, y)| a.pixel(x, y) != b.pixel(x, y))
+                    .count()
+            })
+            .sum()
+    };
+    const BARRACKS: &str = "set_v6/meridian_barracks.glb";
+    let lit = |share: f32| Lighting {
+        window_glow: Vec3::new(1.3, 0.8, 0.3),
+        window_share: share,
+        ..Lighting::default()
+    };
+    let meridian = |file: &str, share: f32, dim: f32| -> usize {
+        changed(file, Lighting::default(), lit(share), dim, false)
+    };
+    let all = meridian(BARRACKS, 1.0, 1.0);
+    assert!(all > 30, "every pane lit: {all} pixels");
+    let some = meridian(BARRACKS, 0.5, 1.0);
+    assert!(some > 0 && some < all, "half: {some} of {all}");
+    assert_eq!(
+        meridian(BARRACKS, 0.5, 1.0),
+        some,
+        "the same panes every time"
+    );
+    assert_eq!(meridian(BARRACKS, 0.0, 1.0), 0, "no share, no light");
+    assert_eq!(meridian(BARRACKS, 1.0, 0.45), 0, "out of sight");
+    assert_eq!(
+        changed(BARRACKS, Lighting::default(), lit(1.0), 1.0, true),
+        0,
+        "a fog ghost"
+    );
+    assert_eq!(
+        meridian("set_v6/meridian_barracks_scaffolding.glb", 1.0, 1.0),
+        0,
+        "unfinished"
+    );
+
+    // The unframed Veyran openings, with the light the game makes of the dusk preset: the same preset with
+    // and without its windows.
+    let look = sf_data::light_look::LightLook::embedded();
+    let mut dusk = look.preset("dusk").expect("dusk").light;
+    let mut windows = dusk.windows.expect("lit windows at dusk");
+    windows.share = 1.0;
+    dusk.windows = Some(windows);
+    let mut unlit = dusk;
+    unlit.windows = None;
+    let openings = changed(
+        "set_v6/veyran_barracks.glb",
+        Lighting::from_params(&unlit),
+        Lighting::from_params(&dusk),
+        1.0,
+        false,
+    );
+    assert!(openings > 30, "Veyran openings at dusk: {openings} pixels");
+}

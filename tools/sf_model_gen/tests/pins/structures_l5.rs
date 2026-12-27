@@ -1757,3 +1757,17 @@ fn the_committed_ruin_files_are_what_a_fresh_run_writes_and_are_pinned() {
         .collect();
     assert_eq!(got, want);
 }
+
+#[test]
+fn window_panes_file_is_current() {
+    let text = sf_model_gen::v6::structures::window_panes();
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/config/window_panes.ron"
+    );
+    if std::env::var_os("SF_WRITE_PANES").is_some() {
+        std::fs::write(path, &text).unwrap();
+    }
+    let have = std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
+    assert_eq!(have, text, "window_panes.ron is not what the recipes give");
+}

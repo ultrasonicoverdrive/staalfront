@@ -346,7 +346,7 @@ pub fn build(cx: &Ctx) -> Built {
             body.add(block(
                 [xm + 500, h + 170, z],
                 [xm + 525, h + 600, z + 420],
-                s.void,
+                s.glass,
                 PLAIN,
             ));
             z += 620;
