@@ -139,7 +139,7 @@ fn a_unit_is_no_target() {
 }
 
 #[test]
-fn a_structure_going_up_or_being_sold_is_no_target_and_a_repairing_one_is_stopped() {
+fn a_structure_going_up_is_cancelled_a_sold_one_is_no_target_and_a_repair_is_stopped() {
     let mut r = rig();
     let centre = r.place("construction_center", (20, 20), ME);
     let plant_kind = r.kind("power_plant");
@@ -167,9 +167,23 @@ fn a_structure_going_up_or_being_sold_is_no_target_and_a_repairing_one_is_stoppe
     assert!(snap.sale_of(sold).is_some());
     snap.set_hp_for_test(going_up, 10);
     for mode in ToolMode::ALL {
-        assert_eq!(target(&snap, mode, Some(going_up), ME), Target::Nothing);
         assert_eq!(target(&snap, mode, Some(sold), ME), Target::Nothing);
     }
+    // A structure going up: no repair, and the sell mode cancels it.
+    assert_eq!(
+        target(&snap, ToolMode::Repair, Some(going_up), ME),
+        Target::Nothing
+    );
+    assert_eq!(
+        cursor(&snap, ToolMode::Sell, Some(going_up), ME),
+        CursorKind::Sell
+    );
+    assert_eq!(
+        click(&snap, ToolMode::Sell, Some(going_up), ME),
+        Some(Command::CancelStructure {
+            structure: going_up
+        })
+    );
     // The anchor is a structure like the others and can be sold.
     assert_eq!(
         target(&snap, ToolMode::Sell, Some(centre), ME),

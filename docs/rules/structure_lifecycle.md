@@ -18,7 +18,7 @@ only (`announcements.md`).
 | under construction | a tick that power allows and that is paid (`construction.rs:137-150`) | `build_left` goes down by 1. | The bar rises; the stage model changes at its thresholds. |
 | under construction, stalled | the owner cannot pay the tick (`construction.rs:143-149`) | Waits, nothing paid; tries every tick. With too little for several, the lower slot is paid first (`economy.md`, "Paying while building"). | Sidebar word "no credits" on the item (`sidebar.rs:551-553`); `InsufficientFunds` when the wait starts (`announce.rs:282-284`). |
 | under construction, slowed | power shortage (`construction.rs:137-142`) | Advances on `speed` of every thousand ticks; nothing is paid on the others. | `LowPower` when the shortage starts. |
-| under construction | the player wants to cancel | **Not possible.** Repair and Sell are refused `UnderConstruction` (`repair.rs:328-330`; `construction.md`, "Not done"). No refund path. WP6.12 will change this. | None. The repair and sell modes offer nothing on it (`repair_mode.rs:76-82`: NoGo cursor). |
+| under construction | `CancelStructure` (a click on the scaffold in sell mode) | Removed at once; everything paid so far goes back (`repair_sell.md`, "Cancel"). | The sell cursor over the scaffold; the credits rise. No announcement. |
 | under construction, at zero hit points | shot down | With destruction settings (the game): removed, rubble, no completion, no refund (`construction.md`, "Hurt and destroyed"; `economy.md:697-699`). Without them (older scenarios): it stays as a wreck and never completes (`construction.rs:131-135`). | `StructureLost` (`announce.rs:388-413`). |
 | under construction to standing | `build_left` reaches 0 (`construction.rs:150-158`) | It stands: counts for power, prerequisites, the build radius and storage. A refinery puts its free harvester in its own queue (`production.rs:894-901`). | `StructureReady` (`announce.rs:313-316,350`); `NewOptions` when the sidebar offers a kind for the first time. |
 | standing to repairing | `Repair { on: true }`, hurt, not already repairing (`repair.rs:340-355`) | Gains `hp_per_tick` 1 per tick and pays per tick (`repair.rs:433-464`; `assets/config/repair.ron:10,15`). A structure without a price (the construction centre) repairs for free. | `Repairing` (`announce.rs:371-374`); the repair sign (`repair_view.rs:82-98`). |
@@ -33,7 +33,6 @@ only (`announcements.md`).
 
 ## Gaps
 
-* A structure under construction cannot be cancelled and gives nothing back; with no income, money put into it is lost
-  for good. WP6.12 will add a cancel with a refund of what was paid.
+* A cancel has no announcement or sound of its own (WP6.12).
 * A sale cannot be cancelled.
 * A repair that waits for money has no announcement, only the sign's colour.

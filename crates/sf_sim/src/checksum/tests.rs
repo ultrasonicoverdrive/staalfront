@@ -452,6 +452,22 @@ fn the_format_tag_and_section_markers_are_distinct() {
 }
 
 #[test]
+fn cancel_structure_has_the_permanent_tag_19_in_the_pending_hash() {
+    let mut a = Fnv1a64::new();
+    write_command(
+        &mut a,
+        &Command::CancelStructure {
+            structure: EntityId::new(3, 1),
+        },
+    );
+    let mut b = Fnv1a64::new();
+    for byte in [19u8, 3, 0, 0, 0, 1, 0, 0, 0] {
+        b.write_u8(byte);
+    }
+    assert_eq!(a.finish(), b.finish());
+}
+
+#[test]
 fn set_repeat_has_the_permanent_tag_18_in_the_pending_hash() {
     // The bytes of the command, as literals: tag, factory index, factory generation, on.
     for (on, flag) in [(true, 1u8), (false, 0u8)] {

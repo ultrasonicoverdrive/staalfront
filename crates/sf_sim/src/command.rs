@@ -176,6 +176,14 @@ pub enum Command {
         /// The structure.
         structure: EntityId,
     },
+    /// Cancel a structure that is still under construction (WP6.12, `docs/rules/repair_sell.md`,
+    /// "Cancel"): it is removed at once, its cells are free, and everything paid for it so far goes
+    /// back to the owner. The sender must own it; refused for anything that is not under
+    /// construction. Needs the repair rules, like [`Command::Sell`].
+    CancelStructure {
+        /// The structure.
+        structure: EntityId,
+    },
     /// Give the units an order (WP3.4, `docs/rules/orders.md`): replace their
     /// current order and queue with `order`, or, with `queued`, add it behind
     /// the orders they have (a unit with none starts on it at once). A unit

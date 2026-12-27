@@ -168,6 +168,7 @@ fn every_command() -> Vec<Command> {
             ids,
             target: p(30, 20),
         },
+        Command::CancelStructure { structure: id },
     ]
 }
 
@@ -447,7 +448,7 @@ fn command_tags_are_pinned() {
     assert_eq!(
         tags,
         vec![
-            0, 1, 2, 3, 4, 5, 6, 7, 7, 8, 9, 10, 11, 11, 12, 13, 13, 14, 15, 16, 17
+            0, 1, 2, 3, 4, 5, 6, 7, 7, 8, 9, 10, 11, 11, 12, 13, 13, 14, 15, 16, 17, 18
         ]
     );
     for c in every_command() {
@@ -468,6 +469,15 @@ fn command_tags_are_pinned() {
     )
     .unwrap();
     assert_eq!(w.finish(), vec![15, 0x02, 0x01, 0, 0, 7, 0, 0, 0]);
+    let mut w = ByteWriter::new();
+    write_command(
+        &mut w,
+        &Command::CancelStructure {
+            structure: EntityId::new(0x0102, 7),
+        },
+    )
+    .unwrap();
+    assert_eq!(w.finish(), vec![18, 0x02, 0x01, 0, 0, 7, 0, 0, 0]);
 }
 
 #[test]
