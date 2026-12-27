@@ -647,7 +647,7 @@
         hall_h_mm: 4400,
         gate_mm: (1200, 2200),
         window_rows_mm: (1100, 1500),
-        window_pitch_mm: 1150,
+        side_windows_mm: (-2900, -2100, -300, 500),
         mess_mm: (600, -2100, 3500, 1500),
         mess_eave_mm: 2300,
         tower_at_mm: (2200, -3200),

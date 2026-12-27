@@ -531,7 +531,8 @@ probes themselves are in neither the set nor the game. Numbers: `veyran` of
 ## The Veyran power plant (WP11.14v1)
 
 - Kind 1, 2 x 3. `unit_defs.ron` names `set_v6/veyran_power_plant.glb`; `wrecks.ron` `ruins` names its cold ruin.
-- Anchors: `fx_steam_<i>` over a whole tower, `fx_fire_tank_<i>` on the floor of a broken one, `fx_chimney_0`, `light_door`, `light_flood_0`.
+- Anchors: `fx_steam_<i>` over a whole tower, `fx_fire_tank_<i>` on the floor of a broken one, `fx_chimney_0`, `light_door`, `light_flood_0` and `light_flood_1` on the two ends of the transformer portal (pinned by `the_veyran_power_names_its_points`).
+- Windows (11.14v8) are flat upright quads: the side slits between the buttresses, a clerestory over the gate, the side and south end of the turbine monitor. The hall front has no team band (the gate fills that face).
 - Damaged breaks a tower lip and holes the hall roof; heavily damaged breaks both towers low and tears the stack.
 - **Rule:** in the damaged, heavy and ruin states of a Veyran structure brick, plaster, stone, timber, char and rust of the shared pieces become concrete and plate (`states.rs::veyran_rubble`).
 
@@ -579,7 +580,8 @@ probes themselves are in neither the set nor the game. Numbers: `veyran` of
 
 - Kind 3, 2 x 3. `unit_defs.ron` names `set_v6/veyran_barracks.glb`; `wrecks.ron` `ruins` names its cold ruin (last entry).
 - A two-storey concrete dormitory with two rows of windows, a saw-tooth plate mess wing, a steel watch tower and a drill yard. Numbers `veyran_barracks` of `structures_v6.ron`.
-- Anchors: `fx_chimney_0`, `light_door`, `light_flood_0` on the tower.
+- Anchors: `fx_chimney_0`, `light_door`, `light_flood_0` on the tower, `light_flood_1` on the yard lamp, `fx_steam_0` over a roof vent (pinned by `the_veyran_barracks_names_its_points`).
+- Windows (11.14v8): side windows stand at `side_windows_mm`, on the flat wall and clear of the buttresses; the front keeps one over the door; the tower slit lights too.
 - Damaged holes both roofs and breaks windows; heavily damaged opens them wide and takes the tower cabin.
 - Team colour: slanted stencil bands on the walls and the tower cabin, warning stripes on the parapet cap and one painted bay in the yard.
 - The portrait (225 x 303) cuts the rear of every wide structure (`structure_wider_pct`): the tower stands far enough forward to stay whole, the back end of the dormitory is cut.

@@ -1400,7 +1400,7 @@ pub struct VeyranBarracks {
     pub gate_mm: (i32, i32),
     /// The lower window row's foot, the step to the upper one, and the spacing along the sides.
     pub window_rows_mm: (i32, i32),
-    pub window_pitch_mm: i32,
+    pub side_windows_mm: [i32; 4],
     /// The saw-tooth mess wing (x0, z0, x1, z1) and its eave.
     pub mess_mm: (i32, i32, i32, i32),
     pub mess_eave_mm: i32,
@@ -1419,7 +1419,10 @@ impl VeyranBarracks {
                 "window_rows_mm",
                 first > 0 && first + row + 650 < self.hall_h_mm,
             ),
-            ("window_pitch_mm", self.window_pitch_mm >= 600),
+            (
+                "side_windows_mm",
+                self.side_windows_mm.windows(2).all(|w| w[1] - w[0] >= 700),
+            ),
             ("mess_eave_mm", self.mess_eave_mm < self.hall_h_mm),
             ("tower_h_mm", self.tower_h_mm > self.hall_h_mm),
         ]

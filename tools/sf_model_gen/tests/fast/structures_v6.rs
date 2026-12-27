@@ -1801,3 +1801,51 @@ fn the_veyran_silo_names_its_points() {
     let want: Vec<(String, [i32; 3])> = want.iter().map(|&(n, p)| (n.to_owned(), p)).collect();
     assert_eq!(got, want);
 }
+
+/// The named points of the finished `s` at the finest level are exactly `want` (WP11.14v8).
+fn names_its_points(s: sf_model_gen::v6::structures::Structure, want: &[(&str, [i32; 3])]) {
+    let f = fixture();
+    let set = Setup {
+        k: &f.k,
+        c: &f.c,
+        pal: &f.pal,
+        s: &s,
+    };
+    let (_, anchors) = level(&set, State::Finished, Lod(0));
+    let got: Vec<(String, [i32; 3])> = anchors.into_iter().collect();
+    let want: Vec<(String, [i32; 3])> = want.iter().map(|&(n, p)| (n.to_owned(), p)).collect();
+    assert_eq!(got, want);
+}
+
+/// WP11.14v8: the named points of the Veyran power plant (`structures_v6.md`).
+#[test]
+fn the_veyran_power_names_its_points() {
+    use sf_model_gen::v6::structures::veyran_power::VEYRAN_POWER;
+    names_its_points(
+        VEYRAN_POWER,
+        &[
+            ("fx_chimney_0", [2600, 8200, -1100]),
+            ("fx_steam_0", [-1850, 6900, -3600]),
+            ("fx_steam_1", [1800, 6900, -3600]),
+            ("light_flood_0", [-1300, 3950, 4700]),
+            ("light_flood_1", [-1300, 3950, -600]),
+            ("light_door", [1150, 2900, 5100]),
+        ],
+    );
+}
+
+/// WP11.14v8: the named points of the Veyran barracks (`structures_v6.md`).
+#[test]
+fn the_veyran_barracks_names_its_points() {
+    use sf_model_gen::v6::structures::veyran_barracks::VEYRAN_BARRACKS;
+    names_its_points(
+        VEYRAN_BARRACKS,
+        &[
+            ("fx_chimney_0", [3000, 4300, -1600]),
+            ("light_flood_0", [2200, 6500, -3200]),
+            ("light_door", [-1450, 2500, 3300]),
+            ("light_flood_1", [-2900, 3000, 3100]),
+            ("fx_steam_0", [-2450, 5300, -2100]),
+        ],
+    );
+}
