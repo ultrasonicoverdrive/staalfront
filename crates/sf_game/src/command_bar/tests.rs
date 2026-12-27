@@ -51,6 +51,28 @@ fn the_buttons_are_those_the_selection_can_use() {
     assert_eq!(bar(&snap, &Selection::new(LOCAL_PLAYER), 0), None);
 }
 
+/// A demolition team is used up by its charge and never fires at a point: "Fire at" is off for teams alone and
+/// an aim on it ends; one other armed unit keeps it. "Attack" stays, for structures.
+#[test]
+fn demolition_teams_alone_have_no_fire_at() {
+    use CommandButton as B;
+    let Scene { world, defs } = Scene::new();
+    let world = crate::playfield::with_combat(world, &defs);
+    let mut s = Scene { world, defs };
+    let team = s.unit("demolition_team", MERIDIAN, 10, 10);
+    let rifle = s.unit("rifleman", MERIDIAN, 11, 10);
+    let snap = s.snap();
+    let alone = s.drag(&[team]);
+    assert_eq!(
+        live(&bar(&snap, &alone, 0).unwrap()),
+        [B::Attack, B::Stop, B::Hold, B::Guard, B::Scatter]
+    );
+    assert!(!Aiming::new(Aim::Fire, &alone).holds(&snap, &alone));
+    let mixed = s.drag(&[team, rifle]);
+    assert_eq!(live(&bar(&snap, &mixed, 0).unwrap()), B::UNITS);
+    assert!(Aiming::new(Aim::Fire, &mixed).holds(&snap, &mixed));
+}
+
 /// Units selected with a factory keep their buttons: a right click orders them as well as the factory.
 #[test]
 fn units_selected_with_a_factory_have_their_buttons() {

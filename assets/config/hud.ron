@@ -118,7 +118,7 @@
             fire: (
                 name: "Fire at", key: "Hold {key} and right click",
                 hint: "Fire at: click a spot, prop or enemy (Esc to leave)",
-                off: "Nothing selected has a weapon",
+                off: "Nothing selected can fire at a spot",
             ),
             rally: (
                 name: "Rally", key: "Key: {key}, with the pointer on the ground",
