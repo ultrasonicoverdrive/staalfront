@@ -256,10 +256,11 @@ fn the_shipped_deck_is_pinned() {
             kit: DeckKit {
                 beam_m: 0.12,
                 mud: [0.070, 0.046, 0.032],
-                mud_amount: 0.92,
+                mud_amount: 0.82,
                 mud_m: 1.50,
                 torn_m: 0.48,
-                soft_m: 0.55,
+                soft_m: 0.90,
+                rut_dark: 0.30,
             },
         }
     );
@@ -289,11 +290,16 @@ fn a_wrong_number_of_the_deck_is_refused() {
         ("spill_m: 0.90", "spill_m: 1.1"),
         ("relief: 1.0", "relief: 2.1"),
         ("min_roughness: 0.45", "min_roughness: 0.03"),
+        ("rut_dark: 0.30", "rut_dark: 0.9"),
     ] {
         let bad = format!("{before}{}", deck.replacen(from, to, 1));
         assert_ne!(bad, text, "{from}");
         let e = TerrainLooks::from_ron(&bad).expect_err(to);
-        let key = to.split(':').next().unwrap();
+        let key = to
+            .split(':')
+            .next()
+            .unwrap()
+            .replace("rut_dark", "kit.rut_dark");
         assert!(e.0.contains(&format!("bridge: deck.{key} ")), "{to}: {e}");
     }
     // The name of a type that does not exist.

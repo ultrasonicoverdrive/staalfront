@@ -198,7 +198,8 @@
         relief: 1.0, min_roughness: 0.45,
         // Where the wooden kit stands (WP11.19c): the painted beam is no wider than its kerb hides and no earth lies over the
         // ends; mud (linear 0..1) lies over the ground before it to `mud_m` plus up to `torn_m`, soft over `soft_m`.
-        kit: (beam_m: 0.12, mud: (0.070, 0.046, 0.032), mud_amount: 0.92, mud_m: 1.50, torn_m: 0.48, soft_m: 0.55),
+        // `rut_dark`: how dark the two wheel tracks are that run along the planks, half as dark away from the ends.
+        kit: (beam_m: 0.12, mud: (0.070, 0.046, 0.032), mud_amount: 0.82, mud_m: 1.50, torn_m: 0.48, soft_m: 0.90, rut_dark: 0.30),
     ),
     // Grass-family terrain splat settings (WP11.11j1, docs/rules/terrain.md).
     splat: (
