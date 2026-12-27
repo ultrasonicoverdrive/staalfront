@@ -11,9 +11,10 @@ fn a_short_window_on_m1_counts_an_economy() {
     let p = probe(&assets, &assets.join("matches/m1_duel.ron"), 4000).unwrap();
     println!("{}", render(std::slice::from_ref(&p)));
     assert_eq!(p.ticks, 4000);
-    // Every ore cell holds `start` (120, ore.ron) at the beginning.
+    // Every ore cell holds `start` (120, ore.ron) at tick 0; `tournament::prepare` runs tick 0
+    // (`build_world_at_speed`), so `ore.regrow(0)` adds `regrow_amount` (1) to cells 0, 200, ...
     assert!(p.ore_cells > 0);
-    assert_eq!(p.ore_total, p.ore_cells * 120);
+    assert_eq!(p.ore_total, p.ore_cells * 120 + p.ore_cells.div_ceil(200));
     assert!(p.refinery_storage > 0 && p.silo_storage > 0);
     assert_eq!(p.seats.len(), 2);
     for seat in &p.seats {
