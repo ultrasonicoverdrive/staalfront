@@ -1613,6 +1613,118 @@ impl VeyranCenter {
     }
 }
 
+/// The Veyran vehicle factory (WP11.14v4, `veyran_factory.rs`): x, z pairs and sizes in mm.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct VeyranFactory {
+    /// x range and z range of the apron.
+    pub apron_mm: ((i32, i32), (i32, i32)),
+    /// The assembly hall (x0, z0, x1, z1), the gate on +x.
+    pub hall_mm: (i32, i32, i32, i32),
+    /// Wall height, roof top, the mansard's inset.
+    pub roof_mm: (i32, i32, i32),
+    pub wall_mm: i32,
+    /// The gate: z0, z1, height; the dark back's depth; how much of the rolled door hangs.
+    pub gate_mm: (i32, i32, i32),
+    pub gate_deep_mm: i32,
+    pub door_mm: i32,
+    /// How far the canopy over the gate reaches past the hall.
+    pub canopy_mm: i32,
+    /// The open door in the south wall: x0, x1, height; the team bands beside it: their x, width and heights.
+    pub door_south_mm: (i32, i32, i32),
+    pub door_bands_mm: [i32; 2],
+    pub door_band_w_mm: i32,
+    pub door_band_y_mm: (i32, i32),
+    /// The frames: the x of each, their thickness, how far foot and shoulder lean out, how far proud of the roof.
+    pub ribs_mm: Vec<i32>,
+    pub rib_mm: i32,
+    pub lean_mm: (i32, i32),
+    pub proud_mm: i32,
+    /// Corner chamfer of the flat roofs.
+    pub chamfer_mm: i32,
+    /// South windows: their sill height and pitch.
+    pub window_mm: (i32, i32),
+    /// The x of the two intake hoods and of the skylights.
+    pub hoods_mm: [i32; 2],
+    pub skylights_mm: [i32; 2],
+    /// The roof ventilator (x, z).
+    pub vent_mm: (i32, i32),
+    /// The parts annex (x0, z0, x1, z1), its height; the exhausts' radius and height and their places.
+    pub annex_mm: (i32, i32, i32, i32),
+    pub annex_h_mm: i32,
+    pub exhaust_mm: (i32, i32),
+    pub exhausts_mm: [(i32, i32); 2],
+    /// The gantry's towers (x), its depth z, height and trolley x.
+    pub gantry_x_mm: (i32, i32),
+    pub gantry_mm: (i32, i32, i32),
+    /// The chassis frame (x, z), the wheel stacks (x, z, count), crates and barrels, the fence (x0, x1, z).
+    pub chassis_mm: (i32, i32),
+    pub wheels_mm: Vec<(i32, i32, i32)>,
+    pub clutter_mm: [(i32, i32); 2],
+    pub fence_mm: (i32, i32, i32),
+    /// Lamp posts: x, z and the arm (dx, dz); their height.
+    pub lamps_mm: Vec<(i32, i32, i32, i32)>,
+    pub lamp_h_mm: i32,
+    /// Team: the slash on the gate frame (heights), the strip width, the band on the south slope (heights), apron markers.
+    pub slash_mm: (i32, i32),
+    pub strip_mm: i32,
+    pub band_mm: (i32, i32),
+    pub marks_mm: [(i32, i32); 2],
+}
+
+impl VeyranFactory {
+    /// What is wrong (empty: nothing).
+    pub fn check(&self) -> Vec<String> {
+        let (x0, z0, x1, z1) = self.hall_mm;
+        let (yw, yt, inset) = self.roof_mm;
+        let (gz0, gz1, gh) = self.gate_mm;
+        [
+            (
+                "roof_mm",
+                0 < yw && yw < yt && inset > 0 && 2 * inset < z1 - z0,
+            ),
+            (
+                "gate_mm",
+                z0 + self.wall_mm <= gz0 && gz0 < gz1 && gz1 <= z1 - self.wall_mm && gh < yw,
+            ),
+            (
+                "gate_deep_mm",
+                self.gate_deep_mm > 0 && self.gate_deep_mm < x1 - x0,
+            ),
+            ("door_mm", self.door_mm > 0 && self.door_mm < gh),
+            (
+                "door_south_mm",
+                x0 < self.door_south_mm.0
+                    && self.door_south_mm.0 < self.door_south_mm.1
+                    && self.door_south_mm.1 < x1
+                    && self.door_south_mm.2 < yw,
+            ),
+            (
+                "door_band_w_mm",
+                (100..=1200).contains(&self.door_band_w_mm)
+                    && self.door_band_y_mm.0 < self.door_band_y_mm.1,
+            ),
+            (
+                "canopy_mm",
+                self.canopy_mm > 300 && x1 + self.canopy_mm <= self.apron_mm.0.1,
+            ),
+            (
+                "ribs_mm",
+                self.ribs_mm.len() >= 3 && self.ribs_mm.windows(2).all(|w| w[0] < w[1]),
+            ),
+            ("lamps_mm", self.lamps_mm.len() == 2),
+            ("chamfer_mm", (50..=1100).contains(&self.chamfer_mm)),
+            ("strip_mm", (100..=1200).contains(&self.strip_mm)),
+            ("band_mm", self.band_mm.0 < self.band_mm.1),
+            ("slash_mm", self.slash_mm.0 < self.slash_mm.1),
+        ]
+        .into_iter()
+        .filter(|(_, ok)| !ok)
+        .map(|(f, _)| format!("veyran_factory.{f}: out of range"))
+        .collect()
+    }
+}
+
 /// The whole file.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -1632,6 +1744,7 @@ pub struct Config {
     pub veyran_barracks: VeyranBarracks,
     pub veyran_refinery: VeyranRefinery,
     pub veyran_center: VeyranCenter,
+    pub veyran_factory: VeyranFactory,
     pub vehicle_factory: Factory,
     pub barracks: Barracks,
     pub refinery: Refinery,
@@ -2158,6 +2271,7 @@ impl Config {
         e.extend(c.veyran_barracks.check());
         e.extend(c.veyran_refinery.check());
         e.extend(c.veyran_center.check());
+        e.extend(c.veyran_factory.check());
         e.extend(super::ruin::check(&c.ruin, c.cell_mm));
         e.extend(super::remains::check(&c.remains, |id| {
             // A Veyran yard `veyran_<record>` stands on the record's footprint.

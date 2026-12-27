@@ -131,7 +131,7 @@
             model: Glb("testpack_v1/models/voertuigfabriek.glb"), strategic_icon: Square,
             models: {
                 Meridian: Glb("set_v6/meridian_vehicle_factory.glb"),
-                Veyran: Glb("set_v5/veyran_vehicle_factory.glb"),
+                Veyran: Glb("set_v6/veyran_vehicle_factory.glb"),
             },
             icon: "vehicle_factory",
             build_picture: (color: (190, 120, 50), label: "VEH", order: 40),

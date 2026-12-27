@@ -118,8 +118,8 @@ In the dusk presets and the start menu's staged light the window panes of the v6
   gives them a dimmer room light (`opening`, a factor on `glow`), draws two uprights (`upright` from the sides)
   and a crossbar (`transom`, height above the foot) of half width `bar`, and lets the light fall off downwards
   (`falloff`), all from the place on the pane.
-- **Gaps.** Buildings still drawn with set v5 models (Veyran vehicle factory and radar)
-  have no panes. Power and damage do not switch windows off. A lit pane does not light the ground and is
+- **Gaps.** The building still drawn with a set v5 model (Veyran radar)
+  has no panes. Power and damage do not switch windows off. A lit pane does not light the ground and is
   not a bloom source. Only the levels of detail that keep a pane's triangles light it: LOD2 (under 30 px) has no
   lit pane in any model, and LOD1 loses some (12 of 43 on the Veyran barracks, 7 of 16 on the heavily damaged
   Veyran refinery).

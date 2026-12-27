@@ -123,6 +123,11 @@ fn no_committed_model_has_a_top_down_mask_finding() {
         "veyran_construction_center_foundation",
         "veyran_construction_center_heavily_damaged",
         "veyran_construction_center_scaffolding",
+        "veyran_vehicle_factory",
+        "veyran_vehicle_factory_damaged",
+        "veyran_vehicle_factory_foundation",
+        "veyran_vehicle_factory_heavily_damaged",
+        "veyran_vehicle_factory_scaffolding",
         "meridian_radar",
         "meridian_radar_foundation",
         "meridian_radar_scaffolding",
@@ -212,6 +217,10 @@ fn no_committed_model_has_a_top_down_mask_finding() {
         "veyran_refinery_foundation",
         "veyran_refinery_heavily_damaged",
         "veyran_refinery_scaffolding",
+        "veyran_vehicle_factory_damaged",
+        "veyran_vehicle_factory_foundation",
+        "veyran_vehicle_factory_heavily_damaged",
+        "veyran_vehicle_factory_scaffolding",
     ]
     .map(|s| format!("set_v6/{s}.glb"))
     .to_vec();

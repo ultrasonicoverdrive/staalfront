@@ -1288,7 +1288,7 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
         .into_iter()
         .filter(|(n, _)| !n.contains("_ruin"))
         .collect();
-    assert_eq!(written.len(), 66);
+    assert_eq!(written.len(), 72);
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/set_v6");
     for (name, bytes) in &written[24..] {
         let committed = std::fs::read(dir.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -1308,7 +1308,7 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
     }
 }
 
-const PINS: [&str; 42] = [
+const PINS: [&str; 48] = [
     "meridian_power_plant.glb 981444 0xd5fac7f4829eac35",
     "meridian_power_plant_foundation.glb 109156 0x2dd73ca32e1384b6",
     "meridian_power_plant_scaffolding.glb 633900 0xaee5c081e6c22f42",
@@ -1351,6 +1351,12 @@ const PINS: [&str; 42] = [
     "veyran_construction_center_damaged.glb 1177768 0x1f711ff5892e46c0",
     "veyran_construction_center_heavily_damaged.glb 1142372 0x21612e46da09b9e9",
     "veyran_construction_center_basecolor.png 3458567 0xb5fd7b6ffe8193ee",
+    "veyran_vehicle_factory.glb 984944 0x6b6eba8ec13e8a45",
+    "veyran_vehicle_factory_foundation.glb 145036 0x494883bc89cf955e",
+    "veyran_vehicle_factory_scaffolding.glb 305620 0x81a6e1b0a962ad2b",
+    "veyran_vehicle_factory_damaged.glb 1060312 0x734fdab15b171a75",
+    "veyran_vehicle_factory_heavily_damaged.glb 1139824 0x8ccb283b49e2af16",
+    "veyran_vehicle_factory_basecolor.png 3047514 0xa597e28c80577b32",
 ];
 
 /// The small numbers that moved out of the factory's, barracks' and refinery's Rust into RON (sweep #252 D4, sweep #255):
@@ -1672,7 +1678,7 @@ fn the_l6_numbers_are_these_and_checked() {
 /// The twenty-two ruin files (WP11.14l-5) are what a fresh run writes, pinned by length and hash.
 #[test]
 fn the_committed_ruin_files_are_what_a_fresh_run_writes_and_are_pinned() {
-    const PINS: [(&str, usize, u64); 22] = [
+    const PINS: [(&str, usize, u64); 24] = [
         ("meridian_barracks_ruin.glb", 716_404, 0x55b8_d4b1_d59d_666e),
         (
             "meridian_barracks_ruin_basecolor.png",
@@ -1754,6 +1760,16 @@ fn the_committed_ruin_files_are_what_a_fresh_run_writes_and_are_pinned() {
             "veyran_refinery_ruin_basecolor.png",
             952525,
             0xa571fda79acac2f6,
+        ),
+        (
+            "veyran_vehicle_factory_ruin.glb",
+            767452,
+            0x1589b6450aedfcda,
+        ),
+        (
+            "veyran_vehicle_factory_ruin_basecolor.png",
+            950373,
+            0xc55e5aa921d77940,
         ),
     ];
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/set_v6");

@@ -52,6 +52,6 @@
         (role: "sniper", faction: Meridian, model: "set_v6/meridian_sniper.glb", file: "sniper_meridian", inputs: "4cff7772cb756961", pngs: ["10d1dfcd6a2802a1", "d0adc8463cf83135"], focus_pct: 50),
         (role: "transport_truck", faction: Veyran, model: "set_v6/veyran_transport_truck.glb", file: "transport_truck_veyran", inputs: "143262408d8288d6", pngs: ["483222492266ab93", "72e3c7898b62e769"], focus_pct: 34),
         (role: "vehicle_factory", faction: Meridian, model: "set_v6/meridian_vehicle_factory.glb", file: "vehicle_factory_meridian", inputs: "1d4689739979a8ca", pngs: ["598fd31cabedbb20", "2a478161d1164cf1"], focus_pct: 34),
-        (role: "vehicle_factory", faction: Veyran, model: "set_v5/veyran_vehicle_factory.glb", file: "vehicle_factory_veyran", inputs: "0aa5fcb93fed824b", pngs: ["301fd696c7a110e1", "12a67ec65d9c8c59"], focus_pct: 34),
+        (role: "vehicle_factory", faction: Veyran, model: "set_v6/veyran_vehicle_factory.glb", file: "vehicle_factory_veyran", inputs: "66f367119cbb3e93", pngs: ["3caf3c372de3f6c3", "4092676ff5f8b3f9"], focus_pct: 34),
     ],
 )
