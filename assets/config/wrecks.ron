@@ -81,6 +81,7 @@
         (unit: "construction_center", faction: Veyran, model: "set_v6/veyran_construction_center_ruin.glb"),
         (unit: "vehicle_factory", faction: Veyran, model: "set_v6/veyran_vehicle_factory_ruin.glb"),
         (unit: "radar", faction: Veyran, model: "set_v6/veyran_radar_ruin.glb"),
+        (unit: "ore_silo", faction: Veyran, model: "set_v6/veyran_ore_silo_ruin.glb"),
     ],
     // How a destroyed structure comes down (WP11.14l-3, sf_game::collapse, docs/rules/destruction.md). Everything is
     // worked out from how long the rubble has lain; 20 ticks are a second.

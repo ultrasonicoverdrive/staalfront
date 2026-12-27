@@ -234,7 +234,7 @@ fn trial_role_shapes(r: &Runner) -> (u16, u16) {
 /// barracks, refinery, power plant, radar and ore silo with their two damage stages each (WP11.12l-2 to l-5), and the
 /// foundation and scaffolding of all but the center (built on the field; the deployed center has no build stages in the list), sorted: every one
 /// carries a texture.
-const PAINTED_UNITS_AND_STRUCTURES: [&str; 126] = [
+const PAINTED_UNITS_AND_STRUCTURES: [&str; 132] = [
     "meridian_amphibious_transport",
     "meridian_barracks",
     "meridian_barracks_damaged",
@@ -326,6 +326,12 @@ const PAINTED_UNITS_AND_STRUCTURES: [&str; 126] = [
     "veyran_heavy_tank",
     "veyran_light_tank",
     "veyran_medic",
+    "veyran_ore_silo",
+    "veyran_ore_silo_damaged",
+    "veyran_ore_silo_foundation",
+    "veyran_ore_silo_heavily_damaged",
+    "veyran_ore_silo_ruin",
+    "veyran_ore_silo_scaffolding",
     "veyran_power_plant",
     "veyran_power_plant_damaged",
     "veyran_power_plant_foundation",

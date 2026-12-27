@@ -1497,6 +1497,7 @@ fn the_veyran_structures_keep_the_state_rules() {
     use sf_model_gen::v6::structures::veyran_power::VEYRAN_POWER;
     use sf_model_gen::v6::structures::veyran_radar::VEYRAN_RADAR;
     use sf_model_gen::v6::structures::veyran_refinery::VEYRAN_REFINERY;
+    use sf_model_gen::v6::structures::veyran_silo::VEYRAN_ORE_SILO;
     let f = fixture();
     let team = f.pal.team();
     let (lo, hi) = f.c.team.band_permille;
@@ -1507,6 +1508,7 @@ fn the_veyran_structures_keep_the_state_rules() {
         VEYRAN_CENTER,
         VEYRAN_FACTORY,
         VEYRAN_RADAR,
+        VEYRAN_ORE_SILO,
     ] {
         let set = Setup {
             k: &f.k,
@@ -1773,6 +1775,28 @@ fn the_veyran_radar_names_its_points() {
         ("light_flood_0", [-3300, 2780, 3350]),
         ("light_flood_1", [3250, 2780, -3300]),
         ("light_door", [-800, 1940, 1860]),
+    ];
+    let want: Vec<(String, [i32; 3])> = want.iter().map(|&(n, p)| (n.to_owned(), p)).collect();
+    assert_eq!(got, want);
+}
+
+/// WP11.14v7: the named points of the finished Veyran ore silo, by name and place, at the finest level.
+#[test]
+fn the_veyran_silo_names_its_points() {
+    use sf_model_gen::v6::structures::veyran_silo::VEYRAN_ORE_SILO;
+    let f = fixture();
+    let set = Setup {
+        k: &f.k,
+        c: &f.c,
+        pal: &f.pal,
+        s: &VEYRAN_ORE_SILO,
+    };
+    let (_, anchors) = level(&set, State::Finished, Lod(0));
+    let got: Vec<(String, [i32; 3])> = anchors.into_iter().collect();
+    let want = [
+        ("light_door", [-2450, 1540, 1700]),
+        ("fx_steam_0", [-1800, 3286, 300]),
+        ("light_flood_0", [3050, 2780, 2600]),
     ];
     let want: Vec<(String, [i32; 3])> = want.iter().map(|&(n, p)| (n.to_owned(), p)).collect();
     assert_eq!(got, want);

@@ -30,7 +30,7 @@
         (role: "light_transport", faction: Meridian, model: "set_v6/meridian_light_transport.glb", file: "light_transport_meridian", inputs: "b400b7634b12fb6e", pngs: ["10858beaa5927f19", "9bfa9791a63e2e36"], focus_pct: 34),
         (role: "medic", faction: Veyran, model: "set_v6/veyran_medic.glb", file: "medic_veyran", inputs: "2c319b660356a074", pngs: ["d9ce59ad0f3953b7", "213db953e24b102d"], focus_pct: 48),
         (role: "ore_silo", faction: Meridian, model: "set_v6/meridian_ore_silo.glb", file: "ore_silo_meridian", inputs: "051b8dac12965ec7", pngs: ["c8ce1aa35464d5b0", "8d5c63618b87eb9d"], focus_pct: 34),
-        (role: "ore_silo", faction: Veyran, model: "set_v5/veyran_ore_silo.glb", file: "ore_silo_veyran", inputs: "103e3338f8b7217b", pngs: ["da0eef7afd19501a", "15a3bc9847a3cc51"], focus_pct: 34),
+        (role: "ore_silo", faction: Veyran, model: "set_v6/veyran_ore_silo.glb", file: "ore_silo_veyran", inputs: "2a056c2dce07eca4", pngs: ["48f86f4053b88737", "996524cedb17b84b"], focus_pct: 34),
         (role: "power_plant", faction: Meridian, model: "set_v6/meridian_power_plant.glb", file: "power_plant_meridian", inputs: "2d73cab8059ef284", pngs: ["36edfec3c97b3de7", "97c562a449cb703d"], focus_pct: 34),
         (role: "power_plant", faction: Veyran, model: "set_v6/veyran_power_plant.glb", file: "power_plant_veyran", inputs: "7ff70ebafe39d2b6", pngs: ["3d9baf7c7ad4257a", "f3291d1aa186a4e0"], focus_pct: 34),
         (role: "radar", faction: Meridian, model: "set_v6/meridian_radar.glb", file: "radar_meridian", inputs: "b5e7663124913759", pngs: ["050824a914f1cc07", "be17b8019c45fad0"], focus_pct: 34),

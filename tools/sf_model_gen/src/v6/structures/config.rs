@@ -1520,6 +1520,91 @@ impl VeyranRefinery {
     }
 }
 
+/// The Veyran ore silo (WP11.14v7, `veyran_silo.rs`): x, z pairs and sizes in mm.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct VeyranSilo {
+    /// x range and z range of the apron.
+    pub apron_mm: ((i32, i32), (i32, i32)),
+    /// The tanks: x, z, radius and height of the shell over the plinth; the plinth's height.
+    pub tanks_mm: Vec<(i32, i32, i32, i32)>,
+    pub plinth_mm: i32,
+    /// The diagonal team band (height, its top under the lid) and the width of the team rim on a lid.
+    pub band_mm: i32,
+    pub band_drop_mm: i32,
+    pub rim_mm: i32,
+    /// The height of the pressure gauge on the first tank.
+    pub gauge_y_mm: i32,
+    /// The tank torn open at heavy damage and the share of its shell left.
+    pub torn_tank: usize,
+    pub torn_permille: i32,
+    /// The junction box: x, z, foot height, half size; the pipes' radius; where the pipe drops into the house.
+    pub box_mm: (i32, i32, i32, i32),
+    pub pipe_r_mm: i32,
+    pub drop_mm: (i32, i32),
+    /// The loading house (x0, z0, x1, z1), its wall height at the back and the front.
+    pub house_mm: (i32, i32, i32, i32),
+    pub house_h_mm: (i32, i32),
+    /// The door (width, height); the windows on -x (width, height, sill) and their middles along z.
+    pub gate_mm: (i32, i32),
+    pub window_mm: (i32, i32, i32),
+    pub windows_mm: [i32; 2],
+    /// The team stripes on the house roof: width, pitch, slant.
+    pub stripe_mm: (i32, i32, i32),
+    pub vent_mm: (i32, i32),
+    /// The belt's height at the door and at the trough; the trough (x0, z0, x1, z1).
+    pub belt_y_mm: (i32, i32),
+    pub trough_mm: (i32, i32, i32, i32),
+    /// Ore lying about: x, z, radius.
+    pub spills_mm: Vec<(i32, i32, i32)>,
+    /// The lamp post (x, z, arm dx, dz) and its height.
+    pub lamp_mm: (i32, i32, i32, i32),
+    pub lamp_h_mm: i32,
+    /// Team markers on the apron of a building going up or broken down.
+    pub marks_mm: [(i32, i32); 2],
+}
+
+impl VeyranSilo {
+    /// What is wrong (empty: nothing). Everything stays on the 2 x 2 footprint.
+    pub fn check(&self) -> Vec<String> {
+        let inside = |x: i32, z: i32| x.abs() <= 4000 && z.abs() <= 4000;
+        let tanks = self.tanks_mm.iter().all(|&(x, z, r, h)| {
+            r >= 500 && h >= 2000 && inside(x.abs() + r + 200, z.abs() + r + 200)
+        });
+        let ((ax0, ax1), (az0, az1)) = self.apron_mm;
+        let (hx0, hz0, hx1, hz1) = self.house_mm;
+        let (tx0, tz0, tx1, tz1) = self.trough_mm;
+        [
+            ("apron_mm", inside(ax0, az0) && inside(ax1, az1)),
+            ("tanks_mm", self.tanks_mm.len() == 3 && tanks),
+            ("torn_tank", self.torn_tank < self.tanks_mm.len()),
+            ("torn_permille", (200..=900).contains(&self.torn_permille)),
+            ("band_mm", (100..=1500).contains(&self.band_mm)),
+            ("rim_mm", (60..=600).contains(&self.rim_mm)),
+            (
+                "house_mm",
+                inside(hx0, hz0) && inside(hx1, hz1) && hx0 < hx1 && hz0 < hz1,
+            ),
+            ("house_h_mm", self.house_h_mm.0 >= self.house_h_mm.1),
+            (
+                "trough_mm",
+                inside(tx0, tz0) && inside(tx1, tz1) && tx1 - tx0 > 600 && tz1 - tz0 > 500,
+            ),
+            (
+                "spills_mm",
+                self.spills_mm
+                    .iter()
+                    .all(|&(x, z, r)| inside(x.abs() + r, z.abs() + r)),
+            ),
+            ("lamp_mm", inside(self.lamp_mm.0, self.lamp_mm.1)),
+        ]
+        .into_iter()
+        .filter(|(_, ok)| !ok)
+        .map(|(f, _)| format!("veyran_silo.{f}: out of range"))
+        .collect()
+    }
+}
+
 /// The Veyran radar (WP11.14v6, `veyran_radar.rs`): x, z pairs and sizes in mm.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -1843,6 +1928,7 @@ pub struct Config {
     pub veyran_center: VeyranCenter,
     pub veyran_factory: VeyranFactory,
     pub veyran_radar: VeyranRadar,
+    pub veyran_silo: VeyranSilo,
     pub vehicle_factory: Factory,
     pub barracks: Barracks,
     pub refinery: Refinery,
@@ -2371,6 +2457,7 @@ impl Config {
         e.extend(c.veyran_center.check());
         e.extend(c.veyran_factory.check());
         e.extend(c.veyran_radar.check());
+        e.extend(c.veyran_silo.check());
         e.extend(super::ruin::check(&c.ruin, c.cell_mm));
         e.extend(super::remains::check(&c.remains, |id| {
             // A Veyran yard `veyran_<record>` stands on the record's footprint.
