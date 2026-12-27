@@ -335,6 +335,10 @@ pub struct LightLook {
     /// The sun's shadow map (WP11.11c).
     pub shadow_map: ShadowMapParams,
     pub presets: Vec<LightPreset>,
+    /// Lights of staged pictures (the start menu's backdrop, WP11.17d). No game resolves them: [`LightLook::preset`],
+    /// a mission and the cycle see `presets` only.
+    #[serde(default)]
+    pub staged: Vec<LightPreset>,
 }
 
 impl LightParams {
@@ -400,11 +404,12 @@ impl LightLook {
     pub fn parse(text: &str) -> Result<LightLook, String> {
         let look: LightLook = ron::from_str(text).map_err(|e| e.to_string())?;
         look.shadow_map.check()?;
-        for (i, p) in look.presets.iter().enumerate() {
+        let all: Vec<&LightPreset> = look.presets.iter().chain(&look.staged).collect();
+        for (i, p) in all.iter().enumerate() {
             if p.name.is_empty() {
                 return Err(format!("preset {i} has an empty name"));
             }
-            if look.presets[..i].iter().any(|q| q.name == p.name) {
+            if all[..i].iter().any(|q| q.name == p.name) {
                 return Err(format!("preset name \"{}\" is used twice", p.name));
             }
             p.light
@@ -442,7 +447,7 @@ impl LightLook {
     /// Every preset names a grade that is in `grades`. The two files are read apart, so this is the
     /// check that joins them (the game runs it when it starts and on a reload of either file).
     pub fn check_grades(&self, grades: &GradeLook) -> Result<(), String> {
-        for p in &self.presets {
+        for p in self.presets.iter().chain(&self.staged) {
             if grades.preset(&p.grade).is_none() {
                 return Err(format!(
                     "light preset \"{}\" names the grade \"{}\", which is not in grade_look.ron",
@@ -456,6 +461,11 @@ impl LightLook {
     /// The preset of that name.
     pub fn preset(&self, name: &str) -> Option<&LightPreset> {
         self.presets.iter().find(|p| p.name == name)
+    }
+
+    /// The staged light of that name (not one of a game's presets).
+    pub fn staged_preset(&self, name: &str) -> Option<&LightPreset> {
+        self.staged.iter().find(|p| p.name == name)
     }
 
     /// The preset the game starts with ([`LightLook::active`]).

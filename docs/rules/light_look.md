@@ -31,6 +31,10 @@ it is lit, so a muted team part is still shaded by the sun and the hemisphere li
 the colour is passed through untouched, bit for bit. The strategic icons, the HUD and the minimap are not
 drawn by this shader and keep the full colour (`light_gpu.rs`, `the_mute_does_not_touch_the_icons_or_the_ui`).
 
+`staged` is a second list with the same fields, for staged pictures (the start menu's backdrop, `menu_dusk`). It is
+range- and grade-checked like `presets`, but no mission, `--light` or cycle resolves it, and the readability limits of
+a game do not apply to it (`the_menu_light_is_staged_and_pinned`).
+
 ## Which preset a game uses
 
 1. `--light NAME` on the command line, else

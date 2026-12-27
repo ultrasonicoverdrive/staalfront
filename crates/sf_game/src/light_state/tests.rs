@@ -80,3 +80,15 @@ fn a_reloaded_file_keeps_the_chosen_preset_and_a_bad_one_keeps_the_old_presets()
     l.reload(&renamed, &grades).unwrap();
     assert_eq!(l.name(), "clear_day");
 }
+
+#[test]
+fn a_staged_light_stays_over_a_reload_and_the_cycle_leaves_it() {
+    let grades = sf_data::grade_look::GradeLook::embedded();
+    assert!(LightState::embedded(Some("menu_dusk")).is_err());
+    let mut l = LightState::staged("menu_dusk").unwrap();
+    l.reload(EMBEDDED_LIGHT_LOOK, &grades).unwrap();
+    assert_eq!((l.name(), l.grade_name()), ("menu_dusk", "low_dusk"));
+    l.cycle();
+    assert_eq!(l.name(), "neutral");
+    assert!(LightState::staged("dusk").is_err());
+}
