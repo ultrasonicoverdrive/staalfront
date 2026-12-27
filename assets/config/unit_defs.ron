@@ -146,7 +146,7 @@
             model: Shape(Cube), strategic_icon: Square,
             models: {
                 Meridian: Glb("set_v6/meridian_radar.glb"),
-                Veyran: Glb("set_v5/veyran_radar.glb"),
+                Veyran: Glb("set_v6/veyran_radar.glb"),
             },
             icon: "radar",
             build_picture: (color: (90, 160, 200), label: "RDR", order: 50),

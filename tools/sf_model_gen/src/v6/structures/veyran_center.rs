@@ -66,7 +66,7 @@ fn apron(cx: &Ctx, s: Skin) -> Mesh {
 }
 
 /// A window: one flat quad just proud of a wall, `at` its foot centre on the wall face, `out` the face's normal.
-fn window([x, y, z]: P, (ox, oz): (i32, i32), (w, h): (i32, i32), glass: Mat) -> Mesh {
+pub(super) fn window([x, y, z]: P, (ox, oz): (i32, i32), (w, h): (i32, i32), glass: Mat) -> Mesh {
     let (ax, az) = (oz.abs(), ox.abs());
     let q = |u: i32, v: i32| -> P { [x + ax * u + ox * 35, y + v, z + az * u + oz * 35] };
     let mut m = Mesh::new();
@@ -79,7 +79,7 @@ fn window([x, y, z]: P, (ox, oz): (i32, i32), (w, h): (i32, i32), glass: Mat) ->
 }
 
 /// A flat quad from four corners facing `out`.
-fn quad(q: [P; 4], mat: Mat, out: [i64; 3]) -> Mesh {
+pub(super) fn quad(q: [P; 4], mat: Mat, out: [i64; 3]) -> Mesh {
     let mut m = Mesh::new();
     m.face(&q, mat, out);
     m
@@ -89,7 +89,7 @@ fn quad(q: [P; 4], mat: Mat, out: [i64; 3]) -> Mesh {
 /// `inner` mm behind the line (height `high`) to `outer` mm before it (height `low`). Returns the fin and the team
 /// band on its sloped face.
 #[allow(clippy::too_many_arguments)]
-fn buttress(
+pub(super) fn buttress(
     s: Skin,
     (ox, oz): (i32, i32),
     u: i32,
@@ -147,7 +147,7 @@ fn buttress(
 }
 
 /// A flat strip facing up.
-fn strip((x0, x1): (i32, i32), (z0, z1): (i32, i32), y: i32, team: Mat) -> Mesh {
+pub(super) fn strip((x0, x1): (i32, i32), (z0, z1): (i32, i32), y: i32, team: Mat) -> Mesh {
     quad(
         [[x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1]],
         team,
@@ -157,7 +157,13 @@ fn strip((x0, x1): (i32, i32), (z0, z1): (i32, i32), y: i32, team: Mat) -> Mesh 
 
 /// A lamp on a post: the post, an arm toward `(dx, dz)` and a housing with a pale lens under it. Returns it and the
 /// lamp's place.
-fn lamp_post(cx: &Ctx, s: Skin, (x, z): (i32, i32), (dx, dz): (i32, i32), h: i32) -> (Mesh, P) {
+pub(super) fn lamp_post(
+    cx: &Ctx,
+    s: Skin,
+    (x, z): (i32, i32),
+    (dx, dz): (i32, i32),
+    h: i32,
+) -> (Mesh, P) {
     let mut m = Mesh::new();
     let (hx, hz) = (x + dx, z + dz);
     if cx.lod.0 < 2 {
@@ -180,7 +186,7 @@ fn lamp_post(cx: &Ctx, s: Skin, (x, z): (i32, i32), (dx, dz): (i32, i32), h: i32
 }
 
 /// A square lattice mast from `y0` to `y1` round `(x, z)`, half width `r`, in `n` bays, the two materials in turn.
-fn lattice(
+pub(super) fn lattice(
     lod: u8,
     (x, z): (i32, i32),
     (y0, y1): (i32, i32),

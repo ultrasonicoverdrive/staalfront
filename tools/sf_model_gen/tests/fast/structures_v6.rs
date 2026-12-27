@@ -1494,6 +1494,7 @@ fn the_veyran_structures_keep_the_state_rules() {
     use sf_model_gen::v6::structures::veyran_barracks::VEYRAN_BARRACKS;
     use sf_model_gen::v6::structures::veyran_center::VEYRAN_CENTER;
     use sf_model_gen::v6::structures::veyran_power::VEYRAN_POWER;
+    use sf_model_gen::v6::structures::veyran_radar::VEYRAN_RADAR;
     use sf_model_gen::v6::structures::veyran_refinery::VEYRAN_REFINERY;
     let f = fixture();
     let team = f.pal.team();
@@ -1503,6 +1504,7 @@ fn the_veyran_structures_keep_the_state_rules() {
         VEYRAN_BARRACKS,
         VEYRAN_REFINERY,
         VEYRAN_CENTER,
+        VEYRAN_RADAR,
     ] {
         let set = Setup {
             k: &f.k,
@@ -1663,6 +1665,29 @@ fn the_veyran_center_names_its_points() {
         ("light_flood_0", [-6300, 3580, 6300]),
         ("light_flood_1", [3100, 3580, 6400]),
         ("light_door", [-2300, 2300, 4080]),
+    ];
+    let want: Vec<(String, [i32; 3])> = want.iter().map(|&(n, p)| (n.to_owned(), p)).collect();
+    assert_eq!(got, want);
+}
+
+/// WP11.14v6: the named points of the finished Veyran radar (`structures_v6.md`), at the finest level.
+#[test]
+fn the_veyran_radar_names_its_points() {
+    use sf_model_gen::v6::structures::veyran_radar::VEYRAN_RADAR;
+    let f = fixture();
+    let set = Setup {
+        k: &f.k,
+        c: &f.c,
+        pal: &f.pal,
+        s: &VEYRAN_RADAR,
+    };
+    let (_, anchors) = level(&set, State::Finished, Lod(0));
+    let got: Vec<(String, [i32; 3])> = anchors.into_iter().collect();
+    let want = [
+        ("fx_chimney_0", [3050, 3350, -450]),
+        ("light_flood_0", [-3300, 2780, 3350]),
+        ("light_flood_1", [3250, 2780, -3300]),
+        ("light_door", [-800, 1940, 1860]),
     ];
     let want: Vec<(String, [i32; 3])> = want.iter().map(|&(n, p)| (n.to_owned(), p)).collect();
     assert_eq!(got, want);

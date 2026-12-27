@@ -284,7 +284,7 @@ fn the_whole_and_the_construction_stages_are_unchanged() {
     assert_eq!(got, want);
 }
 
-const UNCHANGED: [(&str, u64); 11] = [
+const UNCHANGED: [(&str, u64); 12] = [
     ("meridian_construction_center", 0xefa934fdbb0bfe6e),
     ("meridian_vehicle_factory", 0xde10d8626bcb0649),
     ("meridian_barracks", 0x81b42858512720d1),
@@ -300,6 +300,8 @@ const UNCHANGED: [(&str, u64); 11] = [
     ("veyran_refinery", 0xbdb2864997c7bf25),
     // WP11.14v5: new with the Veyran construction center; the ten above did not move.
     ("veyran_construction_center", 0x1eb3f91309f5cb9c),
+    // WP11.14v6: new with the Veyran radar; the eleven above did not move.
+    ("veyran_radar", 0x84de279997ccb2c6),
 ];
 
 /// The owner shows in both damaged states of every structure, at every level: at least the floor of the team rules.
