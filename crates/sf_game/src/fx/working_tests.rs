@@ -150,7 +150,7 @@ struct Pair(f32);
 
 impl Anchors for Pair {
     fn anchor(&self, slot: u32, prefix: &str, _: usize, _: f32) -> Option<[f32; 3]> {
-        (prefix == "light_flood").then(|| [12.0 + self.0 * slot as f32, 0.0, 12.0])
+        (prefix == "light_flood").then_some([12.0 + self.0 * slot as f32, 0.0, 12.0])
     }
 }
 
