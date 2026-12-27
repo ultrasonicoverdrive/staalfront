@@ -474,3 +474,41 @@ fn a_flash_shows_little_by_day_and_more_at_dusk() {
         assert!(LightLook::parse(&text).is_err(), "{bad}");
     }
 }
+
+/// The staged light of the start menu (WP11.17d): pinned, and no game resolves it.
+#[test]
+fn the_menu_light_is_staged_and_pinned() {
+    let look = LightLook::embedded();
+    assert_eq!(look.staged.len(), 1);
+    let p = look.staged_preset("menu_dusk").unwrap();
+    assert_eq!(p.grade, "low_dusk");
+    assert_eq!(p.light.sun_direction, [0.80, -0.36, 0.48]);
+    assert_eq!(p.light.sun_color, [1.3, 0.98, 0.78]);
+    assert_eq!(p.light.sky, [0.11, 0.15, 0.28]);
+    assert_eq!(p.light.ground, [0.06, 0.047, 0.045]);
+    assert_eq!((p.light.team_saturation, p.light.team_value), (0.9, 0.95));
+    assert_eq!((p.shadow.strength, p.shadow.softness), (0.52, 1.5));
+    let ground = p.shadow.ground.unwrap();
+    assert_eq!((ground.strength, ground.softness), (0.56, 9.0));
+    assert_eq!(p.haze.colour, [0.16, 0.16, 0.20]);
+    assert_eq!(p.haze.sun_tint, [0.24, 0.15, 0.10]);
+    assert_eq!((p.bloom.strength, p.bloom.gain, p.flash), (1.2, 3.0, 3.0));
+
+    assert!(look.preset("menu_dusk").is_none());
+    assert!(look.for_mission(Some("menu_dusk")).is_err());
+    assert!(
+        look.presets
+            .iter()
+            .all(|q| look.next_name(&q.name) != "menu_dusk")
+    );
+    // Its numbers and its grade are checked like any preset's.
+    let bad = EMBEDDED_LIGHT_LOOK.replacen("flash: 3.0", "flash: 4.1", 1);
+    let e = LightLook::parse(&bad).unwrap_err();
+    assert!(e.contains("menu_dusk"), "{e}");
+    let mut lost = look.clone();
+    lost.staged[0].grade = "fog".to_string();
+    let e = lost
+        .check_grades(&crate::grade_look::GradeLook::embedded())
+        .unwrap_err();
+    assert!(e.contains("menu_dusk"), "{e}");
+}
