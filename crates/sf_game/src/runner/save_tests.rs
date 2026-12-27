@@ -1179,7 +1179,7 @@ fn the_runner_writes_the_ai_level_into_its_record() {
     let game = scenario.game.as_ref().expect("a game record");
     assert_eq!(game.ai_level.as_deref(), Some("unfair"));
     let world = scenario.build_fresh_world().unwrap();
-    assert_eq!(world.income_bonus(PlayerId(1)), 250);
+    assert_eq!(world.income_bonus(PlayerId(1)), 350);
     assert_eq!(world.income_bonus(PlayerId(0)), 0);
 
     // Without `--ai` the record carries no level and builds no bonus.

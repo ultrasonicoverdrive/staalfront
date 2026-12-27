@@ -16,7 +16,7 @@ use sf_sim::{PlayerId, Tick};
 
 /// The permille of the unfair level in the shipped `ai_bonus.ron`, as a literal (`sf_data::ai_bonus` pins the
 /// file; this is what the worlds must get).
-const UNFAIR: u32 = 250;
+const UNFAIR: u32 = 350;
 /// The length of the recorded games, in ticks.
 const TICKS: u64 = 40;
 
