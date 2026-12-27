@@ -345,6 +345,8 @@ pub struct Working {
     pub max_anchors: u32,
     /// The entry of the small glow at a lamp's head (the light on the ground alone is hard to see).
     pub glow: String,
+    /// How much of what is behind it a glow hides, `0..=1`: 0 only adds light, 1 paints over it like a disc.
+    pub glow_cover: f32,
     pub chimney: IdleSmoke,
     pub steam: IdleSmoke,
     /// A steam anchor lower than this above the ground is a vent, `0.5..=30.0` metres.
@@ -672,6 +674,7 @@ impl SpriteTable {
             range_f(&format!("{at} glow_size"), l.glow_size, 0.05, 8.0)?;
             range_f(&format!("{at} glow_opacity"), l.glow_opacity, 0.05, 1.0)?;
         }
+        range_f("working.glow_cover", w.glow_cover, 0.0, 1.0)?;
         range_u("working.max_lamps", w.max_lamps, 0, MAX_LIGHTS)?;
         range_f("working.max_lamp_screens", w.max_lamp_screens, 0.05, 4.0)?;
         for (k, b) in &t.fire.by_damage_type {
@@ -2031,7 +2034,8 @@ mod working_pins {
         let t = SpriteTable::embedded();
         let w = &t.working;
         assert_eq!((w.max_anchors, w.glow.as_str()), (4, "dot"));
-        assert_eq!((w.max_lamps, w.max_lamp_screens), (24, 1.0));
+        assert_eq!((w.max_lamps, w.max_lamp_screens), (24, 1.8));
+        assert_eq!(w.glow_cover, 0.0);
         let v = &w.vent;
         assert_eq!(
             (
@@ -2056,8 +2060,8 @@ mod working_pins {
             );
         }
         for (l, anchor, radius, colour, strength, glow) in [
-            (&w.door, "light_door", 9.0, (255, 172, 80), 8.0, 1.5),
-            (&w.flood, "light_flood", 13.0, (255, 200, 130), 6.0, 1.9),
+            (&w.door, "light_door", 11.0, (255, 172, 80), 8.0, 0.9),
+            (&w.flood, "light_flood", 15.0, (255, 200, 130), 8.0, 1.2),
         ] {
             assert_eq!(
                 (l.anchor.as_str(), l.radius_m, l.colour),
@@ -2065,7 +2069,7 @@ mod working_pins {
             );
             assert_eq!(
                 (l.strength, l.glow_size, l.glow_opacity),
-                (strength, glow, 0.75)
+                (strength, glow, 0.9)
             );
         }
         assert_eq!(
