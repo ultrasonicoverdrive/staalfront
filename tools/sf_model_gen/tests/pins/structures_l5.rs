@@ -1288,7 +1288,7 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
         .into_iter()
         .filter(|(n, _)| !n.contains("_ruin"))
         .collect();
-    assert_eq!(written.len(), 66);
+    assert_eq!(written.len(), 72);
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/set_v6");
     for (name, bytes) in &written[24..] {
         let committed = std::fs::read(dir.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -1351,12 +1351,12 @@ const PINS: [&str; 48] = [
     "veyran_construction_center_damaged.glb 1177768 0x1f711ff5892e46c0",
     "veyran_construction_center_heavily_damaged.glb 1142372 0x21612e46da09b9e9",
     "veyran_construction_center_basecolor.png 3458567 0xb5fd7b6ffe8193ee",
-    "veyran_vehicle_factory.glb 984944 0xd4910fe23236b5f1",
-    "veyran_vehicle_factory_foundation.glb 145036 0x5427a5858f84350a",
-    "veyran_vehicle_factory_scaffolding.glb 305620 0x5c95bd543553d373",
-    "veyran_vehicle_factory_damaged.glb 1060312 0xe1ad74a5f7e63aaf",
-    "veyran_vehicle_factory_heavily_damaged.glb 1141024 0x8a2d3f5205dc7f74",
-    "veyran_vehicle_factory_basecolor.png 3047698 0x3f48c733d581b74c",
+    "veyran_vehicle_factory.glb 984944 0x6b6eba8ec13e8a45",
+    "veyran_vehicle_factory_foundation.glb 145036 0x494883bc89cf955e",
+    "veyran_vehicle_factory_scaffolding.glb 305620 0x81a6e1b0a962ad2b",
+    "veyran_vehicle_factory_damaged.glb 1060312 0x734fdab15b171a75",
+    "veyran_vehicle_factory_heavily_damaged.glb 1139824 0x8ccb283b49e2af16",
+    "veyran_vehicle_factory_basecolor.png 3047514 0xa597e28c80577b32",
 ];
 
 /// The small numbers that moved out of the factory's, barracks' and refinery's Rust into RON (sweep #252 D4, sweep #255):
