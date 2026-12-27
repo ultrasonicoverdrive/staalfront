@@ -107,7 +107,7 @@
             },
             icon: "refinery",
             build_picture: (color: (200, 140, 60), label: "REF", order: 20),
-            // placeholder: build_seconds, sight, storage (ten harvester loads).
+            // placeholder: build_seconds, sight, storage (twenty harvester loads).
         ),
         (
             kind: 3, id: "barracks", factions: [Meridian, Veyran], category: Structure,

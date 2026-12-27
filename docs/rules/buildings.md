@@ -325,7 +325,7 @@ leaves it out no more (`sandbox::LEFT_OUT` is gone, `the_ore_silo_is_in_the_demo
   makes no sense before a refinery stands. Both factions, no other prerequisite; nothing in the approved tree
   needs it, so the tree's other nodes do not change.
 * **Numbers (all placeholders):** 250 credits, 12 seconds, power -10, footprint 2x2, 450 hit points, sight 4,
-  **storage 1500** (the refinery stores 2000).
+  **storage 1500** (the refinery stores 4000).
 * **Function:** `None`: nothing but its `storage` number is read by the rules (the function list says "a storage
   tank" for this case). No new function, no Rust change. It has no exit side and no model of its own yet (a cube).
 * **Alternatives for Tijmen:** `requires: ["power_plant"]` (a silo before the first refinery: useless, the store is

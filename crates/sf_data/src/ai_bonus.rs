@@ -124,7 +124,7 @@ mod tests {
     }
 
     /// The tuned permille of the unfair level (docs/rules/ai.md, "The unfair level (WP9.4b-2)").
-    const UNFAIR: u32 = 250;
+    const UNFAIR: u32 = 350;
 
     #[test]
     fn a_bad_file_is_an_error_and_not_a_panic() {
