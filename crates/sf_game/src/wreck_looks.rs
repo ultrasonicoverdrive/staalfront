@@ -438,7 +438,7 @@ mod tests {
                 ((4, 5), "set_v6/neutral_rubble_4x5.glb"),
             ]
         );
-        // WP11.14l-5: the seven Meridian structures. WP11.14v1: and the Veyran power plant. WP11.14v2: and the Veyran barracks (last).
+        // WP11.14l-5: the seven Meridian structures. WP11.14v1: and the Veyran power plant. WP11.14v2: and the Veyran barracks. WP11.14v3: and the Veyran refinery (last).
         let ruins: Vec<_> = w
             .ruins
             .iter()
@@ -462,6 +462,8 @@ mod tests {
         want.insert(2, ("power_plant", Faction::Veyran, veyran_plant));
         let veyran_barracks = "set_v6/veyran_barracks_ruin.glb".to_owned();
         want.push(("barracks", Faction::Veyran, veyran_barracks));
+        let veyran_refinery = "set_v6/veyran_refinery_ruin.glb".to_owned();
+        want.push(("refinery", Faction::Veyran, veyran_refinery));
         assert_eq!(ruins, want);
         // Every model the file names is on disk.
         let models = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");

@@ -103,7 +103,7 @@
             model: Glb("testpack_v1/models/raffinaderij.glb"), strategic_icon: Square,
             models: {
                 Meridian: Glb("set_v6/meridian_refinery.glb"),
-                Veyran: Glb("set_v5/veyran_refinery.glb"),
+                Veyran: Glb("set_v6/veyran_refinery.glb"),
             },
             icon: "refinery",
             build_picture: (color: (200, 140, 60), label: "REF", order: 20),
