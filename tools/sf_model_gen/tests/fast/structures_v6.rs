@@ -72,6 +72,8 @@ fn the_shipped_file_has_these_numbers() {
             ("st_olive", [88, 94, 70], "plate"),
             // WP11.12l-3: the factory's dark olive for its machines and stacks' bands.
             ("st_olive_dark", [64, 70, 52], "plate"),
+            // WP11.14s1: the Meridian shipyard's sand concrete.
+            ("st_sand", [164, 150, 116], "concrete"),
         ]
     );
     assert_eq!(

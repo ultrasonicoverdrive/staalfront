@@ -617,3 +617,9 @@ probes themselves are in neither the set nor the game. Numbers: `veyran` of
 | `light_door` | -2450, 1540, 1700 |
 | `fx_steam_0` | -1800, 3286, 300 |
 | `light_flood_0` | 3050, 2780, 2600 |
+
+## The shipyards (WP11.14s1)
+
+- Kind 8, 4 x 5 cells, `needs_water`, exit side +X. `unit_defs.ron` names `set_v6/meridian_shipyard.glb` and `set_v6/veyran_shipyard.glb`; `wrecks.ron` `ruins` names their cold ruins (last entries).
+- Both are drydocks whose basin is open to +X. Meridian: sand concrete quays with a step, a gantry truss crane, floodlight masts, a workshop shed, rails, bollards, drums, crates, rope coils. Veyran: plate quays with sloped buttresses, a covered hall under a gantry portal, an armoured control tower with windows. Numbers `shipyard` and `veyran_shipyard` of `structures_v6.ron`.
+- Damaged: Meridian hangs its hook askew and loses part of the shed roof; Veyran holes its hall roof. Heavily damaged: the crane jib sags into the basin; the portal beam falls and the far half of the hall roof is gone.

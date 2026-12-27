@@ -1986,6 +1986,8 @@ pub struct Config {
     pub power_plant: PowerPlant,
     pub radar: Radar,
     pub ore_silo: OreSilo,
+    pub shipyard: super::shipyard::Shipyard,
+    pub veyran_shipyard: super::veyran_shipyard::VeyranShipyard,
     /// What a destroyed building leaves (WP11.14l-1).
     pub ruin: super::ruin::Ruin,
     /// What stands of a player's structure when it is destroyed (WP11.14l-5).
@@ -2509,6 +2511,8 @@ impl Config {
         e.extend(c.veyran_factory.check());
         e.extend(c.veyran_radar.check());
         e.extend(c.veyran_silo.check());
+        e.extend(c.shipyard.check());
+        e.extend(c.veyran_shipyard.check());
         e.extend(super::ruin::check(&c.ruin, c.cell_mm));
         e.extend(super::remains::check(&c.remains, |id| {
             // A Veyran yard `veyran_<record>` stands on the record's footprint.
