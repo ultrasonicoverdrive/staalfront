@@ -184,6 +184,11 @@ struct TerrainParams {
     shore_line: vec4<f32>,
     // How much further out than `bed_hidden` for every metre the look goes aside while it goes a metre down (m), and that ratio where there is no eye.
     bed_view: vec4<f32>,
+    // Standing water in a ditch (terrain_look.ron `splat.standing`): the colours (linear) of its deep water, silt and
+    // scum; w of the first two: the slope of its ripples, and the share of a puddle's sky it mirrors.
+    standing_deep: vec4<f32>,
+    standing_silt: vec4<f32>,
+    standing_scum: vec4<f32>,
 };
 
 // Mirrors sf_render::water_gpu::WaterParams.

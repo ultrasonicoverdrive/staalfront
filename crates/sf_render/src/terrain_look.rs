@@ -648,6 +648,40 @@ impl Puddles {
     }
 }
 
+/// Standing water in a ditch (WP12.9-8, `terrain.wgsl`): the murky water over the mud of a channel.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StandingWater {
+    /// Colours, linear light: the water, and the patches of silt and scum in it.
+    pub deep: [f32; 3],
+    pub silt: [f32; 3],
+    pub scum: [f32; 3],
+    /// The slope of its ripples, and the share of a puddle's sky it mirrors.
+    pub ripple: f32,
+    pub sheen: f32,
+}
+
+impl StandingWater {
+    fn validate(&self) -> Result<(), String> {
+        let colours = [
+            ("deep", self.deep),
+            ("silt", self.silt),
+            ("scum", self.scum),
+        ];
+        let numbers = [("ripple", self.ripple), ("sheen", self.sheen)];
+        let all = colours
+            .into_iter()
+            .flat_map(|(name, c)| c.map(|v| (name, v)))
+            .chain(numbers);
+        for (name, v) in all {
+            if !(v.is_finite() && (0.0..=1.0).contains(&v)) {
+                return Err(format!("standing.{name} must be 0..=1"));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Ruts in the open ground where vehicles drove (WP11.18c4, `terrain.wgsl` `press_ruts`): two wheel bands along the track the
 /// game remembers. Lengths are metres.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
@@ -743,6 +777,7 @@ pub struct SplatLook {
     /// What mud leaves of the light it reflects (`0..=1` each): (1, 1, 1) mirrors the sky and reads as slate.
     pub mud_sheen: [f32; 3],
     pub puddles: Puddles,
+    pub standing: StandingWater,
     pub ruts: Ruts,
 }
 
@@ -1471,6 +1506,9 @@ fn validate_splat(s: &SplatLook) -> Result<(), LookError> {
         return Err(LookError("splat.mud_sheen must be 0.0..=1.0".into()));
     }
     s.puddles
+        .validate()
+        .map_err(|e| LookError(format!("splat.{e}")))?;
+    s.standing
         .validate()
         .map_err(|e| LookError(format!("splat.{e}")))?;
     s.ruts
