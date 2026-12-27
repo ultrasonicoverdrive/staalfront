@@ -205,6 +205,7 @@ fn flat_lighting(to_light: Vec3) -> Lighting {
         ambient_ground: Vec3::splat(0.05),
         team_saturation: 1.0,
         team_value: 1.0,
+        ..Lighting::default()
     }
 }
 

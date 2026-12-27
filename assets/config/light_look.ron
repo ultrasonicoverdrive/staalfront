@@ -10,6 +10,9 @@
 //                   how the team colour of units and buildings in the world is muted (1 and 1 = the
 //                   colour of the player as it is). Icons, the HUD and the minimap keep full colours.
 //   grade           the preset of grade_look.ron that goes with this light
+//   windows         (WP11.11r, optional) lit window panes: `glow` the light a lit pane adds, linear RGB (0..4),
+//                   `share` the share of the panes that are lit (0..1). Without it the panes stay dark glass.
+//                   Only the dusk presets have it (docs/rules/light_look.md, "Windows").
 //   shadow          the sun shadow of this light (WP11.11c): `strength` is the share of the sun's light
 //                   a fully shadowed surface loses (0..1; the ambient stays), `softness` the spacing of
 //                   the 3 x 3 filter taps in shadow-map texels (0.5..4, larger = softer edge). `ground`
@@ -118,6 +121,7 @@
                 ground: (0.10, 0.09, 0.09),
                 team_saturation: 0.9,
                 team_value: 0.95,
+                windows: Some((glow: (0.72, 0.38, 0.10), share: 0.65)),
             ),
             shadow: (strength: 0.6, softness: 1.5),
             haze: (colour: (0.32, 0.24, 0.20), sun_tint: (0.40, 0.24, 0.14)),
@@ -150,6 +154,7 @@
                 ground: (0.10, 0.07, 0.06),
                 team_saturation: 0.9,
                 team_value: 0.95,
+                windows: Some((glow: (0.90, 0.47, 0.12), share: 0.65)),
             ),
             shadow: (strength: 0.52, softness: 1.5, ground: Some((strength: 0.56, softness: 9.0))),
             haze: (colour: (0.32, 0.24, 0.20), sun_tint: (0.40, 0.24, 0.14)),

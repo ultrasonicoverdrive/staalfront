@@ -74,6 +74,10 @@ pub struct Lighting {
     pub team_saturation: f32,
     /// Brightness factor of the team colour in the world.
     pub team_value: f32,
+    /// The light a lit window pane adds, linear RGB (WP11.11r); zero = dark glass.
+    pub window_glow: Vec3,
+    /// The share of window panes that are lit, 0..=1.
+    pub window_share: f32,
 }
 
 impl Default for Lighting {
@@ -85,6 +89,8 @@ impl Default for Lighting {
             ambient_ground: Vec3::new(0.22, 0.25, 0.30),
             team_saturation: 1.0,
             team_value: 1.0,
+            window_glow: Vec3::ZERO,
+            window_share: 0.0,
         }
     }
 }
@@ -99,6 +105,8 @@ impl Lighting {
             ambient_ground: Vec3::from_array(p.ground),
             team_saturation: p.team_saturation,
             team_value: p.team_value,
+            window_glow: p.windows.map_or(Vec3::ZERO, |w| Vec3::from_array(w.glow)),
+            window_share: p.windows.map_or(0.0, |w| w.share),
         }
     }
 
@@ -312,10 +320,18 @@ impl Globals {
         Self {
             view_proj: view_proj.to_cols_array_2d(),
             light_dir: to_light.extend(0.0).to_array(),
-            light_color: lighting.color.extend(0.0).to_array(),
-            ambient: lighting.ambient.extend(0.0).to_array(),
-            ambient_ground: lighting.ambient_ground.extend(0.0).to_array(),
-            team: [lighting.team_saturation, lighting.team_value, 0.0, 0.0],
+            light_color: lighting.color.extend(lighting.window_glow.x).to_array(),
+            ambient: lighting.ambient.extend(lighting.window_glow.y).to_array(),
+            ambient_ground: lighting
+                .ambient_ground
+                .extend(lighting.window_glow.z)
+                .to_array(),
+            team: [
+                lighting.team_saturation,
+                lighting.team_value,
+                lighting.window_share,
+                0.0,
+            ],
             shadow_view_proj: Mat4::IDENTITY.to_cols_array_2d(),
             shadow: [0.0; 4],
             wind: [0.0; 4],

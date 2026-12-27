@@ -90,3 +90,21 @@ dE 12 of the terrain, team stripe dE >= 30. The limits are those of the ungraded
 No exception list is needed. The margins are small on the stripes (smallest 30.9) and the mute is what is
 paid for them: at saturation 0.85 and value 0.95 the day look already has stripes at 28.5 (measured while
 tuning), so a stronger mute fails the test and the limit wins.
+
+## Windows (WP11.11r)
+
+In the dusk presets the window panes of the v6 buildings light up. Presentation only.
+
+- **Data.** A preset's `light.windows` (`glow` the light a lit pane adds, `share` the share of panes lit). Only
+  `dusk` and `low_dusk` have it; `clear_day`, `day`, `overcast`, `grey_day` and `neutral` keep dark glass.
+- **Which triangles are glass.** A painted model has one image and one material, so the glass cannot be read from
+  the file. `assets/config/window_panes.ron` lists a box per pane, written from the model recipes (the pieces of
+  `arch_glass`); the loader (`sf_render::windows`) gives the triangles inside a box the team weight `-(1 + pane)`.
+  The models, the vertex layout and the draw calls are unchanged. A changed recipe makes
+  `window_panes_file_is_current` fail; `SF_WRITE_PANES=1` on that test writes the file again.
+- **Who is lit.** Only the finished, damaged and heavily damaged models have panes: foundation, scaffolding and
+  ruin stay dark, and so does a building that is gone. A model drawn dimmed (out of sight, remembered in the fog)
+  or singed stays dark. Which panes are lit is a hash of the pane and the building's place, so it does not change.
+- **Gaps.** Buildings still drawn with set v5 models (Veyran construction center, refinery, vehicle factory and
+  radar) have no panes. Power and damage do not switch windows off. A lit pane does not light the ground and is
+  not a bloom source.

@@ -474,3 +474,28 @@ fn a_flash_shows_little_by_day_and_more_at_dusk() {
         assert!(LightLook::parse(&text).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn only_the_dusk_presets_light_the_windows() {
+    let look = LightLook::embedded();
+    for p in &look.presets {
+        let got = p.light.windows.map(|w| (w.glow, w.share));
+        let want = match p.name.as_str() {
+            "dusk" => Some(([0.72, 0.38, 0.10], 0.65)),
+            "low_dusk" => Some(([0.90, 0.47, 0.12], 0.65)),
+            _ => None,
+        };
+        assert_eq!(got, want, "{}", p.name);
+    }
+    let mut bad = look.presets[0].light;
+    bad.windows = Some(WindowGlow {
+        glow: [1.0, 1.0, 1.0],
+        share: 1.5,
+    });
+    assert!(bad.check().unwrap_err().contains("windows.share"));
+    bad.windows = Some(WindowGlow {
+        glow: [5.0, 1.0, 1.0],
+        share: 0.5,
+    });
+    assert!(bad.check().unwrap_err().contains("windows.glow[0]"));
+}

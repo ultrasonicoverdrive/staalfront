@@ -110,6 +110,7 @@ pub mod water_bed;
 mod water_gpu;
 pub mod water_map;
 pub mod wear;
+pub mod windows;
 pub mod zoom;
 pub use terrain_gpu::FogShading;
 pub use terrain_pipelines::{Gates, GroundState};

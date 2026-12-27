@@ -23,7 +23,8 @@ struct Globals {
     // ambient light is the blend by the up-component of the normal.
     ambient: vec4<f32>,
     ambient_ground: vec4<f32>,
-    // x: saturation of the team colour in the world, y: its brightness factor (WP11.11b).
+    // x: saturation of the team colour in the world, y: its brightness factor (WP11.11b), z: the share of
+    // window panes that are lit (WP11.11r; the glow itself is in the w of light_color, ambient and ambient_ground).
         team: vec4<f32>,
     // The sun shadow (WP11.11c, sf_render::sun_shadow): world to the shadow map's clip space, and
     // x strength (0 = off), y filter tap spacing in texels, z one texel (1 / size), w normal offset (m).
@@ -136,6 +137,8 @@ struct VertexOut {
     // World position, for the sun shadow (WP11.11c).
     @location(6) world: vec3<f32>,
     @location(7) burn: vec4<f32>,
+    // The light a lit window pane adds (WP11.11r); zero for everything else. Flat: one value per pane.
+    @location(8) @interpolate(flat) glow: vec3<f32>,
 };
 
 // ---------------------------------------------------------------------------
@@ -297,6 +300,22 @@ fn embers(colour: vec4<f32>, burn: vec4<f32>) -> vec4<f32> {
     return vec4<f32>(vec3<f32>(1.0, 0.28, 0.02) * (0.5 + n / EMBER_SHARE), colour.a);
 }
 
+// The glow of a window pane (WP11.11r, docs/rules/light_look.md, "Windows"). A pane vertex has the team
+// weight -(1 + pane number) (sf_render::windows). Which panes are lit is a hash of the pane and the place of the
+// building, so it never changes while the building stands. A building the player does not see is drawn dimmed
+// (model3.w below 1) or singed (below 0) and stays dark.
+fn window_glow(team_weight: f32, model3: vec4<f32>) -> vec3<f32> {
+    if (team_weight > -0.5 || model3.w < 0.999 || globals.team.z <= 0.0) {
+        return vec3<f32>(0.0);
+    }
+    let h = cell_hash(vec3<f32>(floor(model3.x), floor(-team_weight + 0.5) * 7.0, floor(model3.z)));
+    if (h >= globals.team.z) {
+        return vec3<f32>(0.0);
+    }
+    let glow = vec3<f32>(globals.light_color.w, globals.ambient.w, globals.ambient_ground.w);
+    return glow * (0.65 + 0.35 * fract(h * 17.0));
+}
+
 @vertex
 fn vs_main(in: VertexIn) -> VertexOut {
     let model = instance_model(in);
@@ -310,13 +329,15 @@ fn vs_main(in: VertexIn) -> VertexOut {
     out.normal = (model * vec4<f32>(in.normal, 0.0)).xyz;
     let team_colour = mute_team(in.color.rgb);
     // The bottom row is not part of the model: its last number is how much of its light the instance shows (1, less in the fog of war).
-    out.color = mix(in.material.rgb, team_colour, in.material.a) * in.model3.w;
+    let team_weight = max(in.material.a, 0.0);
+    out.glow = window_glow(in.material.a, in.model3);
+    out.color = mix(in.material.rgb, team_colour, team_weight) * in.model3.w;
     if (in.model3.w < 0.0) {
         out.color = singed(in.material.rgb, in.color.rgb, -in.model3.w);
     }
     out.weight = in.color.a;
     out.uv = in.uv;
-    out.team = in.material.a;
+    out.team = team_weight;
     out.player = team_colour;
     return out;
 }
@@ -331,7 +352,8 @@ struct SceneOut {
 
 @fragment
 fn fs_main(in: VertexOut) -> SceneOut {
-    return SceneOut(embers(scene_colour(in), in.burn), 1.0);
+    let c = scene_colour(in);
+    return SceneOut(embers(vec4<f32>(c.rgb + in.glow, c.a), in.burn), 1.0);
 }
 
 // The colour of `fs_main`.

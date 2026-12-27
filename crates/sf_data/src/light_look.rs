@@ -40,6 +40,19 @@ pub struct LightParams {
     pub team_saturation: f32,
     /// Brightness factor of the team colour in the world, `0.3..=1.0`.
     pub team_value: f32,
+    /// The glow of lit window panes in this light (WP11.11r); absent = the panes stay dark glass.
+    #[serde(default)]
+    pub windows: Option<WindowGlow>,
+}
+
+/// Lit window panes (`docs/rules/light_look.md`, "Windows").
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WindowGlow {
+    /// The light a lit pane adds, linear RGB, each channel `0.0..=4.0`.
+    pub glow: [f32; 3],
+    /// The share of panes that are lit, `0.0..=1.0`.
+    pub share: f32,
 }
 
 /// A named light and the grade it goes with.
@@ -297,6 +310,7 @@ impl LightParams {
         ground: [0.22, 0.25, 0.30],
         team_saturation: 1.0,
         team_value: 1.0,
+        windows: None,
     };
 
     /// Checks every number against its range. The error names the field.
@@ -316,6 +330,12 @@ impl LightParams {
         }
         for (i, v) in self.ground.iter().enumerate() {
             checks.push((format!("ground[{i}]"), *v, 0.0, 1.0));
+        }
+        if let Some(w) = &self.windows {
+            for (i, v) in w.glow.iter().enumerate() {
+                checks.push((format!("windows.glow[{i}]"), *v, 0.0, 4.0));
+            }
+            checks.push(("windows.share".into(), w.share, 0.0, 1.0));
         }
         for (name, v, lo, hi) in checks {
             if !(lo..=hi).contains(&v) {
