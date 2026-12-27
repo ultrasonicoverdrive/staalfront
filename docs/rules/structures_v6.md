@@ -552,13 +552,24 @@ probes themselves are in neither the set nor the game. Numbers: `veyran` of
 | `light_flood_1` | 3100, 3580, 6400 |
 | `light_door` | -2300, 2300, 4080 |
 
+## The Veyran vehicle factory (WP11.14v4)
+
+- Kind 4, 3 x 4. `unit_defs.ron` names `set_v6/veyran_vehicle_factory.glb`; `wrecks.ron` `ruins` names its cold ruin (last entry).
+- One long concrete assembly hall with a closed mansard roof of plates and four leaning concrete frames, the gate on +x under a cantilevered canopy, a second wide open door in the south wall (the game camera looks from the south; `the_veyran_factory_south_door_is_not_hidden`), a low parts annex with two goose-neck exhausts behind, a yard in front with the crane to the east of the door and chassis and wheels to the west. Numbers `veyran_factory` of `structures_v6.ron` (small detail offsets are literals in the recipe).
+- Vehicles leave by the exit cell at model z +2000: the lane from the gate to the +x edge holds nothing solid up to the canopy (`the_veyran_factory_lane_is_clear`).
+- Named points of the finished building (empty nodes, pinned by `the_veyran_factory_names_its_points`; model mm, y up):
+  `fx_chimney_0` (-2700, 6450, -4550), `fx_chimney_1` (-1600, 6450, -4550), `fx_steam_0` (1700, 5800, 600), `light_flood_0` (4900, 2980, 4800), `light_flood_1` (-4800, 2980, 7000), `light_door` (-850, 2700, 4650, the south door).
+- Team: one broad band on each bay of the south slope, two strips on the canopy, one upright band each side of the south door, strips on the roof top and annex, slashes on the gate frame; apron markers only while going up or heavily damaged.
+- Damaged opens one slope bay and one roof plate and breaks windows; heavily damaged opens the roof wide, drops the crane girder, breaks an exhaust and takes one floodlight.
+- Windows are single flat quads in `arch_glass`. The upright ones are listed in `assets/config/window_panes.ron` and light in the dusk presets; the skylights are flat and stay dark. The heavily damaged state has no third window over the gate (the break runs through its place).
+
 ## The Veyran refinery (WP11.14v3)
 
 - Kind 2, 3 x 4. `unit_defs.ron` names `set_v6/veyran_refinery.glb`; `wrecks.ron` `ruins` names its cold ruin (last entry).
 - A concrete crusher hall with an open dock bay on +x and a ramp to the +x edge on the row z +2000 (where the sim docks), a plant block with a steel stack, two plate silos, a cased conveyor up to them, a low service wing. Numbers `veyran_refinery` of `structures_v6.ron`.
 - The halls are long and low with closed plate roofs inside a low parapet (`parapet_mm`), with roof boxes and ducts. Team marks are a few large bands: one round each silo, one along the wing wall and over the dock mouth (`band_mm`), and strips along the parapets (`strip_mm`). Apron markers only while going up or heavily damaged.
 - A hall going up has no crimson trim (the scaffolding cut runs through it). At the far level a standing hall is one closed block with its holes as dark patches, a hall going up a block without trim. A heavily damaged hall draws no lift lines (`broken_lift_mm`, triangle budget).
-- Ore is the material `st_ore` (warm orange). Windows are single flat quads facing out in `arch_glass` (dark now, to be lit later).
+- Ore is the material `st_ore` (warm orange). Windows are single flat quads facing out in `arch_glass` (listed in `assets/config/window_panes.ron`, lit in the dusk presets).
 - Named points of the finished working building (empty nodes, pinned by `the_veyran_refinery_names_its_points`; model mm, y up):
   `fx_chimney_0` (-4000, 8300, 5600), `fx_steam_0` (-1600, 5150, 4000), `light_flood_0` (5000, 2980, -400), `light_flood_1` (-4600, 2980, 7300), `light_door` (3500, 2800, 2000).
 - Damaged holes the roofs, tears a hole in one silo with ore at its foot, hangs the belt and breaks windows; heavily damaged opens the roofs, tears that silo open (`fx_smoke_silo_1`), drops the conveyor and takes one floodlight.

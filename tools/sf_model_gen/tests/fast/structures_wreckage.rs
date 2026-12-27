@@ -284,7 +284,7 @@ fn the_whole_and_the_construction_stages_are_unchanged() {
     assert_eq!(got, want);
 }
 
-const UNCHANGED: [(&str, u64); 12] = [
+const UNCHANGED: [(&str, u64); 13] = [
     ("meridian_construction_center", 0xefa934fdbb0bfe6e),
     ("meridian_vehicle_factory", 0xde10d8626bcb0649),
     ("meridian_barracks", 0x81b42858512720d1),
@@ -300,7 +300,9 @@ const UNCHANGED: [(&str, u64); 12] = [
     ("veyran_refinery", 0xbdb2864997c7bf25),
     // WP11.14v5: new with the Veyran construction center; the ten above did not move.
     ("veyran_construction_center", 0x6f39fcb6c7a559e8),
-    // WP11.14v6: new with the Veyran radar; the eleven above did not move.
+    // WP11.14v4: new with the Veyran vehicle factory; the eleven above did not move.
+    ("veyran_vehicle_factory", 0x20eeffe3f9e3bb96),
+    // WP11.14v6: new with the Veyran radar; the twelve above did not move.
     ("veyran_radar", 0x9a19f6faf05a86be),
 ];
 

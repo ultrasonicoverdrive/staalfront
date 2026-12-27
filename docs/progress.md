@@ -6265,3 +6265,8 @@ A stepped concrete keep with sloped buttresses, a closed control cab, a garage w
 * **Shapes.** The ruin models come after the 255 shapes a save can name (a ruin is never a ghost), so the save format is unchanged.
 * **Pictures.** `docs/screenshots/wp11.14l-5/`: three ruins (barracks, power plant, vehicle factory) and one mid-collapse, from the game with a throw-away spawn hook that is not committed.
 * **Gaps.** Only three of the seven ruins were looked at in the game; no Veyran ruins; the ruins of large yards end in a hard rim on the grass; saving or loading with a ruin on the map has no test of its own.
+
+### WP11.14v4 note: the Veyran vehicle factory (27-12-2026, `wp/11.14v4-veyran-factory`)
+
+* The fourth Veyran structure in the set and the game, all states and a cold ruin: a long assembly hall with a closed mansard roof and four leaning concrete frames, gate on +x under a canopy, an open south door for the camera, a parts annex, a crane yard. Recipe `v6/structures/veyran_factory.rs`, numbers `veyran_factory` of `structures_v6.ron`; rules in `docs/rules/structures_v6.md`.
+* Gaps: small detail offsets (roof fittings, yard pieces) are literals in the recipe; the sim lets vehicles out on +x (`exit_side: PosX`), which the game camera does not face, so the open south door is for show only; no run of the game itself; three Veyran structures are still set v5.

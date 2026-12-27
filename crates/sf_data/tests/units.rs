@@ -787,6 +787,7 @@ fn every_role_is_wired_to_its_art_set() {
         ("veyran", "refinery"),
         ("veyran", "construction_center"),
         ("veyran", "radar"),
+        ("veyran", "vehicle_factory"),
         ("meridian", "construction_center"),
         ("meridian", "vehicle_factory"),
         ("meridian", "barracks"),
@@ -953,7 +954,7 @@ fn every_role_is_wired_to_its_art_set() {
     // WP11.14v2: and the Veyran barracks (likewise).
     // WP11.14v3: and the Veyran refinery (likewise).
     // WP11.14v5: and the Veyran construction center (likewise).
-    // WP11.14v6: and the Veyran radar (likewise).
+    // WP11.14v4 and v6: and the Veyran vehicle factory and radar (likewise).
     // WP12.9-1: and the demolition_engineer, which is drawn with the Meridian engineer's file (1 more).
     // WP12.9-1: the guarded_transmitter names the relay_transmitter's set v5 file (1 more in the v5 count).
     assert_eq!(
@@ -963,7 +964,7 @@ fn every_role_is_wired_to_its_art_set() {
     );
     assert_eq!(
         counted[2],
-        v5_pairs.len() + 7 + 15 + 2 + 11 + 1 - 16 - 1 - 2 - 1 - 3 - 1 + 1 - 1 - 1 - 1 - 1, // WP11.14v2/v3/v5/v6: the Veyran barracks, refinery, center and radar left
+        v5_pairs.len() + 7 + 15 + 2 + 11 + 1 - 16 - 1 - 2 - 1 - 3 - 1 + 1 - 1 - 1 - 1 - 1 - 1, // WP11.14v2..v6: the Veyran barracks, refinery, vehicle factory, center and radar left
         "the set v5 files"
     );
 }

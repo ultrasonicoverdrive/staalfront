@@ -1487,12 +1487,13 @@ fn the_far_hall_has_inner_faces_that_look_inwards() {
     assert!(inner.iter().all(|tri| tri.normal()[0] < 0));
 }
 
-/// WP11.14v1 and v2: the Veyran power plant, barracks and refinery keep the harness's rules in every state and the ruin at every level: team share,
+/// WP11.14v1 and v2: the Veyran power plant, barracks, refinery and vehicle factory keep the harness's rules in every state and the ruin at every level: team share,
 /// panel cap, footprint and the building budget; its ruin is concrete and plate, no brick, timber or char.
 #[test]
 fn the_veyran_structures_keep_the_state_rules() {
     use sf_model_gen::v6::structures::veyran_barracks::VEYRAN_BARRACKS;
     use sf_model_gen::v6::structures::veyran_center::VEYRAN_CENTER;
+    use sf_model_gen::v6::structures::veyran_factory::VEYRAN_FACTORY;
     use sf_model_gen::v6::structures::veyran_power::VEYRAN_POWER;
     use sf_model_gen::v6::structures::veyran_radar::VEYRAN_RADAR;
     use sf_model_gen::v6::structures::veyran_refinery::VEYRAN_REFINERY;
@@ -1504,6 +1505,7 @@ fn the_veyran_structures_keep_the_state_rules() {
         VEYRAN_BARRACKS,
         VEYRAN_REFINERY,
         VEYRAN_CENTER,
+        VEYRAN_FACTORY,
         VEYRAN_RADAR,
     ] {
         let set = Setup {
@@ -1668,6 +1670,89 @@ fn the_veyran_center_names_its_points() {
     ];
     let want: Vec<(String, [i32; 3])> = want.iter().map(|&(n, p)| (n.to_owned(), p)).collect();
     assert_eq!(got, want);
+}
+
+/// WP11.14v4: the named points of the finished Veyran vehicle factory, by name and place (`structures_v6.md`), at the
+/// finest level; no other prefix on the working building.
+#[test]
+fn the_veyran_factory_names_its_points() {
+    use sf_model_gen::v6::structures::veyran_factory::VEYRAN_FACTORY;
+    let f = fixture();
+    let set = Setup {
+        k: &f.k,
+        c: &f.c,
+        pal: &f.pal,
+        s: &VEYRAN_FACTORY,
+    };
+    let (_, anchors) = level(&set, State::Finished, Lod(0));
+    let got: Vec<(String, [i32; 3])> = anchors.into_iter().collect();
+    let want: Vec<(String, [i32; 3])> = [
+        ("fx_steam_0", [1700, 5800, 600]),
+        ("fx_chimney_0", [-2700, 6450, -4550]),
+        ("fx_chimney_1", [-1600, 6450, -4550]),
+        ("light_flood_0", [4900, 2980, 4800]),
+        ("light_flood_1", [-4800, 2980, 7000]),
+        ("light_door", [-850, 2700, 4650]),
+    ]
+    .iter()
+    .map(|&(n, p)| (n.to_owned(), p))
+    .collect();
+    assert_eq!(got, want);
+}
+
+/// WP11.14v4: the open south door, which the game camera looks at, has nothing standing in front of it (only the low
+/// yard fence) in a finished or damaged factory.
+#[test]
+fn the_veyran_factory_south_door_is_not_hidden() {
+    use sf_model_gen::v6::structures::veyran_factory::VEYRAN_FACTORY;
+    let f = fixture();
+    let p = &f.c.veyran_factory;
+    let (dx0, dx1, dh) = p.door_south_mm;
+    let set = Setup {
+        k: &f.k,
+        c: &f.c,
+        pal: &f.pal,
+        s: &VEYRAN_FACTORY,
+    };
+    for state in [State::Finished, State::Damaged] {
+        let (body, _) = level(&set, state, Lod(0));
+        for t in &body.tris {
+            let middle: [i32; 3] =
+                std::array::from_fn(|i| t.v.iter().map(|v| v[i]).sum::<i32>() / 3);
+            for [x, y, z] in t.v.into_iter().chain([middle]) {
+                let over = x > dx0 + 100 && x < dx1 - 100 && z > p.hall_mm.3 + 400;
+                assert!(!(over && y > 900 && y < dh), "{state:?}: {:?}", t.v);
+            }
+        }
+    }
+}
+
+/// WP11.14v4: the lane out of the gate (the exit cell's row, model z +2000, `exit_side: PosX`) holds nothing that
+/// stands between the apron and the canopy, in the states a finished factory has.
+#[test]
+fn the_veyran_factory_lane_is_clear() {
+    use sf_model_gen::v6::structures::veyran_factory::VEYRAN_FACTORY;
+    let f = fixture();
+    let p = &f.c.veyran_factory;
+    let (gz0, gz1, gh) = p.gate_mm;
+    assert_eq!((gz0 + gz1) / 2, 2000);
+    let set = Setup {
+        k: &f.k,
+        c: &f.c,
+        pal: &f.pal,
+        s: &VEYRAN_FACTORY,
+    };
+    for state in [State::Finished, State::Damaged, State::Heavy] {
+        let (body, _) = level(&set, state, Lod(0));
+        for t in &body.tris {
+            let middle: [i32; 3] =
+                std::array::from_fn(|i| t.v.iter().map(|v| v[i]).sum::<i32>() / 3);
+            for [x, y, z] in t.v.into_iter().chain([middle]) {
+                let over = x > p.hall_mm.2 + 200 && z > gz0 + 100 && z < gz1 - 100;
+                assert!(!(over && y > 300 && y < gh), "{state:?}: {:?}", t.v);
+            }
+        }
+    }
 }
 
 /// WP11.14v6: the named points of the finished Veyran radar (`structures_v6.md`), at the finest level.

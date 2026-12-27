@@ -97,10 +97,12 @@ tuning), so a stronger mute fails the test and the limit wins.
 
 ## Windows (WP11.11r)
 
-In the dusk presets the window panes of the v6 buildings light up. Presentation only.
+In the dusk presets and the start menu's staged light the window panes of the v6 buildings light up. Presentation only.
 
 - **Data.** A preset's `light.windows` (`glow` the light a lit pane adds, `share` the share of panes lit). Only
-  `dusk` and `low_dusk` have it; `clear_day`, `day`, `overcast`, `grey_day` and `neutral` keep dark glass.
+  `dusk`, `low_dusk` and the staged `menu_dusk` (with the values of `low_dusk`) have it; `clear_day`, `day`, `overcast`,
+  `grey_day` and `neutral` keep dark glass. `menu_dusk` had none until WP11.17d2: the backdrop (WP11.17d) and the window
+  light (WP11.11r) were merged side by side, so the buildings behind the menu had dark windows.
 - **Which triangles are glass.** A painted model has one image and one material, so the glass cannot be read from
   the file. `assets/config/window_panes.ron` lists a box per pane, written from the model recipes (the pieces of
   `arch_glass`); the loader (`sf_render::windows`) gives the triangles inside a box the team weight `-(1 + code)`: the pane and the
@@ -116,8 +118,7 @@ In the dusk presets the window panes of the v6 buildings light up. Presentation 
   gives them a dimmer room light (`opening`, a factor on `glow`), draws two uprights (`upright` from the sides)
   and a crossbar (`transom`, height above the foot) of half width `bar`, and lets the light fall off downwards
   (`falloff`), all from the place on the pane.
-- **Gaps.** Buildings still drawn with set v5 models (Veyran vehicle factory)
-  have no panes. Power and damage do not switch windows off. A lit pane does not light the ground and is
+- **Gaps.** Power and damage do not switch windows off. A lit pane does not light the ground and is
   not a bloom source. Only the levels of detail that keep a pane's triangles light it: LOD2 (under 30 px) has no
   lit pane in any model, and LOD1 loses some (12 of 43 on the Veyran barracks, 7 of 16 on the heavily damaged
   Veyran refinery).
