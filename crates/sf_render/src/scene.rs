@@ -384,6 +384,18 @@ mod tests {
     }
 
     #[test]
+    fn the_window_glow_of_the_dusk_preset_reaches_the_globals() {
+        let look = sf_data::light_look::LightLook::embedded();
+        let dusk = look.preset("dusk").expect("dusk");
+        let g = Globals::new(Mat4::IDENTITY, &Lighting::from_params(&dusk.light));
+        let glow = [g.light_color[3], g.ambient[3], g.ambient_ground[3]];
+        assert_eq!(glow, [0.72, 0.38, 0.10]);
+        assert_eq!(g.team[2..], [0.65, 0.03]);
+        assert_eq!(g.light_dir[3], 0.7);
+        assert_eq!(g.surface2[1..], [0.17, 0.33, 0.68]);
+    }
+
+    #[test]
     fn globals_light_points_towards_the_light() {
         let g = Globals::new(Mat4::IDENTITY, &Lighting::default());
         // The light travels downwards, so towards-light has positive y.

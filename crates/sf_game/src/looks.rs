@@ -240,6 +240,8 @@ impl Looks {
                 // The record does not say where its gun pointed: straight ahead, not to the demo's aim.
                 .with_turret(w.facing, w.facing)
                 .with_dim(now.dim)
+                // Dark from the first tick of the fall.
+                .with_dark_windows()
                 .with_shift(before.shift, now.shift)
                 .with_fall(before.fall, now.fall),
         )

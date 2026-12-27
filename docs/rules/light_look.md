@@ -105,11 +105,15 @@ In the dusk presets the window panes of the v6 buildings light up. Presentation 
   `window_panes_file_is_current` fail; `SF_WRITE_PANES=1` on that test writes the file again.
 - **Who is lit.** Only the finished, damaged and heavily damaged models have panes: foundation, scaffolding and
   ruin stay dark, and so does a building that is gone. A model drawn dimmed (out of sight, remembered in the fog)
-  or singed stays dark. Which panes are lit is a hash of the pane and the building's place, so it does not change.
+  or singed stays dark, as do a fog ghost and a building that comes down (`Motion::with_dark_windows`). Which panes
+  are lit is a hash of the pane's number in its model file and the building's place: it holds while the building
+  keeps its model, but can change when damage swaps the model, whose list of panes is another one.
 - **Frames.** The Meridian glass has its frame in the texture. The Veyran openings are painted dark, so the shader
   gives them a dimmer room light (`opening`, a factor on `glow`), draws two uprights (`upright` from the sides)
   and a crossbar (`transom`, height above the foot) of half width `bar`, and lets the light fall off downwards
   (`falloff`), all from the place on the pane.
 - **Gaps.** Buildings still drawn with set v5 models (Veyran construction center, vehicle factory and radar)
   have no panes. Power and damage do not switch windows off. A lit pane does not light the ground and is
-  not a bloom source.
+  not a bloom source. Only the levels of detail that keep a pane's triangles light it: LOD2 (under 30 px) has no
+  lit pane in any model, and LOD1 loses some (12 of 43 on the Veyran barracks, 7 of 16 on the heavily damaged
+  Veyran refinery).

@@ -307,7 +307,8 @@ fn embers(colour: vec4<f32>, burn: vec4<f32>) -> vec4<f32> {
 // The glow of a window pane (WP11.11r, docs/rules/light_look.md, "Windows"). A pane vertex has the team
 // weight -(1 + code), code = bars * 16384 + pane * 256 + u * 16 + v (sf_render::windows). Which panes are lit is a hash of the pane and the place of the
 // building, so it never changes while the building stands. A building the player does not see is drawn dimmed
-// (model3.w below 1) or singed (below 0) and stays dark.
+// (model3.w below 1) or singed (below 0) and stays dark. So is one with dark windows (a fog ghost, a building that
+// comes down), whose w is just under 1 (sf_render::instancing::DARK_WINDOWS_DIM).
 fn pane_code(team_weight: f32) -> u32 {
     return u32(max(-team_weight - 1.0, 0.0) + 0.5);
 }
@@ -322,7 +323,7 @@ fn window_place(team_weight: f32) -> vec3<f32> {
 }
 
 fn window_glow(team_weight: f32, model3: vec4<f32>) -> vec3<f32> {
-    if (team_weight > -0.5 || model3.w < 0.999 || globals.team.z <= 0.0) {
+    if (team_weight > -0.5 || model3.w < 0.99999 || globals.team.z <= 0.0) {
         return vec3<f32>(0.0);
     }
     let h = cell_hash(vec3<f32>(floor(model3.x), f32((pane_code(team_weight) >> 8u) % 64u + 1u) * 7.0, floor(model3.z)));

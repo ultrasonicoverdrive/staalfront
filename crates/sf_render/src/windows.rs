@@ -36,7 +36,7 @@ pub fn panes_of(path: &str) -> usize {
 }
 
 /// What the shader reads of a pane corner: `barred * 16384 + pane * 256 + u * 16 + v`, `u` and `v` the place
-/// on the pane in fifteenths (`v` up). `barred`: the opening has no painted frame and gets a dark cross.
+/// on the pane in fifteenths (`v` up). `barred`: the opening has no painted frame and gets two uprights and a crossbar.
 fn code(barred: bool, pane: usize, u: f32, v: f32) -> f32 {
     let step = |f: f32| (f.clamp(0.0, 1.0) * 15.0).round();
     f32::from(u8::from(barred)) * 16384.0 + pane as f32 * 256.0 + step(u) * 16.0 + step(v)

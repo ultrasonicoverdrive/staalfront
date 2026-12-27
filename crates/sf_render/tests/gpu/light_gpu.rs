@@ -381,7 +381,7 @@ fn window_panes_glow_in_a_lit_preset_only_for_a_building_in_sight() {
     let assets = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
     let config = std::fs::read_to_string(assets.join(sf_render::glb::MODELS_CONFIG)).unwrap();
     // The number of pixels the window glow changes, of a building drawn with light factor `dim`.
-    let changed = |file: &str, share: f32, dim: f32| -> usize {
+    let changed = |file: &str, off: Lighting, on: Lighting, dim: f32, ghost: bool| -> usize {
         let pack = sf_render::glb::load_pack_model(&config, file, IconId(0), &assets, None)
             .expect("barracks");
         let mut inst = Instancer::new(Style::embedded(), (64.0, 64.0));
@@ -393,6 +393,11 @@ fn window_panes_glow_in_a_lit_preset_only_for_a_building_in_sight() {
         let unit = Motion::from_fixed(0, 0, p, p, Facing::new(0), Facing::new(0))
             .with_id(UnitId::from_parts(1, 0))
             .with_dim(dim);
+        let unit = if ghost {
+            unit.with_dark_windows()
+        } else {
+            unit
+        };
         // Two sides at once: every side of the building with a window is seen from one of the two.
         let mut shots = Vec::new();
         for eye in [Vec3::new(14.0, 9.0, 11.0), Vec3::new(-14.0, 9.0, -11.0)] {
@@ -407,13 +412,9 @@ fn window_panes_glow_in_a_lit_preset_only_for_a_building_in_sight() {
             inst.build_frame(&FrameView::models_only(&frustum, 1.0), |_, _| 0.0);
             r.set_view_proj(vp);
             r.upload_units(&inst);
-            r.set_lighting(Lighting::default());
+            r.set_lighting(off);
             let dark = r.render_to_image().expect("render");
-            r.set_lighting(Lighting {
-                window_glow: Vec3::new(1.3, 0.8, 0.3),
-                window_share: share,
-                ..Lighting::default()
-            });
+            r.set_lighting(on);
             shots.push((dark, r.render_to_image().expect("render")));
         }
 
@@ -428,20 +429,51 @@ fn window_panes_glow_in_a_lit_preset_only_for_a_building_in_sight() {
             .sum()
     };
     const BARRACKS: &str = "set_v6/meridian_barracks.glb";
-    let all = changed(BARRACKS, 1.0, 1.0);
+    let lit = |share: f32| Lighting {
+        window_glow: Vec3::new(1.3, 0.8, 0.3),
+        window_share: share,
+        ..Lighting::default()
+    };
+    let meridian = |file: &str, share: f32, dim: f32| -> usize {
+        changed(file, Lighting::default(), lit(share), dim, false)
+    };
+    let all = meridian(BARRACKS, 1.0, 1.0);
     assert!(all > 30, "every pane lit: {all} pixels");
-    let some = changed(BARRACKS, 0.5, 1.0);
+    let some = meridian(BARRACKS, 0.5, 1.0);
     assert!(some > 0 && some < all, "half: {some} of {all}");
     assert_eq!(
-        changed(BARRACKS, 0.5, 1.0),
+        meridian(BARRACKS, 0.5, 1.0),
         some,
         "the same panes every time"
     );
-    assert_eq!(changed(BARRACKS, 0.0, 1.0), 0, "no share, no light");
-    assert_eq!(changed(BARRACKS, 1.0, 0.45), 0, "out of sight");
+    assert_eq!(meridian(BARRACKS, 0.0, 1.0), 0, "no share, no light");
+    assert_eq!(meridian(BARRACKS, 1.0, 0.45), 0, "out of sight");
     assert_eq!(
-        changed("set_v6/meridian_barracks_scaffolding.glb", 1.0, 1.0),
+        changed(BARRACKS, Lighting::default(), lit(1.0), 1.0, true),
+        0,
+        "a fog ghost"
+    );
+    assert_eq!(
+        meridian("set_v6/meridian_barracks_scaffolding.glb", 1.0, 1.0),
         0,
         "unfinished"
     );
+
+    // The unframed Veyran openings, with the light the game makes of the dusk preset: the same preset with
+    // and without its windows.
+    let look = sf_data::light_look::LightLook::embedded();
+    let mut dusk = look.preset("dusk").expect("dusk").light;
+    let mut windows = dusk.windows.expect("lit windows at dusk");
+    windows.share = 1.0;
+    dusk.windows = Some(windows);
+    let mut unlit = dusk;
+    unlit.windows = None;
+    let openings = changed(
+        "set_v6/veyran_barracks.glb",
+        Lighting::from_params(&unlit),
+        Lighting::from_params(&dusk),
+        1.0,
+        false,
+    );
+    assert!(openings > 30, "Veyran openings at dusk: {openings} pixels");
 }

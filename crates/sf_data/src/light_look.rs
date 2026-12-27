@@ -49,14 +49,24 @@ pub struct LightParams {
 /// of their light (`sf_data::pictures::light_text`), and a light without lit windows is the same light as before.
 impl std::fmt::Debug for LightParams {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // No `..`: a new field must be placed here, or it would not reach the hash.
+        let Self {
+            sun_direction,
+            sun_color,
+            sky,
+            ground,
+            team_saturation,
+            team_value,
+            windows,
+        } = self;
         let mut s = f.debug_struct("LightParams");
-        s.field("sun_direction", &self.sun_direction)
-            .field("sun_color", &self.sun_color)
-            .field("sky", &self.sky)
-            .field("ground", &self.ground)
-            .field("team_saturation", &self.team_saturation)
-            .field("team_value", &self.team_value);
-        if let Some(windows) = &self.windows {
+        s.field("sun_direction", sun_direction)
+            .field("sun_color", sun_color)
+            .field("sky", sky)
+            .field("ground", ground)
+            .field("team_saturation", team_saturation)
+            .field("team_value", team_value);
+        if let Some(windows) = windows {
             s.field("windows", windows);
         }
         s.finish()

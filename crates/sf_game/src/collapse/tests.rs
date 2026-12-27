@@ -220,6 +220,7 @@ fn the_gun_of_a_defence_building_stays_ahead_as_it_goes_down() {
             };
             assert_eq!(m.turret_yaw(0.5), Some(0.0), "{unit} of {owner}");
             assert!(m.dim() < 1.0);
+            assert!(m.dark_windows(), "{unit} of {owner}");
         }
     }
 }
