@@ -57,6 +57,7 @@ fn without_the_flag_the_textured_models_are_the_painted_units_structures_and_pro
             "meridian_power_plant",
             "meridian_radar",
             "meridian_ore_silo",
+            "meridian_advanced_defences",
             "meridian_defence_tower",
             "meridian_decoy_emplacement",
         ]

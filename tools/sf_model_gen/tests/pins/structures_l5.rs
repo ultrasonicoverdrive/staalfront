@@ -1742,8 +1742,12 @@ fn the_l6_numbers_are_these_and_checked() {
 /// The twenty-four ruin files (WP11.14l-5) are what a fresh run writes, pinned by length and hash.
 #[test]
 fn the_committed_ruin_files_are_what_a_fresh_run_writes_and_are_pinned() {
-    const PINS: [(&str, usize, u64); 40] = [
-        ("meridian_advanced_defences_ruin.glb", 228952, 11944676909795531130),
+    const PINS: [(&str, usize, u64); 44] = [
+        (
+            "meridian_advanced_defences_ruin.glb",
+            228952,
+            11944676909795531130,
+        ),
         (
             "meridian_advanced_defences_ruin_basecolor.png",
             706981,
@@ -1829,7 +1833,11 @@ fn the_committed_ruin_files_are_what_a_fresh_run_writes_and_are_pinned() {
             1_027_836,
             0x69c7_a182_9fee_0c8e,
         ),
-        ("veyran_advanced_defences_ruin.glb", 228940, 4819856107373689552),
+        (
+            "veyran_advanced_defences_ruin.glb",
+            228940,
+            4819856107373689552,
+        ),
         (
             "veyran_advanced_defences_ruin_basecolor.png",
             693369,
