@@ -1801,3 +1801,91 @@ fn the_veyran_silo_names_its_points() {
     let want: Vec<(String, [i32; 3])> = want.iter().map(|&(n, p)| (n.to_owned(), p)).collect();
     assert_eq!(got, want);
 }
+
+/// The named points of the finished `s` at the finest level are exactly `want` (WP11.14v8).
+fn names_its_points(s: sf_model_gen::v6::structures::Structure, want: &[(&str, [i32; 3])]) {
+    let f = fixture();
+    let set = Setup {
+        k: &f.k,
+        c: &f.c,
+        pal: &f.pal,
+        s: &s,
+    };
+    let (_, anchors) = level(&set, State::Finished, Lod(0));
+    let got: Vec<(String, [i32; 3])> = anchors.into_iter().collect();
+    let want: Vec<(String, [i32; 3])> = want.iter().map(|&(n, p)| (n.to_owned(), p)).collect();
+    assert_eq!(got, want);
+}
+
+/// WP11.14v8: the named points of the Veyran power plant (`structures_v6.md`).
+#[test]
+fn the_veyran_power_names_its_points() {
+    use sf_model_gen::v6::structures::veyran_power::VEYRAN_POWER;
+    names_its_points(
+        VEYRAN_POWER,
+        &[
+            ("fx_chimney_0", [2600, 8200, -1100]),
+            ("fx_steam_0", [-1850, 6900, -3600]),
+            ("fx_steam_1", [1800, 6900, -3600]),
+            ("light_flood_0", [-1300, 3950, 4700]),
+            ("light_flood_1", [-1300, 3950, -600]),
+            ("light_door", [1150, 2900, 5100]),
+        ],
+    );
+}
+
+/// WP11.14v8: the named points of the Veyran barracks (`structures_v6.md`).
+#[test]
+fn the_veyran_barracks_names_its_points() {
+    use sf_model_gen::v6::structures::veyran_barracks::VEYRAN_BARRACKS;
+    names_its_points(
+        VEYRAN_BARRACKS,
+        &[
+            ("fx_chimney_0", [3000, 4300, -1600]),
+            ("light_flood_0", [2200, 6500, -3200]),
+            ("light_door", [-1450, 2500, 3300]),
+            ("light_flood_1", [-2900, 3000, 3100]),
+            ("fx_steam_0", [-2450, 5300, -2100]),
+        ],
+    );
+}
+
+/// WP11.14v8: the shipped places of the new Veyran details, and their checks.
+#[test]
+fn the_veyran_detail_places_are_pinned_and_checked() {
+    let c = Config::shipped();
+    let (power, barracks) = (&c.veyran_power, &c.veyran_barracks);
+    assert_eq!(power.clerestory_mm, [-600, -100, 400]);
+    assert_eq!(power.monitor_slits_mm, [-550, -50]);
+    assert_eq!(power.jumpers_mm, [-400, 400]);
+    assert_eq!(barracks.side_windows_mm, [-2900, -2100, -300, 500]);
+    assert_eq!(barracks.yard_lamp_mm, (-3200, 3100, 3100));
+    assert_eq!(barracks.barrels_at_mm, (1700, -4600));
+    assert_eq!(barracks.crates_at_mm, (1200, 4900));
+    assert_eq!(barracks.cable_tray_z_mm, (-4100, 1500));
+
+    let mut p = power.clone();
+    (p.clerestory_mm, p.monitor_slits_mm, p.jumpers_mm) = ([0, 200, 600], [0, 300], [-700, 0]);
+    assert_eq!(
+        p.check(),
+        ["clerestory_mm", "monitor_slits_mm", "jumpers_mm"]
+            .map(|f| format!("veyran_power.{f}: out of range"))
+    );
+    let mut b = barracks.clone();
+    b.side_windows_mm = [0, 600, 1400, 2200];
+    b.yard_lamp_mm = (-3600, 3100, 3100);
+    b.barrels_at_mm = (1700, -5700);
+    b.crates_at_mm = (3600, 4900);
+    b.cable_tray_z_mm = (1500, -4100);
+    assert_eq!(
+        b.check(),
+        [
+            "yard_lamp_mm",
+            "barrels_at_mm",
+            "crates_at_mm",
+            "cable_tray_z_mm",
+            "side_windows_mm",
+        ]
+        .map(|f| format!("veyran_barracks.{f}: out of range"))
+    );
+}

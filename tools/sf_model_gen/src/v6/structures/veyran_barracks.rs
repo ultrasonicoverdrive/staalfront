@@ -11,7 +11,7 @@ use crate::kit::{Mat, Mesh, P, PLAIN};
 use crate::v6::kit::props::{barrel_pile, crate_pile};
 use crate::v6::props::geo::{block, tube};
 
-use super::veyran::{Skin, concrete_hall, flat_roof, ladder, plate_shed, prism, vent};
+use super::veyran::{Skin, concrete_hall_slits, flat_roof, ladder, plate_shed, prism, vent};
 use super::veyran_power::wall_band;
 use super::yard::{dirt, flat, stain};
 use super::{Built, Ctx, Faction, Structure};
@@ -150,7 +150,7 @@ fn tower(cx: &Ctx, s: Skin) -> (Mesh, P) {
                 [x + 600, h + 900, z + 870],
                 [x - 600, h + 900, z + 870],
             ],
-            s.void,
+            s.glass,
             [0, 0, 1],
         );
     } else {
@@ -209,7 +209,9 @@ pub fn build(cx: &Ctx) -> Built {
         }
     }
     // The dormitory block.
-    body.add(concrete_hall(cx, s, p.hall_mm, h, p.gate_mm));
+    body.add(concrete_hall_slits(cx, s, p.hall_mm, h, p.gate_mm, |_| {
+        None
+    }));
     let holes: &[i32] = match cx.wear {
         0 => &[],
         1 => &[2, 5],
@@ -239,17 +241,12 @@ pub fn build(cx: &Ctx) -> Built {
                 body.add(window(s, lod.0, (at.0, y, at.1), out, broken));
             }
         };
-        let mut z = z0 + 900;
-        while z <= z1 - 900 {
+        // Only where the wall is flat and no buttress stands before it; the front face is the door's.
+        for z in p.side_windows_mm {
             put(&mut body, (x1, z), (1, 0));
             if lod.0 < 2 {
                 put(&mut body, (x0, z), (-1, 0));
             }
-            z += p.window_pitch_mm;
-        }
-        // The front, both sides of the door.
-        for x in [x0 + 700, x1 - 700] {
-            put(&mut body, (x, z1), (0, 1));
         }
         if j == 1 {
             put(&mut body, ((x0 + x1) / 2, z1), (0, 1));
@@ -349,6 +346,20 @@ pub fn build(cx: &Ctx) -> Built {
             anchors.push(("light_flood_0".into(), top));
         }
         anchors.push(("light_door".into(), [xm, p.gate_mm.1 + 300, z1 + 500]));
+        // The yard lamp on the door side, and the steam of the mess kitchen off a roof vent.
+        // Arm and pole sizes are the lamp's shape. The steam sits over the first mess-side roof vent below.
+        let (lx, lz, lh) = p.yard_lamp_mm;
+        body.add(tube([lx, 0, lz], [lx, lh, lz], 60, 45, 4, s.dark, PLAIN));
+        body.add(block(
+            [lx, lh - 80, lz - 90],
+            [lx + 420, lh + 40, lz + 90],
+            s.dark,
+            PLAIN,
+        ));
+        if cx.wear < 2 {
+            anchors.push(("light_flood_1".into(), [lx + 300, lh - 100, lz]));
+            anchors.push(("fx_steam_0".into(), [x0 + 700, h + 900, z0 + 3100]));
+        }
     }
     // The yard: concrete blast walls at the front corners, a flag staff, kit.
     for x in [ax0 + 500, ax1 - 500] {
@@ -357,6 +368,20 @@ pub fn build(cx: &Ctx) -> Built {
             [x + 200, 1100, az1 - 300],
             s.concrete,
             900,
+        ));
+    }
+    // Yard clutter: drums at the tower's foot, a cable tray along the dormitory and stacked crates.
+    if !cx.bare && lod.0 == 0 {
+        let ((bx, bz), (kx, kz)) = (p.barrels_at_mm, p.crates_at_mm);
+        body.add(barrel_pile(cx.k, lod).moved([bx, APRON, bz]));
+        body.add(crate_pile(cx.k, lod).moved([kx, APRON, kz]));
+        // The tray hugs the dormitory wall: only its run is data.
+        let (tray0, tray1) = p.cable_tray_z_mm;
+        body.add(block(
+            [x1 + 60, APRON, tray0],
+            [x1 + 260, APRON + 90, tray1],
+            s.dark,
+            850,
         ));
     }
     if !cx.bare && lod.0 == 0 {

@@ -11,7 +11,7 @@ use crate::kit::{Mat, Mesh, P, PLAIN};
 use crate::v6::kit::props::{barrel_pile, crate_pile};
 use crate::v6::props::geo::{block, tri, tube};
 
-use super::veyran::{Skin, concrete_hall, flat_roof, ladder, stencil, vent};
+use super::veyran::{Skin, concrete_hall_slits, flat_roof, ladder, stencil, vent};
 use super::yard::{dirt, flat, pipe_run, stain, wire};
 use super::{Built, Ctx, Faction, Structure};
 
@@ -188,6 +188,22 @@ fn tower_band(cx: &Ctx, (x, z): (i32, i32), team: Mat) -> Mesh {
     m
 }
 
+/// One upright window pane from `a` to `b` on the ground plan, between the heights `y`, facing `out`.
+fn pane([a, b]: [(i32, i32); 2], (y0, y1): (i32, i32), out: (i64, i64), glass: Mat) -> Mesh {
+    let mut m = Mesh::new();
+    m.face(
+        &[
+            [a.0, y0, a.1],
+            [b.0, y0, b.1],
+            [b.0, y1, b.1],
+            [a.0, y1, a.1],
+        ],
+        glass,
+        [out.0, 0, out.1],
+    );
+    m
+}
+
 /// A slanted stencil band on an upright wall: from `a` to `b` on the ground plan, between the heights `y`, facing
 /// `out`.
 pub(super) fn wall_band(
@@ -307,7 +323,23 @@ pub fn build(cx: &Ctx) -> Built {
         }
     }
     // The turbine hall.
-    body.add(concrete_hall(cx, s, p.hall_mm, h, p.gate_mm));
+    // The side slits stand between the buttresses.
+    body.add(concrete_hall_slits(cx, s, p.hall_mm, h, p.gate_mm, |_| {
+        Some(0)
+    }));
+    // The clerestory over the gate, to the south.
+    if !cx.bare && lod.0 < 2 {
+        let xm = (x0 + x1) / 2;
+        // Pane size and height under the eave are the recipe's; the places are data.
+        for dx in p.clerestory_mm {
+            body.add(pane(
+                [(xm + dx, z1 + 30), (xm + dx + 200, z1 + 30)],
+                (h - 420, h - 160),
+                (0, 1),
+                s.glass,
+            ));
+        }
+    }
     let holes: &[i32] = match cx.wear {
         0 => &[],
         1 => &[1, 4],
@@ -343,13 +375,22 @@ pub fn build(cx: &Ctx) -> Built {
         ));
         let mut z = z0 + 900;
         while z < z1 - 1300 {
-            body.add(block(
-                [xm + 500, h + 170, z],
-                [xm + 525, h + 600, z + 420],
+            body.add(pane(
+                [(xm + 510, z), (xm + 510, z + 420)],
+                (h + 170, h + 600),
+                (1, 0),
                 s.glass,
-                PLAIN,
             ));
             z += 620;
+        }
+        // The monitor's south end has two slits of its own.
+        for x in p.monitor_slits_mm.map(|dx| xm + dx) {
+            body.add(pane(
+                [(x, z1 - 890), (x + 300, z1 - 890)],
+                (h + 200, h + 600),
+                (0, 1),
+                s.glass,
+            ));
         }
         for z in [z0 + 1000, z0 + 2700] {
             body.add(vent(cx, s, [x1 - 850, h, z], 700, 500));
@@ -556,6 +597,48 @@ pub fn build(cx: &Ctx) -> Built {
             }
         }
     }
+    // The yard's cabling: a conduit on the ground by the portal with a lead to each transformer, and jumpers
+    // between the two.
+    // Its radii and lead ends follow the portal and the transformers, so they stay in the recipe.
+    if !cx.bare && lod.0 == 0 {
+        let y = APRON + 70;
+        body.add(tube(
+            [px + 200, y, pz0],
+            [px + 200, y, pz1],
+            60,
+            60,
+            4,
+            s.void,
+            PLAIN,
+        ));
+        for &(x, z) in &p.transformers_mm {
+            let edge = x + p.transformer_mm.0 / 2;
+            for dz in [-200, 200] {
+                body.add(tube(
+                    [edge, y, z + dz],
+                    [px + 200, y, z + dz],
+                    40,
+                    40,
+                    3,
+                    s.void,
+                    PLAIN,
+                ));
+            }
+        }
+        if cx.wear < 2 {
+            let top = p.transformer_mm.1 + 720;
+            let [(ax, az), (bx, bz)] = p.transformers_mm;
+            for dx in p.jumpers_mm {
+                body.add(wire(
+                    &cx.c.yard.wire,
+                    lod,
+                    [ax + dx, top, az],
+                    [bx + dx, top, bz],
+                    s.void,
+                ));
+            }
+        }
+    }
     // Yard dressing.
     if !cx.bare && lod.0 < 2 {
         body.add(crate_pile(cx.k, lod).moved([2300, APRON, 5100]));
@@ -585,6 +668,7 @@ pub fn build(cx: &Ctx) -> Built {
     }
     if !cx.bare && cx.wear < 2 {
         anchors.push(("light_flood_0".into(), [px, ph + 250, pz1]));
+        anchors.push(("light_flood_1".into(), [px, ph + 250, pz0]));
     }
     if !cx.bare {
         anchors.push(("light_door".into(), [xm, p.gate_mm.1 + 300, z1 + 400]));
@@ -598,7 +682,6 @@ pub fn build(cx: &Ctx) -> Built {
         for (a, b, out) in [
             ((x1 + o, z0 + c), (x1 + o, z1 - c), (1, 0)),
             ((x0 - o, z0 + c), (x0 - o, z1 - c), (-1, 0)),
-            ((x0 + c, z1 + o), (x1 - c, z1 + o), (0, 1)),
         ] {
             cands.push(wall_band(a, b, y, out, team));
         }
@@ -644,7 +727,9 @@ pub fn build(cx: &Ctx) -> Built {
     if !cx.bare {
         for &z in &[-600, 1950, 4650] {
             // The band's slant reaches 1.6 x its depth: 130 stays on the 220 cap.
-            cands.push(stencil(lod.0, -3300, z - 110, 1500, 130, 2115, team));
+            // Far off the wall has no cap: the band lies on the wall's own top.
+            let top = if lod.0 == 0 { 2115 } else { 2005 };
+            cands.push(stencil(lod.0, -3300, z - 110, 1500, 130, top, team));
         }
         cands.push(stencil(
             lod.0,

@@ -292,10 +292,12 @@ const UNCHANGED: [(&str, u64); 14] = [
     ("meridian_power_plant", 0xb0118c7ffef60260),
     ("meridian_radar", 0xe8ce6c553201075a),
     ("meridian_ore_silo", 0x4364a4ce09c88ac5),
+    // WP11.14v8: the power plant and barracks recipes changed on purpose (windows, lamps, yard detail); no other
+    // entry moved.
     // WP11.14v1: new with the Veyran power plant; the seven above did not move.
-    ("veyran_power_plant", 0x23f5f7d2f7112b34),
+    ("veyran_power_plant", 0x396f5fd8d4dac550),
     // WP11.14v2: new with the Veyran barracks; the eight above did not move.
-    ("veyran_barracks", 0x4eb7660a7193118b),
+    ("veyran_barracks", 0x1c9fc01f798e7ff1),
     // WP11.14v3: new with the Veyran refinery; the nine above did not move.
     ("veyran_refinery", 0xbdb2864997c7bf25),
     // WP11.14v5: new with the Veyran construction center; the ten above did not move.

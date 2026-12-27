@@ -1364,6 +1364,12 @@ pub struct VeyranPower {
     pub portal_mm: (i32, i32, i32, i32),
     /// The stack on the boiler block: x, z, radius, height over the block.
     pub stack_mm: (i32, i32, i32, i32),
+    /// The left edges of the clerestory panes over the gate, from the middle of the hall.
+    pub clerestory_mm: [i32; 3],
+    /// The left edges of the two slits in the monitor's south end, from the middle of the hall.
+    pub monitor_slits_mm: [i32; 2],
+    /// The two jumper wires between the transformers, x from their centre.
+    pub jumpers_mm: [i32; 2],
 }
 
 impl VeyranPower {
@@ -1372,6 +1378,21 @@ impl VeyranPower {
         let (foot, waist, lip) = self.tower_radius_mm;
         let ((a, b), (c, d)) = self.tower_left_permille;
         [
+            // Panes of 200 and slits of 300 wide do not touch each other.
+            (
+                "clerestory_mm",
+                self.clerestory_mm.windows(2).all(|w| w[1] - w[0] > 200),
+            ),
+            (
+                "monitor_slits_mm",
+                self.monitor_slits_mm[1] - self.monitor_slits_mm[0] > 300,
+            ),
+            (
+                "jumpers_mm",
+                self.jumpers_mm
+                    .iter()
+                    .all(|&x| x.abs() <= self.transformer_mm.0 / 2),
+            ),
             ("hall_h_mm", (2000..=6000).contains(&self.hall_h_mm)),
             ("boiler_h_mm", self.boiler_h_mm > self.hall_h_mm),
             ("tower_h_mm", (3000..=9000).contains(&self.tower_h_mm)),
@@ -1400,26 +1421,56 @@ pub struct VeyranBarracks {
     pub gate_mm: (i32, i32),
     /// The lower window row's foot, the step to the upper one, and the spacing along the sides.
     pub window_rows_mm: (i32, i32),
-    pub window_pitch_mm: i32,
+    pub side_windows_mm: [i32; 4],
     /// The saw-tooth mess wing (x0, z0, x1, z1) and its eave.
     pub mess_mm: (i32, i32, i32, i32),
     pub mess_eave_mm: i32,
     /// The watch tower: centre and the cabin floor's height.
     pub tower_at_mm: (i32, i32),
     pub tower_h_mm: i32,
+    /// The yard lamp: x, z and height of its pole.
+    pub yard_lamp_mm: (i32, i32, i32),
+    /// The drums at the tower's foot and the stacked crates.
+    pub barrels_at_mm: (i32, i32),
+    pub crates_at_mm: (i32, i32),
+    /// Where the cable tray along the dormitory starts and ends.
+    pub cable_tray_z_mm: (i32, i32),
 }
 
 impl VeyranBarracks {
     /// What is wrong (empty: nothing).
     pub fn check(&self) -> Vec<String> {
         let (first, row) = self.window_rows_mm;
+        let ((ax0, ax1), (az0, az1)) = self.apron_mm;
+        let on_apron = |x: i32, z: i32| (ax0..=ax1).contains(&x) && (az0..=az1).contains(&z);
+        let (lx, lz, lh) = self.yard_lamp_mm;
+        let (tray0, tray1) = self.cable_tray_z_mm;
         [
+            (
+                "yard_lamp_mm",
+                on_apron(lx, lz) && (2000..=self.hall_h_mm).contains(&lh),
+            ),
+            (
+                "barrels_at_mm",
+                on_apron(self.barrels_at_mm.0, self.barrels_at_mm.1),
+            ),
+            (
+                "crates_at_mm",
+                on_apron(self.crates_at_mm.0, self.crates_at_mm.1),
+            ),
+            (
+                "cable_tray_z_mm",
+                tray0 < tray1 && on_apron(0, tray0) && on_apron(0, tray1),
+            ),
             ("hall_h_mm", (3000..=6000).contains(&self.hall_h_mm)),
             (
                 "window_rows_mm",
                 first > 0 && first + row + 650 < self.hall_h_mm,
             ),
-            ("window_pitch_mm", self.window_pitch_mm >= 600),
+            (
+                "side_windows_mm",
+                self.side_windows_mm.windows(2).all(|w| w[1] - w[0] >= 700),
+            ),
             ("mess_eave_mm", self.mess_eave_mm < self.hall_h_mm),
             ("tower_h_mm", self.tower_h_mm > self.hall_h_mm),
         ]

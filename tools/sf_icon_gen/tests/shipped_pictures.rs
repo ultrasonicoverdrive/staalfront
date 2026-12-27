@@ -38,7 +38,9 @@ const MIN_TEAM_PX: u32 = 250;
 /// Re-pinned in WP11.14v3 triangle fix (was 18311766dfa25786): the card of the Veyran refinery alone, its repacked image.
 /// Re-pinned in WP11.14v4 (was 5983cf5bbb5eb0ce): the card of the Veyran vehicle factory alone, its new model.
 /// Re-pinned in WP11.14v6 (was 267fde225d9cbc1d): the card of the Veyran radar alone, its new model.
-const CARDS_PIN: &str = "82ae14e6a4f10e1c";
+/// Re-pinned in WP11.14v8 (was 82ae14e6a4f10e1c): the cards of the Veyran barracks and power plant alone (the only
+/// two entries of the manifest that changed), their new windows and yard.
+const CARDS_PIN: &str = "6e3fd5fbd4268faa";
 
 fn assets() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets")

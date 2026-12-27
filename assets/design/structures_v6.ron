@@ -638,6 +638,9 @@
         transformer_mm: (1300, 1500, 1100),
         portal_mm: (-1300, -600, 4700, 3700),
         stack_mm: (2600, -1100, 340, 3200),
+        clerestory_mm: (-600, -100, 400),
+        monitor_slits_mm: (-550, -50),
+        jumpers_mm: (-400, 400),
     ),
     // The Veyran barracks (11.14v2, src/v6/structures/veyran_barracks.rs): a two-storey concrete dormitory with rows of
     // small windows, a saw-tooth plate mess wing on +x, a steel watch tower at the back, a drill yard in front.
@@ -647,11 +650,15 @@
         hall_h_mm: 4400,
         gate_mm: (1200, 2200),
         window_rows_mm: (1100, 1500),
-        window_pitch_mm: 1150,
+        side_windows_mm: (-2900, -2100, -300, 500),
         mess_mm: (600, -2100, 3500, 1500),
         mess_eave_mm: 2300,
         tower_at_mm: (2200, -3200),
         tower_h_mm: 5000,
+        yard_lamp_mm: (-3200, 3100, 3100),
+        barrels_at_mm: (1700, -4600),
+        crates_at_mm: (1200, 4900),
+        cable_tray_z_mm: (-4100, 1500),
     ),
     // The Veyran refinery (11.14v3, src/v6/structures/veyran_refinery.rs): the crusher hall with the dock bay on +x (the sim
     // docks at model z +2000), a plant block with its stack, two silos at the back left, a service wing in front on -x.
