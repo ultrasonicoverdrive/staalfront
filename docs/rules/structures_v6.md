@@ -535,6 +535,18 @@ probes themselves are in neither the set nor the game. Numbers: `veyran` of
 - Damaged breaks a tower lip and holes the hall roof; heavily damaged breaks both towers low and tears the stack.
 - **Rule:** in the damaged, heavy and ruin states of a Veyran structure brick, plaster, stone, timber, char and rust of the shared pieces become concrete and plate (`states.rs::veyran_rubble`).
 
+## The Veyran refinery (WP11.14v3)
+
+- Kind 2, 3 x 4. `unit_defs.ron` names `set_v6/veyran_refinery.glb`; `wrecks.ron` `ruins` names its cold ruin (last entry).
+- A concrete crusher hall with an open dock bay on +x and a ramp to the +x edge on the row z +2000 (where the sim docks), a plant block with a steel stack, two plate silos, a cased conveyor up to them, a low service wing. Numbers `veyran_refinery` of `structures_v6.ron`.
+- The halls are long and low with closed plate roofs inside a low parapet (`parapet_mm`), with roof boxes and ducts. Team marks are a few large bands: one round each silo, one along the wing wall and over the dock mouth (`band_mm`), and strips along the parapets (`strip_mm`). Apron markers only while going up or heavily damaged.
+- A hall going up has no crimson trim (the scaffolding cut runs through it). At the far level a standing hall is one closed block with its holes as dark patches, a hall going up a block without trim. A heavily damaged hall draws no lift lines (`broken_lift_mm`, triangle budget).
+- Ore is the material `st_ore` (warm orange). Windows are single flat quads facing out in `arch_glass` (dark now, to be lit later).
+- Named points of the finished working building (empty nodes, pinned by `the_veyran_refinery_names_its_points`; model mm, y up):
+  `fx_chimney_0` (-4000, 8300, 5600), `fx_steam_0` (-1600, 5150, 4000), `light_flood_0` (5000, 2980, -400), `light_flood_1` (-4600, 2980, 7300), `light_door` (3500, 2800, 2000).
+- Damaged holes the roofs, tears a hole in one silo with ore at its foot, hangs the belt and breaks windows; heavily damaged opens the roofs, tears that silo open (`fx_smoke_silo_1`), drops the conveyor and takes one floodlight.
+- Triangle budget, heavily damaged: from the middle level on the plant and wing take the far level's plain shell; at the far level the dock mouth has no buttresses and one ore heap; at the near level the bay has one ore lump less.
+
 ## The Veyran barracks (WP11.14v2)
 
 - Kind 3, 2 x 3. `unit_defs.ron` names `set_v6/veyran_barracks.glb`; `wrecks.ron` `ruins` names its cold ruin (last entry).
