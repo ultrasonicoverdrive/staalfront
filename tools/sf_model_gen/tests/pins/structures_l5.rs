@@ -1288,7 +1288,7 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
         .into_iter()
         .filter(|(n, _)| !n.contains("_ruin"))
         .collect();
-    assert_eq!(written.len(), 78);
+    assert_eq!(written.len(), 84);
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/set_v6");
     for (name, bytes) in &written[24..] {
         let committed = std::fs::read(dir.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -1308,7 +1308,7 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
     }
 }
 
-const PINS: [&str; 54] = [
+const PINS: [&str; 60] = [
     "meridian_power_plant.glb 981444 0xd5fac7f4829eac35",
     "meridian_power_plant_foundation.glb 109156 0x2dd73ca32e1384b6",
     "meridian_power_plant_scaffolding.glb 633900 0xaee5c081e6c22f42",
@@ -1363,6 +1363,12 @@ const PINS: [&str; 54] = [
     "veyran_radar_damaged.glb 952376 0x76428b47c2e58ef1",
     "veyran_radar_heavily_damaged.glb 890288 0x3d369cc9f8b2d751",
     "veyran_radar_basecolor.png 3308160 0x0f0481e80898f9de",
+    "veyran_ore_silo.glb 839492 0x3e9daa3593655a63",
+    "veyran_ore_silo_foundation.glb 103244 0xf77e78cbd5f4a629",
+    "veyran_ore_silo_scaffolding.glb 520384 0xa8667c026bc12b2b",
+    "veyran_ore_silo_damaged.glb 905860 0xfeed40cab50f53c2",
+    "veyran_ore_silo_heavily_damaged.glb 938712 0xaf6149646a9e84ed",
+    "veyran_ore_silo_basecolor.png 3254396 0x0a275a0c847f76d3",
 ];
 
 /// The small numbers that moved out of the factory's, barracks' and refinery's Rust into RON (sweep #252 D4, sweep #255):
@@ -1684,7 +1690,7 @@ fn the_l6_numbers_are_these_and_checked() {
 /// The twenty-four ruin files (WP11.14l-5) are what a fresh run writes, pinned by length and hash.
 #[test]
 fn the_committed_ruin_files_are_what_a_fresh_run_writes_and_are_pinned() {
-    const PINS: [(&str, usize, u64); 26] = [
+    const PINS: [(&str, usize, u64); 28] = [
         ("meridian_barracks_ruin.glb", 716_404, 0x55b8_d4b1_d59d_666e),
         (
             "meridian_barracks_ruin_basecolor.png",
@@ -1754,6 +1760,12 @@ fn the_committed_ruin_files_are_what_a_fresh_run_writes_and_are_pinned() {
             "veyran_construction_center_ruin_basecolor.png",
             877739,
             0x40bfe9b32f7e51c5,
+        ),
+        ("veyran_ore_silo_ruin.glb", 542696, 0xfc014f97290e694d),
+        (
+            "veyran_ore_silo_ruin_basecolor.png",
+            764810,
+            0xeb7fd2a08a4b7462,
         ),
         ("veyran_power_plant_ruin.glb", 669592, 0x5e3268f3afa6c80f),
         (

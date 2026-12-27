@@ -2704,13 +2704,15 @@ mod tests {
                 assert_eq!(kind, ruin_wreck_kind(11), "{unit}");
             } else if unit == "radar" {
                 assert_eq!(kind, ruin_wreck_kind(12), "{unit}");
+            } else if unit == "ore_silo" {
+                assert_eq!(kind, ruin_wreck_kind(13), "{unit}");
             } else {
                 assert_eq!(kind, rubble, "{unit}");
             }
         }
         let (kind, rubble) = of("defence_tower", meridian);
         assert_eq!(kind, rubble);
-        assert!(roster.wreck_looks().any(|(k, _)| k == ruin_wreck_kind(12)));
+        assert!(roster.wreck_looks().any(|(k, _)| k == ruin_wreck_kind(13)));
         assert_eq!(ruin_wreck_kind(0), Kind(0xFF40));
         assert_eq!(ruin_wreck_kind(63), Kind(0xFF7F));
     }

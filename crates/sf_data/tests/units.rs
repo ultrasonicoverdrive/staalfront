@@ -959,12 +959,12 @@ fn every_role_is_wired_to_its_art_set() {
     // WP12.9-1: the guarded_transmitter names the relay_transmitter's set v5 file (1 more in the v5 count).
     assert_eq!(
         counted[3],
-        10 + 6 + 1 + 2 + 1 + 3 + 2 + 6 + 7 + 1 + 1 + 1 + 1 + 1 + 1 + 1,
+        10 + 6 + 1 + 2 + 1 + 3 + 2 + 6 + 7 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1,
         "the set v6 files"
     );
     assert_eq!(
         counted[2],
-        v5_pairs.len() + 7 + 15 + 2 + 11 + 1 - 16 - 1 - 2 - 1 - 3 - 1 + 1 - 1 - 1 - 1 - 1 - 1, // WP11.14v2..v6: the Veyran barracks, refinery, vehicle factory, center and radar left
+        v5_pairs.len() + 7 + 15 + 2 + 11 + 1 - 16 - 1 - 2 - 1 - 3 - 1 + 1 - 1 - 1 - 1 - 1 - 1 - 1, // WP11.14v2..v7: the Veyran barracks, refinery, vehicle factory, center, radar and ore silo left
         "the set v5 files"
     );
 }

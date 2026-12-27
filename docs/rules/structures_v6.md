@@ -600,3 +600,17 @@ probes themselves are in neither the set nor the game. Numbers: `veyran` of
 | `light_flood_0` | -3300, 2780, 3350 |
 | `light_flood_1` | 3250, 2780, -3300 |
 | `light_door` | -800, 1940, 1860 |
+
+## The Veyran ore silo (WP11.14v7)
+
+- `unit_defs.ron` names `set_v6/veyran_ore_silo.glb` (kind 43, footprint 2 x 2 cells, as the Meridian ore silo); `wrecks.ron` `ruins` names its cold ruin (last entry).
+- Three riveted drums on concrete plinths joined by a pipe truss, a loading shed with a conveyor of orange ore into a trough, a pressure gauge, a lamp post. Numbers `veyran_silo` of `structures_v6.ron`.
+- Heavily damaged: one drum is torn open. The cold ruin has the drum stumps and fallen plate.
+- Lit windows (`assets/config/window_panes.ron`): two panes on the shed's -x wall in the finished and damaged files; the heavily damaged file has none.
+- Named points of the finished working building (empty nodes, pinned by `the_veyran_silo_names_its_points`; model mm, y up):
+
+| name | x, y, z |
+|---|---|
+| `light_door` | -2450, 1540, 1700 |
+| `fx_steam_0` | -1800, 3286, 300 |
+| `light_flood_0` | 3050, 2780, 2600 |

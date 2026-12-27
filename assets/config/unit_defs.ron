@@ -228,7 +228,7 @@
             model: Shape(Cube),
             models: {
                 Meridian: Glb("set_v6/meridian_ore_silo.glb"),
-                Veyran: Glb("set_v5/veyran_ore_silo.glb"),
+                Veyran: Glb("set_v6/veyran_ore_silo.glb"),
             },
             strategic_icon: Square,
             build_picture: (color: (170, 120, 70), label: "SILO", order: 110),

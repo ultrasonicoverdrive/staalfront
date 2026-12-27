@@ -878,6 +878,35 @@
         holes_1: [(0, 0, 1200, 300, 550)],
         holes_2: [(0, -1300, 1500, 100, 700), (0, 1800, 2900, 300, 900)],
     ),
+    // The Veyran ore silo (11.14v7, src/v6/structures/veyran_silo.rs): three ribbed tanks on plinths, a junction box with
+    // pipes, a loading house and a belt into a trough of warm ore.
+    veyran_silo: (
+        apron_mm: ((-3750, 3750), (-3750, 3750)),
+        tanks_mm: [(900, 1000, 1200, 2900), (2350, -1500, 1150, 3300), (-100, -2100, 1150, 3300)],
+        plinth_mm: 800,
+        band_mm: 850,
+        band_drop_mm: 500,
+        rim_mm: 260,
+        gauge_y_mm: 2100,
+        torn_tank: 1,
+        torn_permille: 550,
+        box_mm: (-300, -350, 4900, 420),
+        pipe_r_mm: 230,
+        drop_mm: (-2400, -100),
+        house_mm: (-3600, -600, -1300, 1500),
+        house_h_mm: (2700, 2200),
+        gate_mm: (1100, 1500),
+        window_mm: (550, 500, 1200),
+        windows_mm: (0, 900),
+        stripe_mm: (420, 1000, 600),
+        vent_mm: (-1800, 300),
+        belt_y_mm: (1300, 750),
+        trough_mm: (-3400, 2650, -1500, 3600),
+        spills_mm: [(-900, 3100, 420), (1900, 2600, 380), (2900, 400, 450)],
+        lamp_mm: (3500, 2600, -450, 0),
+        lamp_h_mm: 3000,
+        marks_mm: ((2100, 2400), (-3300, -3300)),
+    ),
     // The Meridian ore silo (11.12l-5, src/v6/structures/ore_silo.rs): two of the refinery's silos on a concrete pad
     // with a walkway and a pipe between their tops, a loading shed with a chute out of its front, a lying tank, crates.
     // It stores ore and nothing docks at it (unit_defs.ron: no function, no exit side). Footprint 8 x 8 m.
@@ -1339,6 +1368,25 @@
                     (0, Beam(from: (3600, 140, 5200), to: (5200, 140, 3600), half: 120)),
                     (2, Ash(at: (1500, 2000), radius: 1500, height: 180)),
                     (1, Ash(at: (3200, -4200), radius: 1700, height: 140)),
+                ],
+            ),
+            (
+                id: "veyran_ore_silo",
+                slab: Some(((-3750, 3750), (-3750, 3750), 100)),
+                tall: [(0, 0, 800)],
+                scorch: [(900, 1000, 1700), (2350, -1500, 1700), (-100, -2100, 1500)],
+                litter: [
+                    // The torn feet of the three tanks, the fallen pipes and the spilled ore.
+                    (2, Ring(at: (900, 1000), radius: 1250, height: 2000)),
+                    (2, Ring(at: (2350, -1500), radius: 1250, height: 2600)),
+                    (2, Ring(at: (-100, -2100), radius: 1150, height: 1300)),
+                    (2, Lattice(from: (-300, -350), to: (2900, 2700), half: 380, bays: 4)),
+                    (1, Drum(at: (2500, 800), turn: 9, len: 1800, radius: 300)),
+                    (2, Sheet(at: (-2400, 2400), turn: 6, size: (1300, 900))),
+                    (1, Sheet(at: (900, 3000), turn: 41, size: (900, 700))),
+                    (1, Lumps(at: (1200, -200), reach: 900, n: 6)),
+                    (1, Planks(at: (-3000, -2800), reach: 500, n: 5)),
+                    (2, Ash(at: (-2400, 400), radius: 1000, height: 160)),
                 ],
             ),
             (
