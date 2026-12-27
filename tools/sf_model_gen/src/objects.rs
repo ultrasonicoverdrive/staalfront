@@ -13,7 +13,7 @@ use crate::kit::{
 };
 use crate::models::{anchors, team_frame, team_strip};
 use crate::palette::{Palette, slot::*};
-use crate::stages::{Stage, chunk, derive_as, fallen_plate, fit_team, hash, pad_model};
+use crate::stages::{CHAR, Stage, chunk, derive_as, fallen_plate, fit_team, hash, pad_model};
 
 /// The light marking paint of a neutral model (`paint3`, the slot of `team`).
 pub const TRIM: crate::kit::Mat = PAINT3;
@@ -110,6 +110,10 @@ fn mast_half(y: i32) -> i32 {
     620 - 400 * (y - 200) / (MAST_TOP - 200)
 }
 
+/// Half sizes of the far level's legs and diagonals.
+const FAR_LEG: i32 = 130;
+const FAR_BRACE: i32 = 90;
+
 /// A square bar of half size `r` from `a` to `b` (`a` the lower end), ends open: a lattice member
 /// or a guy wire, eight triangles.
 fn strut(a: P, b: P, r: i32, mat: Mat) -> Mesh {
@@ -126,6 +130,9 @@ fn corner(k: i32, y: i32) -> P {
 
 /// The lattice: four legs, ring braces and crossed diagonals, the upper third in warning paint.
 fn lattice(lod: Lod) -> Mesh {
+    if !lod.has(1) {
+        return far_lattice(200, MAST_TOP);
+    }
     let mut m = Mesh::new();
     let sections = if lod.has(0) {
         7
@@ -158,6 +165,80 @@ fn lattice(lod: Lod) -> Mesh {
             if lod.has(0) {
                 m.add(strut(corner(k + 1, y0), corner(k, y1), 25, paint));
             }
+        }
+    }
+    m
+}
+
+/// The far level of the lattice between two heights: four thick legs and a diagonal on the near
+/// face, all in warning paint, so the mast does not vanish when the camera is far.
+fn far_lattice(from: i32, to: i32) -> Mesh {
+    let mut m = Mesh::new();
+    for k in 0..4 {
+        m.add(strut(corner(k, from), corner(k, to), FAR_LEG, ACCENT));
+    }
+    m.add(strut(corner(2, from), corner(3, to), FAR_BRACE, ACCENT));
+    m.add(strut(corner(3, from), corner(2, to), FAR_BRACE, ACCENT));
+    m
+}
+
+/// How a damaged mast is folded: it stands up to `at`, and the `len` above that hang over towards
+/// the hut, turned by the angle with this cosine and sine (thousandths).
+#[derive(Clone, Copy)]
+struct Fold {
+    at: i32,
+    len: i32,
+    cos: i32,
+    sin: i32,
+}
+
+/// Damaged: the head is folded over above the guy wires (125 degrees).
+const BENT: Fold = Fold {
+    at: 7600,
+    len: 2800,
+    cos: -574,
+    sin: 819,
+};
+
+/// Heavily damaged: folded half way down (145 degrees).
+const BROKEN: Fold = Fold {
+    at: 4800,
+    len: 3400,
+    cos: -819,
+    sin: 574,
+};
+
+/// A folded mast: the standing stump and the hanging head, scorched round the break.
+fn folded_lattice(lod: Lod, fold: Fold) -> Mesh {
+    let span = |from: i32, to: i32, paint: Mat| {
+        if !lod.has(1) {
+            return far_lattice(from, to);
+        }
+        let mut m = Mesh::new();
+        let sections = ((to - from) / if lod.has(0) { 1400 } else { 2600 }).max(1);
+        for s in 0..sections {
+            let y0 = from + (to - from) * s / sections;
+            let y1 = from + (to - from) * (s + 1) / sections;
+            for k in 0..4 {
+                m.add(strut(corner(k, y0), corner(k, y1), 75, paint));
+                m.add(strut(corner(k, y0), corner(k + 1, y1), 35, paint));
+            }
+        }
+        m
+    };
+    let mut m = span(200, fold.at, PAINT2);
+    let head = span(fold.at, fold.at + fold.len, ACCENT).map(|[x, y, z]| {
+        let (dx, dy) = (x - MAST_X, y - fold.at);
+        [
+            MAST_X + (dx * fold.cos - dy * fold.sin) / 1000,
+            fold.at + (dx * fold.sin + dy * fold.cos) / 1000,
+            z,
+        ]
+    });
+    m.add(head);
+    for t in &mut m.tris {
+        if t.v.iter().any(|v| (v[1] - fold.at).abs() < 900) {
+            t.tone = t.tone.min(CHAR);
         }
     }
     m
@@ -302,12 +383,63 @@ fn yard(lod: Lod) -> Mesh {
 /// Relay transmitter (2 x 2): a slim guyed lattice mast with dishes and panel antennas, an
 /// equipment hut and a generator at its foot.
 pub fn relay_transmitter() -> Model {
+    transmitter(true)
+}
+
+/// The damaged mast (WP12.9-10): its head folded over, the upper dish thrown down.
+pub fn relay_transmitter_damaged() -> Model {
+    folded(BENT, Stage::Damaged.suffix())
+}
+
+/// The heavily damaged mast (WP12.9-10): folded half way down.
+pub fn relay_transmitter_heavily_damaged() -> Model {
+    folded(BROKEN, Stage::Heavy.suffix())
+}
+
+/// The damaged stage of the hut and yard, then the broken mast on it: the stage's hole would
+/// otherwise cut members out of the lattice and leave the head in the air.
+fn folded(fold: Fold, suffix: &str) -> Model {
+    let mut m = derive_as(&transmitter(false), Stage::Damaged, 200, suffix, 0);
+    for (lod, root) in Lod::ALL.into_iter().zip(&mut m.lods) {
+        let Some(body) = root.children.iter_mut().find(|n| n.name == "body") else {
+            continue;
+        };
+        body.mesh.add(folded_lattice(lod, fold));
+        if !lod.has(1) {
+            continue;
+        }
+        // The upper dish lies in the yard.
+        body.mesh.add(
+            side_dish(lod, 550)
+                .map(|[x, y, z]| [-y, x, z])
+                .moved([1100, 800, 200]),
+        );
+        // Damaged only: the lower dish still hangs on, and two guy wires hold.
+        if fold.at > 7000 {
+            body.mesh.add(
+                side_dish(lod, 420)
+                    .moved([mast_half(6300) + 60, 6300, 0])
+                    .turned_y(3)
+                    .moved([MAST_X, 0, MAST_Z]),
+            );
+            for (k, (sx, sz)) in [(-1, -1), (1, -1)].into_iter().enumerate() {
+                let foot = [sx * 1750, 200, sz * 1750];
+                body.mesh
+                    .add(strut(foot, corner(k as i32, 7400), 16, METAL));
+            }
+        }
+    }
+    m
+}
+
+/// The transmitter, with its mast or only what stands round its foot.
+fn transmitter(mast: bool) -> Model {
     object(
         "neutral_relay_transmitter",
         "neutral",
         OBJECT_FLOOR,
         OBJECT_CEIL,
-        |lod| {
+        move |lod| {
             let mut m = bevel_box(
                 [-1850, 0, -1850],
                 [1850, 200, 1850],
@@ -317,7 +449,30 @@ pub fn relay_transmitter() -> Model {
             );
             m.add(equipment_hut(lod));
             m.add(yard(lod));
+            if !mast {
+                return built(
+                    m,
+                    Vec::new(),
+                    None,
+                    [MAST_X, 7600, MAST_Z],
+                    [-700, 2100, 800],
+                    (1850, 1850, 200),
+                );
+            }
             m.add(lattice(lod));
+            // The far level's head: the panels and the dishes as two slabs.
+            if !lod.has(1) {
+                m.add(cuboid(
+                    [MAST_X - 450, 9300, MAST_Z - 450],
+                    [MAST_X + 450, 10_300, MAST_Z + 450],
+                    PAINT3,
+                ));
+                m.add(cuboid(
+                    [MAST_X + 300, 7500, MAST_Z - 500],
+                    [MAST_X + 800, 8500, MAST_Z + 500],
+                    PAINT,
+                ));
+            }
             // The whip on top, with a red lamp.
             m.add(antenna(lod, MAST_X, MAST_TOP, MAST_Z, 1500));
             if lod.has(1) {

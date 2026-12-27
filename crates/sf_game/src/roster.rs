@@ -2441,8 +2441,9 @@ mod tests {
         // added the ore silo, 45 -> 49), the decoy and the bunker with one generic model (damaged and
         // heavy), and four mission objects (the archive both stages, the relay transmitter, the fuel
         // depot and the bridge segment damaged only). WP12.9-1: the guarded_transmitter, with the relay's
-        // damaged file, is one more.
-        assert_eq!(got.len(), 10 * 2 * 2 + 2 * 2 + 2 + 1 + 1 + 1 + 1);
+        // damaged file, is one more. WP12.9-10: both transmitters have a heavy file too, two more.
+        assert_eq!(got.len(), 10 * 2 * 2 + 2 * 2 + 2 + 1 + 1 + 1 + 1 + 2);
+        assert!(has_relay_heavy(&got));
         assert!(has_silo(&got));
         let has = |id: &str, f: Option<Faction>, s: DamageStage| {
             got.iter().any(|g| g.0 == id && g.1 == f && g.2 == s)
@@ -2464,6 +2465,13 @@ mod tests {
             "no such file"
         );
         assert!(roster.warnings.is_empty(), "{:?}", roster.warnings);
+    }
+
+    /// WP12.9-10: a heavily damaged mast no longer draws as a whole one.
+    fn has_relay_heavy(got: &[(String, Option<Faction>, DamageStage)]) -> bool {
+        ["relay_transmitter", "guarded_transmitter"]
+            .iter()
+            .all(|u| got.iter().any(|g| g.0 == *u && g.2 == DamageStage::Heavy))
     }
 
     /// The ore silo of WP11.6c has its damaged looks for both factions.
@@ -2709,6 +2717,14 @@ mod tests {
             } else {
                 assert_eq!(kind, rubble, "{unit}");
             }
+        }
+        // WP12.9-10: the relay mast, entries 14 to 17 of `ruins`.
+        for (i, unit) in ["relay_transmitter", "guarded_transmitter"]
+            .into_iter()
+            .enumerate()
+        {
+            assert_eq!(of(unit, meridian).0, ruin_wreck_kind(14 + 2 * i), "{unit}");
+            assert_eq!(of(unit, veyran).0, ruin_wreck_kind(15 + 2 * i), "{unit}");
         }
         let (kind, rubble) = of("defence_tower", meridian);
         assert_eq!(kind, rubble);

@@ -697,6 +697,7 @@ fn every_structure_has_all_its_states() {
     }
     for stem in [
         "neutral_relay_transmitter_damaged",
+        "neutral_relay_transmitter_heavily_damaged",
         "neutral_relay_transmitter_rubble",
         "neutral_fuel_depot_damaged",
         "neutral_fuel_depot_burnt_out",
