@@ -98,6 +98,7 @@ fn the_shipped_look_is_pinned() {
         [name, key, hint, off].map(String::as_str)
     });
     let weapon = "Nothing selected has a weapon";
+    let spot = "Nothing selected can fire at a spot";
     assert_eq!(
         c,
         [
@@ -120,7 +121,7 @@ fn the_shipped_look_is_pinned() {
                 "Fire at",
                 "Hold {key} and right click",
                 "Fire at: click a spot, prop or enemy (Esc to leave)",
-                weapon
+                spot
             ],
             [
                 "Rally",

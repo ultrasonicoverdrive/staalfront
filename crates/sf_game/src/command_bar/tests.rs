@@ -393,7 +393,7 @@ fn a_tooltip_says_the_name_the_key_and_the_reason() {
     assert_eq!(tooltip_lines(&item, words)[2], "Rally point set");
     (item.live, item.set) = (false, false);
     let lines = tooltip_lines(&item, words);
-    assert_eq!(lines, ["Fire at", "Nothing selected has a weapon"]);
+    assert_eq!(lines, ["Fire at", "Nothing selected can fire at a spot"]);
     (item.what, item.key, item.live) = (CommandButton::Stop, None, true);
     assert_eq!(tooltip_lines(&item, words), ["Stop", "Key: none set"]);
     assert_eq!(
