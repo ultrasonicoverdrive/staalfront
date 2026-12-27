@@ -959,7 +959,7 @@ fn every_role_is_wired_to_its_art_set() {
     // WP12.9-1: the guarded_transmitter names the relay_transmitter's set v5 file (1 more in the v5 count).
     assert_eq!(
         counted[3],
-        10 + 6 + 1 + 2 + 1 + 3 + 2 + 6 + 7 + 1 + 1 + 1 + 1 + 1 + 1,
+        10 + 6 + 1 + 2 + 1 + 3 + 2 + 6 + 7 + 1 + 1 + 1 + 1 + 1 + 1 + 1,
         "the set v6 files"
     );
     assert_eq!(

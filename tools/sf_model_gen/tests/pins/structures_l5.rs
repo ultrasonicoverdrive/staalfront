@@ -1288,7 +1288,7 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
         .into_iter()
         .filter(|(n, _)| !n.contains("_ruin"))
         .collect();
-    assert_eq!(written.len(), 72);
+    assert_eq!(written.len(), 78);
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/set_v6");
     for (name, bytes) in &written[24..] {
         let committed = std::fs::read(dir.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -1345,12 +1345,6 @@ const PINS: [&str; 54] = [
     "veyran_refinery_damaged.glb 1595280 0x7463ff257bd0be03",
     "veyran_refinery_heavily_damaged.glb 1596648 0x5141154089ecd39d",
     "veyran_refinery_basecolor.png 3519142 0xce70542cf191046c",
-    "veyran_radar.glb 884956 0xf22b11c4329ed7dc",
-    "veyran_radar_foundation.glb 97832 0x0c370ca3fd9320bd",
-    "veyran_radar_scaffolding.glb 392856 0xb19067babac99816",
-    "veyran_radar_damaged.glb 952376 0x76428b47c2e58ef1",
-    "veyran_radar_heavily_damaged.glb 890288 0x3d369cc9f8b2d751",
-    "veyran_radar_basecolor.png 3308160 0x0f0481e80898f9de",
     "veyran_construction_center.glb 1094444 0x09a551f954e6fb80",
     "veyran_construction_center_foundation.glb 170088 0xcd960c9ae45c31bd",
     "veyran_construction_center_scaffolding.glb 421892 0x7b0d7b306b7e828e",
@@ -1363,6 +1357,12 @@ const PINS: [&str; 54] = [
     "veyran_vehicle_factory_damaged.glb 1060312 0x734fdab15b171a75",
     "veyran_vehicle_factory_heavily_damaged.glb 1139824 0x8ccb283b49e2af16",
     "veyran_vehicle_factory_basecolor.png 3047514 0xa597e28c80577b32",
+    "veyran_radar.glb 884956 0xf22b11c4329ed7dc",
+    "veyran_radar_foundation.glb 97832 0x0c370ca3fd9320bd",
+    "veyran_radar_scaffolding.glb 392856 0xb19067babac99816",
+    "veyran_radar_damaged.glb 952376 0x76428b47c2e58ef1",
+    "veyran_radar_heavily_damaged.glb 890288 0x3d369cc9f8b2d751",
+    "veyran_radar_basecolor.png 3308160 0x0f0481e80898f9de",
 ];
 
 /// The small numbers that moved out of the factory's, barracks' and refinery's Rust into RON (sweep #252 D4, sweep #255):
