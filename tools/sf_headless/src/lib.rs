@@ -138,6 +138,7 @@
 
 pub mod cli;
 pub mod log;
+pub mod probe;
 pub mod run;
 pub mod savefile;
 pub mod scenario;

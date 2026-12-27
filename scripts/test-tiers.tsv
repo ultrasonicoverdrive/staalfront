@@ -267,6 +267,7 @@ sf_headless	crowd_jam	fast	-	-
 sf_headless	crowd_perf	fast	timing	-
 sf_headless	defences	fast	-	-
 sf_headless	destruction	fast	-	-
+sf_headless	economy_probe	fast	-	-
 sf_headless	flowfield	fast	-	-
 sf_headless	formation_move	fast	-	-
 sf_headless	formation_sweep	fast	-	-
