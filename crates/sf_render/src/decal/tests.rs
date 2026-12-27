@@ -172,6 +172,10 @@ fn the_size_rules_are_the_ones_of_the_file() {
     );
     assert!((scorch_size(&l, 3.0).unwrap() - 3.9).abs() < 1e-5);
     assert_eq!(scorch_size(&l, 30.0), Some(7.0));
+    // Under a vehicle wreck the factor is 1.7 (WP11.12n-7): 3 m of body make 5.1 m, not 3.9.
+    assert_eq!(wreck_scorch_size(&l, 1.0), None);
+    assert!((wreck_scorch_size(&l, 3.0).unwrap() - 5.1).abs() < 1e-5);
+    assert_eq!(wreck_scorch_size(&l, 30.0), Some(7.0));
     // Crater: splash 2 m or more, times 0.9, between 1.8 and 6 m.
     assert_eq!(crater_size(&l, 0.0), None);
     assert_eq!(crater_size(&l, 1.9), None);

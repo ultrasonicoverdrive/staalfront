@@ -194,6 +194,8 @@ pub struct Scorch {
     /// A body smaller than this (its longer side, metres) leaves none.
     pub min_body_m: f32,
     pub size_factor: f32,
+    /// The factor under a vehicle that leaves a wreck (WP11.12n-7), in place of `size_factor`.
+    pub wreck_size_factor: f32,
     pub min_m: f32,
     pub max_m: f32,
     pub opacity: f32,
@@ -407,6 +409,7 @@ impl DecalLook {
         let s = look.scorch;
         range("scorch.min_body_m", s.min_body_m, 0.0, 20.0)?;
         range("scorch.size_factor", s.size_factor, 0.25, 4.0)?;
+        range("scorch.wreck_size_factor", s.wreck_size_factor, 0.25, 4.0)?;
         range("scorch.min_m", s.min_m, 0.5, 20.0)?;
         range("scorch.max_m", s.max_m, s.min_m, 20.0)?;
         range("scorch.opacity", s.opacity, 0.0, 1.0)?;
@@ -571,6 +574,7 @@ mod tests {
             Scorch {
                 min_body_m: 1.5,
                 size_factor: 1.3,
+                wreck_size_factor: 1.7,
                 min_m: 2.0,
                 max_m: 7.0,
                 opacity: 0.90,

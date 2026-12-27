@@ -115,3 +115,67 @@ fn a_changed_file_places_the_pieces_anew() {
     book.update_with(&|_| Visibility::Visible);
     assert!(!book.motions().is_empty() && book.puts().len() < before.len());
 }
+
+/// Reeds clear the row north of a bridge as well (row `z + 1` in the neighbour check).
+#[test]
+fn reeds_clear_a_bridge_in_row_z_plus_one() {
+    let base = map("m2");
+    let (w, h) = base.size_in_cells();
+    let ditch = Patch {
+        cell: (4, 4),
+        size: (30, 2),
+    };
+    let looks = crate::prop_looks::PropLooks::shipped();
+    let (cx, cz) = looks
+        .reeds
+        .clumps_of(&ditch)
+        .into_iter()
+        .find_map(|c| {
+            let x = u32::try_from(c.at.0.div_euclid(1000)).ok()?;
+            let z = u32::try_from(c.at.1.div_euclid(1000)).ok()?;
+            let inside = c.at.0.rem_euclid(1000) != 0 && c.at.1.rem_euclid(1000) != 0;
+            (inside && x < w && z + 1 < h).then_some((x, z))
+        })
+        .expect("a clump strictly inside the map with a row below it");
+
+    let types = sf_data::terrain::TerrainTypes::embedded();
+    let grass = types.id_of("grass").unwrap();
+    let bridge = types.id_of("bridge").unwrap();
+    let roster = crate::roster::Roster::build(
+        &sf_data::units::UnitDefs::embedded(),
+        &Style::embedded(),
+        &sf_render::IconAtlas::base(),
+        &assets(),
+        "",
+        false,
+    )
+    .unwrap();
+    let cell_of = |m: &Motion| {
+        let at = m.at(1.0).0;
+        ((at[0] / 4.0).floor() as u32, (at[1] / 4.0).floor() as u32)
+    };
+
+    let grass_ids = vec![grass; (w * h) as usize];
+    let grass_layer = sf_data::terrain::TerrainLayer::new(w, h, grass_ids.clone()).unwrap();
+    let grass_map = base.with_terrain(grass_layer, &types).unwrap();
+    let mut grass_book = DressBook::new(&grass_map, Dress::embedded());
+    grass_book.set_reeds(&roster, &grass_map, &[ditch]);
+    grass_book.update_with(&|_| Visibility::Visible);
+    assert!(
+        grass_book.motions().iter().any(|m| cell_of(m) == (cx, cz)),
+        "without a bridge, the clump in ({cx}, {cz}) should stand"
+    );
+
+    let mut bridge_ids = grass_ids;
+    bridge_ids[((cz + 1) * w + cx) as usize] = bridge;
+    let bridge_layer = sf_data::terrain::TerrainLayer::new(w, h, bridge_ids).unwrap();
+    let bridge_map = map("m2").with_terrain(bridge_layer, &types).unwrap();
+    let mut bridge_book = DressBook::new(&bridge_map, Dress::embedded());
+    bridge_book.set_reeds(&roster, &bridge_map, &[ditch]);
+    bridge_book.update_with(&|_| Visibility::Visible);
+    assert!(
+        bridge_book.motions().iter().all(|m| cell_of(m) != (cx, cz)),
+        "a bridge in ({cx}, {}) should clear reeds in ({cx}, {cz})",
+        cz + 1
+    );
+}

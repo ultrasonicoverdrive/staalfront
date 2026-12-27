@@ -206,9 +206,19 @@ impl Looks {
             sink,
             ..FallPose::default()
         });
+        // A vehicle wreck shows less of its light the fresher it is, and its rust as it goes cold (WP11.12n-7); rubble
+        // has the fall of `collapse` and keeps its light.
+        let dim = if w.footprint.is_none() {
+            crate::wreck_looks::WreckLooks::shipped()
+                .stages
+                .dim_of(crate::wreck_looks::stage_of(w))
+        } else {
+            1.0
+        };
         Some(
             Motion::from_fixed(shape, WRECK_COLOUR, w.pos, w.pos, w.facing, w.facing)
                 .with_id(UnitId::from_parts(slot, WRECK_GENERATION))
+                .with_dim(dim)
                 // How its turret and guns lie (WP11.12n-4); at rest too it neither aims nor recoils.
                 .with_wreck(roster.wreck_pose(w))
                 // A wreck lies with the shadow class of the unit it was (WP11.7a); rubble is a structure

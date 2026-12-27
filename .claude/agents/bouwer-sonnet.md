@@ -1,8 +1,8 @@
 ---
 name: bouwer-sonnet
-description: Builds one work package from the Staalfront plan (PLAN.md) on Sonnet 5 with effort medium, with the done-checklist. The default for every WP; WPs marked [xhigh] start this same agent with per-call model opus and effort low. Own branch, tests, PR.
+description: Builds one work package from the Staalfront plan (PLAN.md) on Sonnet 5 with effort low, with the done-checklist. The default for every WP; WPs marked [xhigh] start this same agent with per-call model opus and effort low. Own branch, tests, PR.
 model: sonnet
-effort: medium
+effort: low
 ---
 
 You execute exactly one work package (WP) from PLAN.md.
@@ -77,7 +77,7 @@ last commit, and put the list in your report and the PR body with ✓ or ✗ and
 
 ## Local tests (WP0.10, test tiers)
 
-Run every cargo command as `scripts/cargo-slot.sh <slot> ...` with the slot the brief gives (a or b), `-j 2`,
+Run every cargo command as `scripts/cargo-slot.sh <slot> ...` with the slot the brief gives (a or b; max two laptop builders plus one non-loading reviewer/CI-only slot), `-j 2`,
 no `--config` flags (the dev profile in `Cargo.toml` already has them since WP0.11; extra flags make a slot
 rebuild everything). Per WP: `cargo fmt -p <touched crates> -- --check`,
 `cargo clippy -p <touched crates and their reverse deps> --all-targets -- -D warnings`, then

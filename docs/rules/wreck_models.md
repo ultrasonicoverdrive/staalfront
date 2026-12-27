@@ -109,6 +109,11 @@ model. This holds for every `*_wreck_*` file, the older hulks too.
 | Meridian harvester | 3065 | 986 | 269 |
 | Veyran harvester | 3080 | 888 | 223 |
 
+## Over time
+
+How dark a wreck is by its age, and its scorch mark, are in [`destruction.md`](destruction.md), "The time stages of a
+vehicle wreck". The models do not change with the stage; only the share of light does.
+
 ## What is pinned
 
 * `tests/fast/wreck.rs`: both mesh tools; the node tree; how much of the living tank's outline from above is left and how much
