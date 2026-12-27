@@ -235,6 +235,101 @@ pub fn paint_structure(
     (models, painted)
 }
 
+thread_local! {
+    static LISTING_PANES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The material of the Veyran window faces (they are dark openings in the models, not `arch_glass`).
+fn window_mat_name() -> &'static str {
+    if LISTING_PANES.with(std::cell::Cell::get) {
+        "arch_glass"
+    } else {
+        "arch_dark"
+    }
+}
+
+/// Where the window panes of the living states (finished, damaged, heavily damaged) of [`SET`] are, as the
+/// text of `assets/config/window_panes.ron` (WP11.11r): the models are painted into one image each, so the glass
+/// cannot be told from the file. Per model, one box per connected piece of `arch_glass` of level 0, in millimetres.
+pub fn window_panes() -> String {
+    let (k, c) = (ArchConfig::shipped(), Config::shipped());
+    let pal = Palette::new(&k, &c);
+    let mut text = String::from(
+        "// Window panes per model (WP11.11r), written from the recipes: see docs/rules/light_look.md, \"Windows\".\n\
+         // Do not edit; `SF_WRITE_PANES=1` on the test `window_panes_file_is_current` writes it again.\n\
+         {\n",
+    );
+    LISTING_PANES.with(|f| f.set(true));
+    for s in SET.iter() {
+        let set = states::Setup {
+            k: &k,
+            c: &c,
+            pal: &pal,
+            s,
+        };
+        for state in [
+            states::State::Finished,
+            states::State::Damaged,
+            states::State::Heavy,
+        ] {
+            let (body, _) = states::level(&set, state, crate::kit::Lod(0));
+            let panes = pane_boxes(&body, pal.mat("arch_glass"));
+            if panes.is_empty() {
+                continue;
+            }
+            text.push_str(&format!(
+                "    \"set_v6/{}{}.glb\": [\n",
+                s.stem(),
+                state.suffix()
+            ));
+            for (lo, hi) in panes {
+                text.push_str(&format!(
+                    "        (({}, {}, {}), ({}, {}, {})),\n",
+                    lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]
+                ));
+            }
+            text.push_str("    ],\n");
+        }
+    }
+    LISTING_PANES.with(|f| f.set(false));
+    text.push_str("}\n");
+    text
+}
+
+/// The bounding box of every connected piece of `mat` in `body` (pieces that share a corner are one), sorted.
+fn pane_boxes(body: &crate::kit::Mesh, mat: crate::kit::Mat) -> Vec<([i32; 3], [i32; 3])> {
+    let mut boxes: Vec<([i32; 3], [i32; 3], Vec<crate::kit::P>)> = Vec::new();
+    for t in body.tris.iter().filter(|t| t.mat == mat) {
+        let mut lo = t.v[0];
+        let mut hi = t.v[0];
+        let mut corners = t.v.to_vec();
+        for v in t.v {
+            for a in 0..3 {
+                lo[a] = lo[a].min(v[a]);
+                hi[a] = hi[a].max(v[a]);
+            }
+        }
+        let mut i = 0;
+        while i < boxes.len() {
+            if boxes[i].2.iter().any(|c| corners.contains(c)) {
+                let (l, h, more) = boxes.remove(i);
+                for a in 0..3 {
+                    lo[a] = lo[a].min(l[a]);
+                    hi[a] = hi[a].max(h[a]);
+                }
+                corners.extend(more);
+                i = 0;
+            } else {
+                i += 1;
+            }
+        }
+        boxes.push((lo, hi, corners));
+    }
+    let mut out: Vec<_> = boxes.into_iter().map(|(l, h, _)| (l, h)).collect();
+    out.sort_unstable();
+    out
+}
+
 /// The files of this category: per structure of [`SET`], five glTF files (the finished model and its foundation,
 /// scaffolding, damaged and heavily damaged states, [`states::State::SHARED`]) and the one PNG they all name
 /// (`<stem>_basecolor.png`, written once: WP11.12l-3); and for a structure with a yard its cold ruin, one glTF file and

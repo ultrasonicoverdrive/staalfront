@@ -210,6 +210,8 @@ impl GhostBook {
                     .with_id(UnitId::from_parts(first_slot + n as u32, GHOST_GENERATION))
                     // A ghost is a structure last seen: the structure scale, like the original.
                     .with_structure(true)
+                    // Nobody knows whether anyone is at home.
+                    .with_dark_windows()
             })
             .collect()
     }

@@ -20,6 +20,9 @@ pub struct Skin {
     pub dark: Mat,
     pub trim: Mat,
     pub void: Mat,
+    /// The material of the window faces: `void` in the models; `arch_glass` while the window panes are listed
+    /// ([`super::window_panes`]), so the same faces can be found.
+    pub glass: Mat,
 }
 
 impl Skin {
@@ -31,6 +34,7 @@ impl Skin {
             dark: pal.mat("st_plate_dark"),
             trim: pal.mat("st_trim"),
             void: cx.k.mat("arch_dark"),
+            glass: cx.k.mat(super::window_mat_name()),
         }
     }
 }
@@ -296,7 +300,7 @@ pub fn concrete_hall(
                     continue;
                 }
                 let y = h - 1700;
-                m.add(r.mark((u - 420, u + 420), 25, (y, y + 420), s.void, PLAIN));
+                m.add(r.mark((u - 420, u + 420), 25, (y, y + 420), s.glass, PLAIN));
                 m.add(r.slab(
                     (u - 500, u + 500),
                     (0, 160),
@@ -539,7 +543,7 @@ pub fn plate_shed(
             ));
             if !cx.bare {
                 m.add(r.slab((d0, d1), (-150, -90), (0, dh), s.dark, 850));
-                m.add(r.mark((d0 + 250, d1 - 250), -80, (1500, 1800), s.void, PLAIN));
+                m.add(r.mark((d0 + 250, d1 - 250), -80, (1500, 1800), s.glass, PLAIN));
             }
         }
     }
@@ -632,7 +636,7 @@ pub fn plate_shed(
                     m.add(block(
                         [x0 + t + w * i / 3 + 60, eave, az + 70],
                         [x0 + t + w * (i + 1) / 3 - 60, top, az + 120],
-                        s.void,
+                        s.glass,
                         PLAIN,
                     ));
                 }

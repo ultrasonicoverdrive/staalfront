@@ -128,6 +128,8 @@ pub struct Motion {
     true_size: bool,
     /// The share of its light it shows ([`Motion::with_dim`]).
     dim: f32,
+    /// Its window panes stay dark ([`Motion::with_dark_windows`]).
+    dark_windows: bool,
     /// Fire has singed it ([`Motion::with_singe`]): the colour it goes to, how far, and the share of leaves left.
     singe: Option<([f32; 3], f32, f32)>,
     /// How the turret and the guns lie, for a wreck ([`Motion::with_wreck`]).
@@ -153,6 +155,11 @@ impl FallPose {
         self.tilt == 0.0 && self.roll == 0.0 && self.sink == 0.0
     }
 }
+
+/// The most `model[3][3]` of a model with dark windows ([`Motion::with_dark_windows`]): `scene.wgsl` lights no
+/// pane under 0.99999, and so near to 1 the picture does not differ otherwise. An engine constant (the two
+/// numbers belong to each other), not a look setting.
+pub const DARK_WINDOWS_DIM: f32 = 1.0 - 1.0 / 65536.0;
 
 /// The value of `model[3][3]`: the dim, or for a singed model `-(steps + keep)` with the share in 64 steps.
 fn singe_code(singe: Option<([f32; 3], f32, f32)>, dim: f32) -> f32 {
@@ -193,6 +200,7 @@ impl Motion {
             size: 1.0,
             true_size: false,
             dim: 1.0,
+            dark_windows: false,
             singe: None,
             wreck: None,
         }
@@ -227,6 +235,26 @@ impl Motion {
     pub fn with_dim(mut self, dim: f32) -> Self {
         self.dim = dim.clamp(0.0, 1.0);
         self
+    }
+
+    /// The same motion with dark window panes (WP11.11r): what is only remembered in the fog, or comes down.
+    pub fn with_dark_windows(mut self) -> Self {
+        self.dark_windows = true;
+        self
+    }
+
+    /// Whether its window panes stay dark ([`Motion::with_dark_windows`]).
+    pub fn dark_windows(&self) -> bool {
+        self.dark_windows
+    }
+
+    /// The share of light the instance is drawn with: the dim, held just under 1 for dark windows.
+    fn shown_dim(&self) -> f32 {
+        if self.dark_windows {
+            self.dim.min(DARK_WINDOWS_DIM)
+        } else {
+            self.dim
+        }
     }
 
     /// The same motion singed by fire (WP11.12u): its materials go `share` of the way to `colour` (linear), and of
@@ -1691,7 +1719,7 @@ impl Instancer {
                             model =
                                 self.with_gear(unit, mesh, level, slot, view.alpha, drawn_size[0]);
                         }
-                        model[3][3] = singe_code(m.singe, model[3][3] * m.dim);
+                        model[3][3] = singe_code(m.singe, model[3][3] * m.shown_dim());
                         let list = &mut self.lists[mesh.index()];
                         drawn.model_mesh = mesh.0;
                         drawn.model_index = list.len() as u32;
@@ -1743,7 +1771,7 @@ impl Instancer {
                                     drawn_size[0],
                                 );
                             }
-                            model[3][3] = singe_code(m.singe, model[3][3] * m.dim);
+                            model[3][3] = singe_code(m.singe, model[3][3] * m.shown_dim());
                             let list = &mut self.lists[part.mesh.index()];
                             let at = (part.mesh.0, list.len() as u32);
                             list.push(Instance { model, color });
@@ -3129,6 +3157,17 @@ mod tests {
     }
 
     /// Mutations: only the hull goes dark, or no part does; the rest of the matrix changes with it (WP11.14l-3).
+    #[test]
+    fn dark_windows_hold_the_instance_just_under_full_light() {
+        let lit = moving_tank(0);
+        assert_eq!(lit.shown_dim(), 1.0);
+        let dark = lit.with_dark_windows();
+        // Under the 0.99999 of `window_glow` in `scene.wgsl`, and nowhere near a visible step.
+        assert_eq!(dark.shown_dim(), 0.999_984_74);
+        assert_eq!(dark.dim(), 1.0);
+        assert_eq!(dark.with_dim(0.45).shown_dim(), 0.45);
+    }
+
     #[test]
     fn every_part_of_a_dimmed_model_shows_the_same_share_of_its_light() {
         let (mut inst, _) = tank_instancer();
