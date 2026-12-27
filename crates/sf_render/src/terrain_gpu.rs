@@ -598,7 +598,7 @@ fn standing_numbers(w: &crate::terrain_look::StandingWater) -> [[f32; 4]; 3] {
     [
         [r, g, b, w.ripple],
         [sr, sg, sb, w.sheen],
-        [cr, cg, cb, 0.0],
+        [cr, cg, cb, w.damp],
     ]
 }
 

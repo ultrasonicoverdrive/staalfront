@@ -580,6 +580,7 @@ fn the_shipped_splat_look_is_pinned() {
             scum: [0.060, 0.085, 0.020],
             ripple: 0.20,
             sheen: 0.35,
+            damp: 0.40,
         }
     );
     assert_eq!(
@@ -649,6 +650,7 @@ fn splat_look_validation_rejects_bad_values_and_names() {
         ("silt: (0.095", "silt: (-0.1"),
         ("scum: (0.060", "scum: (1.1"),
         ("ripple: 0.20", "ripple: 1.1"),
+        ("damp: 0.40", "damp: 1.1"),
         ("sheen: 0.35", "sheen: -0.1"),
     ] {
         assert!(bad(from, to).is_err(), "{to}");

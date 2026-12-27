@@ -738,6 +738,8 @@ fn eval_splat(
     out.nxz = det_nxz * (1.0 - detail_fade);
     out.rough = mix(det_rough, 1.0, detail_fade);
     out.height = mix(det_h, fh, detail_fade);
+    // The damp floor of a ditch is darker than the ground round it. Scrub litter stays under DAMP_FROM.
+    out.albedo = out.albedo * (1.0 - params.standing_scum.w * smoothstep(DAMP_FROM, DAMP_FULL, wear));
     // Standing water in a ditch (WP12.9-8): only a ditch writes a wear this high (sf_game::wear_feed STANDING_WATER). It
     // stays from afar, where the puddles are gone.
     if (wear > STANDING_FROM) {
@@ -763,6 +765,10 @@ fn eval_splat(
 
 // The wear from which a ditch holds water, and from which it is all water: an encoding, not a look; over every wear
 // that use leaves (decal_look.ron `wear.mud.cap` and `wear.ditch.mud`).
+// The wear from which the floor of a ditch darkens, and from which it is at its darkest: an encoding too; over
+// decal_look.ron `wear.litter.high`, up to `wear.ditch.mud`.
+const DAMP_FROM: f32 = 0.63;
+const DAMP_FULL: f32 = 0.71;
 const STANDING_FROM: f32 = 0.84;
 const STANDING_FULL: f32 = 0.92;
 

@@ -2,13 +2,13 @@
 // compiled into the game, checked when it is parsed. Presentation only: no checksum depends on it.
 //
 // A `Message` action of a trigger puts its text in the top strip of the HUD, at the left. The newest line is
-// at the bottom; a line goes away after `show_ms`, and when more than `max_lines` stand the oldest goes
-// first. Where the text stands and how large it is are `hud.ron` (`mission`), its ink `hud_material.ron`.
+// at the bottom; a line goes away after `show_ms`. At most `max_lines` stand; a later one waits for a
+// place and then has its whole time. Where the text stands and how large it is are `hud.ron` (`mission`), its ink `hud_material.ron`.
 (
     // How long a line stands, in milliseconds of wall time.
     show_ms: 8000,
     // The most lines at once.
-    max_lines: 4,
+    max_lines: 2,
     // The objectives of a mission (WP12.8-8, docs/rules/hud.md, "Objectives"): a plate in the upper right corner.
     // What it is made of and its inks are `hud_material.ron`.
     objectives: (

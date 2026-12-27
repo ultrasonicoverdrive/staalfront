@@ -588,6 +588,16 @@ fn a_ditch_has_mud_and_water_and_its_road_is_grass_to_the_picture() {
         .expect("the shader says from where it is water");
     let w = look();
     assert!(w.cap < from && w.mud.cap < from && w.ditch.mud < from && from < STANDING_WATER);
+    // The damp darkening of the floor starts over everything else and is whole at the ditch's mud.
+    let damp = |name: &str| -> f32 {
+        let tail = shader
+            .split(&format!("const {name}: f32 = "))
+            .nth(1)
+            .unwrap();
+        tail.split(';').next().unwrap().parse().unwrap()
+    };
+    assert!(w.litter.high < damp("DAMP_FROM") && w.mud.cap < damp("DAMP_FROM"));
+    assert!(damp("DAMP_FULL") <= w.ditch.mud);
     assert!(count(from, 80..88) > 200, "water");
     assert!(count(mud_start(), 80..88) > 800, "mud");
     assert_eq!(count(0.0, 0..79) + count(0.0, 89..side), 0);

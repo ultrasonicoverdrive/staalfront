@@ -282,7 +282,7 @@ prints them as `note:` lines. The game takes the notes from a queue of the sim t
 (`SimHandle::drain_notes`), which keeps every note unless more than 256 wait (then the oldest are dropped,
 `the_note_queue_keeps_the_newest_256`), once per frame
 (`crate::mission_notes::MissionView`): a message stands in a panel at the top middle for `show_ms`, at
-most `max_lines` at once, the look in `assets/config/mission_look.ron`; the panel is not saved.
+most `max_lines` (2) at once, a later one waits for a place and then has its `show_ms`, none is lost, the look in `assets/config/mission_look.ron`; the panel is not saved.
 
 ## Teams (WP12.8-2, the simulation part of WP10.3b)
 

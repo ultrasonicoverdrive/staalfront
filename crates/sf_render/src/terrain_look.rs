@@ -662,6 +662,8 @@ pub struct StandingWater {
     /// The slope of its ripples, and the share of a puddle's sky it mirrors.
     pub ripple: f32,
     pub sheen: f32,
+    /// The share of light the damp floor of a ditch loses.
+    pub damp: f32,
 }
 
 impl StandingWater {
@@ -671,7 +673,11 @@ impl StandingWater {
             ("silt", self.silt),
             ("scum", self.scum),
         ];
-        let numbers = [("ripple", self.ripple), ("sheen", self.sheen)];
+        let numbers = [
+            ("ripple", self.ripple),
+            ("sheen", self.sheen),
+            ("damp", self.damp),
+        ];
         let all = colours
             .into_iter()
             .flat_map(|(name, c)| c.map(|v| (name, v)))
