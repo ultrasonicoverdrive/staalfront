@@ -159,6 +159,13 @@ pub fn scorch_size(look: &DecalLook, body_m: f32) -> Option<f32> {
         .then(|| (body_m * s.size_factor).clamp(s.min_m, s.max_m))
 }
 
+/// The size of the scorch mark under a vehicle wreck: as [`scorch_size`] with `wreck_size_factor` (WP11.12n-7).
+pub fn wreck_scorch_size(look: &DecalLook, body_m: f32) -> Option<f32> {
+    let s = look.scorch;
+    (body_m.is_finite() && body_m >= s.min_body_m)
+        .then(|| (body_m * s.wreck_size_factor).clamp(s.min_m, s.max_m))
+}
+
 /// The size of the crater of a splash of radius `splash_m`, or `None` when the splash is too small.
 pub fn crater_size(look: &DecalLook, splash_m: f32) -> Option<f32> {
     let c = look.crater;
