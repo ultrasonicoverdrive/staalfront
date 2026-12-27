@@ -67,6 +67,8 @@ pub enum Announcement {
     StructureSold,
     /// A repair of the player started.
     Repairing,
+    /// A queue command of the player was refused (WP11.2e): a signal, not a spoken line.
+    Refused,
 }
 
 impl Announcement {
@@ -92,10 +94,11 @@ impl Announcement {
             Announcement::Defeat => 16,
             Announcement::StructureSold => 17,
             Announcement::Repairing => 18,
+            Announcement::Refused => 19,
         }
     }
 
-    pub const ALL: [Announcement; 19] = [
+    pub const ALL: [Announcement; 20] = [
         Announcement::StructureReady,
         Announcement::UnitReady,
         Announcement::Building,
@@ -115,6 +118,7 @@ impl Announcement {
         Announcement::Defeat,
         Announcement::StructureSold,
         Announcement::Repairing,
+        Announcement::Refused,
     ];
 
     /// The sound event of the bank and of `ra_mapping.ron`.
@@ -139,6 +143,7 @@ impl Announcement {
             Announcement::Defeat => "announce.defeat",
             Announcement::StructureSold => "announce.structure_sold",
             Announcement::Repairing => "announce.repairing",
+            Announcement::Refused => "announce.refused",
         }
     }
 }
@@ -475,7 +480,7 @@ pub struct Announcer {
     pending: Vec<(Announcement, u64)>,
     /// When the last announcement started, and when each event last did (by [`Announcement::ALL`] index).
     last_start: Option<u64>,
-    last_by_event: [Option<u64>; 19],
+    last_by_event: [Option<u64>; Announcement::ALL.len()],
     first_tick: Option<u64>,
     /// The settling time is over (set by [`Announcer::observe`]).
     settled: bool,
@@ -510,7 +515,7 @@ impl Announcer {
             config,
             pending: Vec::new(),
             last_start: None,
-            last_by_event: [None; 19],
+            last_by_event: [None; Announcement::ALL.len()],
             first_tick: None,
             settled: false,
             loaded: false,

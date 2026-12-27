@@ -416,6 +416,16 @@
             category: Voice,
             original_as_is: true,
         ),
+        // WP11.2e: a queue command was refused (queue full, nothing to cancel). Our own two-tone signal
+        // (tools/sf_sound_gen, CC0), no Red Alert line. A tone carries much further than speech at the same
+        // peak, so it is quieter than the spoken lines.
+        "announce.refused": (
+            file: "audio/sfx/announce_refused.wav",
+            volume: 0.45,
+            max_instances: 1,
+            category: Voice,
+            original_as_is: true,
+        ),
         // The same file as a looping "music" track, to exercise the crossfade.
         "test_loop": (
             file: "audio/sfx/test_click.wav",

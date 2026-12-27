@@ -490,6 +490,7 @@ mod tests {
                 ("announce.low_power", 6, 30000),
                 ("announce.new_options", 2, 10000),
                 ("announce.on_hold", 3, 10000),
+                ("announce.refused", 4, 2000),
                 ("announce.repairing", 2, 5000),
                 ("announce.storage_full", 2, 30000),
                 ("announce.structure_lost", 7, 6000),

@@ -782,8 +782,11 @@ fn a_click_on_a_unit_queues_it_and_a_right_click_cancels_the_last_one_of_its_kin
             .map(|v| v.queue.iter().map(|q| q.kind).collect())
             .unwrap_or_default()
     };
-    // Nothing queued: a right click does nothing.
-    assert_eq!(r.item(Tab::Infantry, "rifleman").click(Button::Right), None);
+    // Nothing queued: a right click sends no command, the game says "nothing to cancel" (WP11.2e).
+    assert_eq!(
+        r.item(Tab::Infantry, "rifleman").click(Button::Right),
+        Some(Action::NothingToCancel)
+    );
     // Left clicks, run as the commands they are, fill the queue.
     for id in ["rifleman", "rocket_trooper", "rifleman"] {
         let Some(Action::Send(command)) = r.item(Tab::Infantry, id).click(Button::Left) else {

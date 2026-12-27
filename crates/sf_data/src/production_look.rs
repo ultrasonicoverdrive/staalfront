@@ -19,19 +19,30 @@ pub const EMBEDDED_PRODUCTION_LOOK: &str =
     include_str!("../../../assets/config/production_look.ron");
 
 /// The look of production.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProductionLook {
     /// The progress bar under a factory that builds.
     pub bar: BarLook,
     /// The fill of that bar while the factory waits.
     pub waiting: (u8, u8, u8, u8),
+    /// The line for a refused queue command (WP11.2e).
+    pub refused: RefusedLook,
     /// The readout panel.
     pub panel: PanelLook,
     /// The rally flag.
     pub rally: RallyLook,
     /// The selection panel in the slot (WP11.17i part two).
     pub selection: SelectionLook,
+}
+
+/// The words of the top notice line for a refused queue command, and how long it stands (ms).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RefusedLook {
+    pub queue_full: String,
+    pub nothing_to_cancel: String,
+    pub show_ms: u16,
 }
 
 /// When the health bar of the selection panel changes colour; its sizes are `hud.ron`, its colours
@@ -103,6 +114,11 @@ impl ProductionLook {
         if p.width_px == 0 || p.line_px == 0 || p.text_px == 0 {
             return Err("panel: width_px, line_px and text_px must be above 0".into());
         }
+        let r = &look.refused;
+        if r.queue_full.trim().is_empty() || r.nothing_to_cancel.trim().is_empty() || r.show_ms == 0
+        {
+            return Err("refused: both lines must be filled and show_ms above 0".into());
+        }
         let s = &look.selection;
         if s.low_permille >= s.mid_permille || s.mid_permille > 1000 {
             return Err(format!(
@@ -166,6 +182,9 @@ mod tests {
         );
         assert_eq!(look.rally.line, (255, 240, 150, 255));
         assert_eq!(look.rally.line_width_px, 2);
+        assert_eq!(look.refused.queue_full, "Queue full");
+        assert_eq!(look.refused.nothing_to_cancel, "Nothing to cancel");
+        assert_eq!(look.refused.show_ms, 4000);
         let s = look.selection;
         assert_eq!((s.mid_permille, s.low_permille), (600, 250));
     }
@@ -197,6 +216,13 @@ mod tests {
                 .unwrap_err()
                 .contains("low_permille")
         );
+        for bad in [
+            good.replacen("\"Queue full\"", "\" \"", 1),
+            good.replacen("\"Nothing to cancel\"", "\"\"", 1),
+            good.replacen("show_ms: 4000", "show_ms: 0", 1),
+        ] {
+            assert!(ProductionLook::parse(&bad).unwrap_err().contains("refused"));
+        }
         assert!(ProductionLook::parse("(bar: 3)").is_err());
         let extra = good.replacen("waiting:", "extra: 1,\n    waiting:", 1);
         assert!(ProductionLook::parse(&extra).is_err());

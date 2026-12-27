@@ -134,7 +134,9 @@ use std::time::{Duration, Instant};
 
 use sf_headless::savefile;
 use sf_sim::save::SaveError;
-use sf_sim::{Command, PlacementRejection, PlayerId, TICK_MILLIS, Tick, World};
+use sf_sim::{
+    Command, PlacementRejection, PlayerId, ProductionRejection, TICK_MILLIS, Tick, World,
+};
 
 use crate::fx_events::{self, FxEvent, FxQueue};
 use crate::prop_events::{self, PropQueue, PropUpdate};
@@ -671,6 +673,7 @@ struct Shared {
     /// Every `BuildStructure` the world refused (WP6.2): how many in all, and the last
     /// [`REJECTED_LOG_CAP`] of them.
     rejected: Mutex<(u64, Vec<PlacementRejection>)>,
+    queue_rejected: Mutex<(u64, Vec<ProductionRejection>)>,
     /// The effects events of every tick, until the main thread takes them (WP5.6a).
     fx: Mutex<FxQueue>,
     /// The map props (WP11.14i): the whole table once and then what changed, until the main thread takes it.
@@ -775,6 +778,7 @@ impl SimHandle {
             moved: Mutex::new(Vec::new()),
             slow: Mutex::new(Vec::new()),
             rejected: Mutex::new((0, Vec::new())),
+            queue_rejected: Mutex::new((0, Vec::new())),
             fx: Mutex::new(FxQueue::new()),
             props: Mutex::new(PropQueue::with_table(prop_events::table_of(&world))),
             notes: Mutex::new(std::collections::VecDeque::new()),
@@ -857,6 +861,12 @@ impl SimHandle {
     /// refused is reported here and nowhere else; the game says it on the console.
     pub fn rejected_builds(&self) -> (u64, Vec<PlacementRejection>) {
         lock(&self.shared.rejected).clone()
+    }
+
+    /// The production commands the world refused (WP11.2e), as `(how many in all, the last ones)`,
+    /// like [`SimHandle::rejected_builds`].
+    pub fn rejected_production(&self) -> (u64, Vec<ProductionRejection>) {
+        lock(&self.shared.queue_rejected).clone()
     }
 
     /// Moves every effects event recorded since the last call to the end of `out`, in tick order (WP5.6a).
@@ -1748,6 +1758,13 @@ impl Sim {
             let excess = kept.1.len().saturating_sub(REJECTED_LOG_CAP);
             kept.1.drain(..excess);
         }
+        if report.production_rejected > 0 {
+            let mut kept = lock(&self.shared.queue_rejected);
+            kept.0 += u64::from(report.production_rejected);
+            kept.1.extend_from_slice(self.world.production_rejections());
+            let excess = kept.1.len().saturating_sub(REJECTED_LOG_CAP);
+            kept.1.drain(..excess);
+        }
         if self.config.panic_at == Some(number) {
             panic!("sim thread test hook: panic in tick {number}");
         }
@@ -1998,6 +2015,39 @@ mod tests {
             interp_delay(Duration::from_micros(12_500)),
             Duration::from_micros(7_500)
         );
+    }
+
+    /// WP11.2e: a production command the world refuses reaches the game through the thread.
+    #[test]
+    fn a_refused_queue_command_is_kept_for_the_game() {
+        use sf_sim::{EntityId, ProductionError};
+        let def = sf_data::mission::MissionDef::embedded();
+        let defs = sf_data::units::UnitDefs::embedded();
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+        let map = sf_data::map::Map::load(&crate::matchplay::map_dir(&def, &assets)).unwrap();
+        let cells = map.size_in_cells();
+        let world = crate::playfield::make_world(
+            sf_sim::WorldConfig::new(def.seed).with_map_size(cells.0, cells.1),
+            &map,
+        )
+        .unwrap();
+        let world = crate::matchplay::configure(world, &def, &defs).unwrap();
+        let mut sim = SimHandle::spawn(world, SimConfig::manual()).unwrap();
+        sim.send(
+            PlayerId(0),
+            Command::CancelUnit {
+                factory: EntityId::new(900, 0),
+                index: 0,
+            },
+        );
+        sim.advance(3);
+        sim.wait_for_tick(Tick(3), Duration::from_secs(10)).unwrap();
+        let (total, last) = sim.rejected_production();
+        assert_eq!(total, 1);
+        assert_eq!(last.len(), 1);
+        assert_eq!(last[0].player, PlayerId(0));
+        assert_eq!(last[0].reason, ProductionError::NoSuchFactory);
+        sim.stop();
     }
 
     #[test]

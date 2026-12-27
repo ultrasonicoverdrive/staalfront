@@ -38,6 +38,12 @@
         mid_permille: 600,
         low_permille: 250,
     ),
+    // The line in the top notice strip when a queue command is refused (WP11.2e), and how long it stands.
+    refused: (
+        queue_full: "Queue full",
+        nothing_to_cancel: "Nothing to cancel",
+        show_ms: 4000,
+    ),
     // The rally flag: a pole and a flag standing on the middle of the cell. The flag of the
     // selected factory has its own colour. `line` and `line_width_px`: the line from the exit cell
     // of a selected factory to its flag (WP6.9).

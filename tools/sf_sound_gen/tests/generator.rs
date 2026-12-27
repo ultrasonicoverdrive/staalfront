@@ -7,7 +7,8 @@ use sf_sound_gen::{FILE_PEAK, SAMPLE_RATE, SOUNDS, files};
 
 /// (file, byte length, FNV-1a 64 of the bytes), pinned as literals, sorted by file name. WP11.3c moved every
 /// file (more low end, saturation, echoes) and added 12 (three variants of six events).
-const PINNED: [(&str, usize, u64); 30] = [
+const PINNED: [(&str, usize, u64); 31] = [
+    ("announce_refused.wav", 13274, 0x00c7aedb8a61e832),
     ("explosion_large.wav", 105884, 0xddc4330c68cabdc3),
     ("explosion_medium.wav", 66194, 0x41d509cb1f4f0a9f),
     ("explosion_small.wav", 44144, 0x7696ec08fbea6bf6),
@@ -185,7 +186,7 @@ fn every_sound_has_its_bank_entry_with_its_file_and_its_variants() {
     // Every spec of an event is in its entry: the first as `file`, the rest as `variants`, in SOUNDS order.
     let mut events: Vec<&str> = SOUNDS.iter().map(|s| s.event).collect();
     events.dedup();
-    assert_eq!(events.len(), 18, "18 events (the variants share theirs)");
+    assert_eq!(events.len(), 19, "19 events (the variants share theirs)");
     for event in events {
         let files: Vec<&str> = SOUNDS
             .iter()

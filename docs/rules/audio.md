@@ -276,6 +276,7 @@ of the six, `weapon.fire.bullet` and `unit.destroyed.infantry` are mapped, the o
 | `explosion.small` | `explosion_small.wav` | 1 s | small explosion with sub and a short tail |
 | `explosion.medium` | `explosion_medium.wav` | 1.5 s | medium explosion with a rumbling tail and echo |
 | `explosion.large` | `explosion_large.wav` | 2.4 s | large explosion (80 to 26 Hz), sub, long rumble and echoes |
+| `announce.refused` | `announce_refused.wav` | 0.3 s | two short tones, the second lower: a queue command was refused (not a fight sound, `announcements.md` 1a) |
 
 Tests: `sf_sound_gen` `tests/generator.rs` (determinism and a pinned length and hash per file, the committed files equal a fresh run,
 each file loud, unclipped, the right length, under budget, each event's bank entry points at its first file and lists the rest as `variants`, `every_file_has_power_rms_and_low_end`, `impact_precision_has_no_ping_in_any_variant`, `the_infantry_death_starts_with_a_cry`, `the_six_redesigned_sounds_have_exactly_these_variants_and_nothing_else_has_any`); `sf_game` `fx_sound::tests`

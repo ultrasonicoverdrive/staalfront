@@ -508,6 +508,9 @@ pub enum Action {
     ToggleMode(ToolMode),
     /// A right click on a Repair or Sell button: leave the mode.
     LeaveMode,
+    /// A right click on a unit of which nothing is queued that could be taken out (WP11.2e): there is no
+    /// command to send, the game says "nothing to cancel".
+    NothingToCancel,
     /// Send this command (`QueueUnit` or `CancelUnit`).
     Send(Command),
 }
@@ -515,7 +518,7 @@ pub enum Action {
 impl Item {
     /// What a click with `button` on this item does. A structure: left chooses it, right puts the
     /// chosen one away. A unit: left queues one, right takes the last one of its kind out of the
-    /// queue (nothing when none is queued).
+    /// queue ("nothing to cancel" when none is queued).
     pub fn click(&self, button: Button) -> Option<Action> {
         match (self.tab, button) {
             (Tab::Structures, Button::Left) => Some(Action::ChooseStructure(self.kind)),
@@ -530,6 +533,7 @@ impl Item {
                 (Some(factory), Some(index)) => {
                     Some(Action::Send(Command::CancelUnit { factory, index }))
                 }
+                (Some(_), None) => Some(Action::NothingToCancel),
                 _ => None,
             },
         }
