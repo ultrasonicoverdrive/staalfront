@@ -50,6 +50,7 @@ mod save;
 mod save_tests;
 #[cfg(test)]
 mod scene_look_tests;
+mod stage;
 #[cfg(test)]
 mod terrain_photo_tests;
 #[cfg(test)]
@@ -491,6 +492,8 @@ pub struct Runner {
     os_cursor_hidden: bool,
     /// The menus (WP11.5a, [`crate::menu`]) and the player's settings they change. While one is open the
     /// game behind it gets no input and the sim is held.
+    /// The staged scene behind the start menu (WP11.17d).
+    stage: stage::Stage,
     menu: Menu,
     /// Where the settings are written when they change.
     store: Store,
@@ -1076,6 +1079,7 @@ impl Runner {
             tab_follow: crate::sidebar::TabFollow::default(),
             refusal: None,
             menu,
+            stage: stage::Stage::default(),
             store: Store::new(None),
             sim_config,
             // A loaded game is not the scene's start: the start menu never reuses it for a new game.
@@ -1215,6 +1219,9 @@ impl Runner {
         for outcome in outcomes {
             match outcome {
                 Outcome::Paused | Outcome::MainMenu => {
+                    if outcome == Outcome::MainMenu {
+                        self.enter_backdrop();
+                    }
                     // The start menu may be about to show "Watch last game": the file may be there now.
                     self.refresh_last_match();
                     // Not a command: the sim thread simply steps no tick until it is released.
@@ -1469,6 +1476,7 @@ impl Runner {
             cursor_art: _,
             os_cursor_hidden: _,
             menu: _,
+            stage: _,
             store: _,
             sim_config: _,
             pristine: _,
@@ -1592,6 +1600,8 @@ impl Runner {
         self.last_match_asked = last_match_asked;
         self.mission_end = mission_end;
         self.options = options;
+        // Whatever comes in is not the backdrop; `enter_backdrop` says so after it.
+        self.show_stage(false);
         // The sidebar is the HUD's, which stays; a new scene starts on its default tab at the top.
         self.hud.reset_sidebar();
         // A new game: nothing has been counted, played or heard yet.
@@ -4611,6 +4621,8 @@ impl App for Runner {
             self.load_build_pictures();
         }
         self.show_progress();
+        // No HUD behind the start menu (WP11.17d): what lies there is not a game of the player's.
+        self.hud.set_hidden(self.hud_hidden());
         let menu = menu_was_open.then_some(&self.menu);
         self.hud
             .frame(ctx, &mut self.camera, &self.snap, &self.ghosts, stats, menu);
@@ -4627,7 +4639,9 @@ impl App for Runner {
         // Whatever the menu did, nothing below is for the game while it was open or is now.
         let menu_open = menu_was_open || self.menu.is_open();
         let scripted = self.scripted_pose(now);
-        if let Some((zoom, focus, _)) = scripted {
+        if self.pose_stage(now) {
+            // The backdrop's camera (WP11.17d), in pictures too.
+        } else if let Some((zoom, focus, _)) = scripted {
             // The benchmark and the screenshots fly their own path; input is
             // ignored. Zoom first: setting the focus puts the pivot on the
             // ground at the zoom's clearance.
@@ -4671,14 +4685,17 @@ impl App for Runner {
             // The shots this frame showed start their shooters' `fire` clips (WP11.7e-2) and their recoil.
             self.anims.on_fire(self.fx.shown(), clock);
             self.note_recoils(clock);
-            self.mark_selection();
-            self.draw_cargo();
-            self.draw_ghost();
-            self.draw_construction_bars();
-            self.draw_storage_bars();
-            self.draw_repair_marks();
-            self.draw_fog_debug();
-            self.draw_production();
+            // The backdrop has no bars, marks or ghost: they are the player's, not the picture's.
+            if !self.stage.shown {
+                self.mark_selection();
+                self.draw_cargo();
+                self.draw_ghost();
+                self.draw_construction_bars();
+                self.draw_storage_bars();
+                self.draw_repair_marks();
+                self.draw_fog_debug();
+                self.draw_production();
+            }
             // Under a menu the game cursor is gone and the system's is back.
             let game_cursor =
                 game_cursor_at(self.shots.is_some(), self.hover_at, cursor).filter(|_| !menu_open);

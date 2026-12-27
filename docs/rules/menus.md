@@ -19,8 +19,8 @@ Back a plain one; every row of a list has a band behind it. No screen has a styl
 
 * **The start menu** when `sf_game` starts with no flag that names what to run: **Campaign** (WP12.8-6, "The campaign" below), **Match** (the M1 match,
   `assets/matches/m1.ron`, a static opponent), **Match against the computer** (WP9.4c; since WP15.1b-2 it opens the setup screen, "The map choice" below), **Computer level: Normal**
-  (a button that cycles Easy, Normal, Hard), **Sandbox**, **Load game** (the list of saved games, WP13.3b-1), **Watch last game** (WP13.2c: plays `saves/last_match.sfsg`, greyed out without the file), **Settings**, **Quit** (nine buttons). Behind it stands the sandbox,
-  held at its first tick.
+  (a button that cycles Easy, Normal, Hard), **Sandbox**, **Load game** (the list of saved games, WP13.3b-1), **Watch last game** (WP13.2c: plays `saves/last_match.sfsg`, greyed out without the file), **Settings**, **Quit** (nine buttons). Behind it stands the
+  backdrop ("The backdrop" below).
 * **The pause menu** on **Esc** in the sandbox or the match: **Resume**, **Quick save**, **Load game** (the list of saved games; WP13.3b-1 replaced
   WP13.3a's "Load latest save", F9 keeps that quick action), **Restart**, **Settings**, **Main menu**, **Quit** (seven buttons). The simulation takes no tick while it is open.
 * **After the match is decided** (the Victory, Defeat or Draw banner of `match.md`) two buttons stand under the banner,
@@ -36,6 +36,37 @@ Back a plain one; every row of a list has a band behind it. No screen has a styl
 
 All words, sizes and colours are `menu_look.ron` (`sf_game::menu_look`, checked when it parses and pinned by
 `the_shipped_look_is_pinned`; `a_look_that_cannot_work_is_refused` tries fifteen broken variants).
+
+## The backdrop
+
+Work package **WP11.17d**. Behind the start menu of the plain `sf_game` stands a staged scene, not a match: a Meridian base
+by the river of the map `m2` at dusk, with vehicles, soldiers, props, lit lamps and smoking chimneys. Presentation only; no
+`sf_sim` change.
+
+* **Data.** `assets/config/menu_backdrop.ron` names the scene file, the light preset, the tick it is held at, the camera
+  (focus, zoom, drift) and the menu's place and shade. The scene is `assets/menu/backdrop_scene.ron` (a match file, outside
+  `matches/`: it is no match to play) with the props `assets/maps/m2/props_menu.ron`. The data file is compiled in and
+  checked when it parses (`the_shipped_backdrop_is_pinned`, `a_backdrop_that_cannot_work_is_refused`); the two files of the
+  scene are read from disk. If they cannot be, the reason goes to stderr and the menu lies over the sandbox as before.
+* **Held.** Its sim only steps when told to: it runs to the hold tick and stands. Effects run on the frame clock, so smoke
+  goes on; idle smoke, lamps and fires, which are a function of the match clock, get the time the backdrop has stood
+  added (`set_held_seconds`, not with "Reduce motion"). Water, foliage and unit animations stand still.
+* **Cost** (WP11.17d, dev profile, the builder's laptop with other builds running, two runs each): the menu's first frame
+  came at 3.9 and 4.1 s with the backdrop and at 6.1 and 7.7 s with the sandbox behind it; the scene behind the menu at
+  7.8 and 7.9 s against 10.7 and 12.1 s. Frames settle at the 60 fps cap in both (16.66 ms), so no per-frame cost was
+  measured; the laptop benchmarks are not run.
+* **No HUD** behind the start menu and the screens opened from it, and no bars or marks in the world. The pause menu is as it
+  was.
+* **The menu** stands at the left, over a light blue dim and a darker fade from the left edge. The screens opened from it keep
+  their place in the middle and the usual dim.
+* **The drift** is a slow pan to and fro. It is off on a software adapter, in `--shots` pictures and with "Reduce motion".
+* **Nothing is inherited.** Whatever the menu starts (match, campaign, sandbox, load, replay) builds a new scene from the
+  options of the session, with its own light. **Main menu** brings the backdrop back. A run named by a flag, `--map` or
+  `--models` has no backdrop. Test: `a_game_from_the_menu_inherits_nothing_from_the_backdrop_and_main_menu_brings_it_back`.
+
+**Known gaps.** The camera has a fixed direction and looks down, so there is no horizon or sky. The drift has no turn. One
+scene for every player: none per faction. A match or sandbox chosen from the start menu is now always built when chosen
+(before, the one the program started with stood ready).
 
 ## When the start menu shows
 

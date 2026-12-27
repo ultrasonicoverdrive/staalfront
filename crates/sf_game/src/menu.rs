@@ -13,6 +13,7 @@ use sf_engine::winit::keyboard::KeyCode;
 use sf_engine::{Action, Bindings};
 
 use crate::ai_level::AiLevels;
+use crate::backdrop::Backdrop;
 use crate::campaign_list::{MissionEnd, MissionRow, MissionState};
 use crate::campaign_progress::Trouble;
 use crate::map_list::{MapPreview, MapRow};
@@ -481,6 +482,8 @@ pub struct Progress {
 pub struct Menu {
     look: &'static MenuLook,
     stack: Vec<Screen>,
+    /// The staged scene stands behind the start menu (WP11.17d): set by the game.
+    backdrop: bool,
     /// The action whose new key is awaited.
     capture: Option<Action>,
     keys_page: usize,
@@ -536,6 +539,7 @@ impl Menu {
         Menu {
             look,
             stack: Vec::new(),
+            backdrop: false,
             capture: None,
             keys_page: 0,
             notice: None,
@@ -607,6 +611,21 @@ impl Menu {
     }
 
     /// A menu is open: the game behind it gets no input.
+    /// Says whether the scene behind is the backdrop (WP11.17d).
+    pub fn set_backdrop(&mut self, on: bool) {
+        self.backdrop = on;
+    }
+
+    /// The start menu is at the bottom of the pile: what lies behind is no game of the player's, so it has no HUD.
+    pub fn over_start(&self) -> bool {
+        self.stack.first() == Some(&Screen::Start)
+    }
+
+    /// The backdrop's look, when the start menu itself is on top of the backdrop.
+    pub fn backdrop_front(&self) -> Option<&'static Backdrop> {
+        (self.backdrop && self.screen() == Some(Screen::Start)).then(Backdrop::embedded)
+    }
+
     pub fn is_open(&self) -> bool {
         !self.stack.is_empty()
     }
