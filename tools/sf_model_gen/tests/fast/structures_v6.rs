@@ -1487,17 +1487,23 @@ fn the_far_hall_has_inner_faces_that_look_inwards() {
     assert!(inner.iter().all(|tri| tri.normal()[0] < 0));
 }
 
-/// WP11.14v1 and v2: the Veyran power plant, barracks and refinery keep the harness's rules in every state and the ruin at every level: team share,
+/// WP11.14v1 and v2: the Veyran power plant, barracks, refinery and vehicle factory keep the harness's rules in every state and the ruin at every level: team share,
 /// panel cap, footprint and the building budget; its ruin is concrete and plate, no brick, timber or char.
 #[test]
 fn the_veyran_structures_keep_the_state_rules() {
     use sf_model_gen::v6::structures::veyran_barracks::VEYRAN_BARRACKS;
+    use sf_model_gen::v6::structures::veyran_factory::VEYRAN_FACTORY;
     use sf_model_gen::v6::structures::veyran_power::VEYRAN_POWER;
     use sf_model_gen::v6::structures::veyran_refinery::VEYRAN_REFINERY;
     let f = fixture();
     let team = f.pal.team();
     let (lo, hi) = f.c.team.band_permille;
-    for s in [VEYRAN_POWER, VEYRAN_BARRACKS, VEYRAN_REFINERY] {
+    for s in [
+        VEYRAN_POWER,
+        VEYRAN_BARRACKS,
+        VEYRAN_REFINERY,
+        VEYRAN_FACTORY,
+    ] {
         let set = Setup {
             k: &f.k,
             c: &f.c,
@@ -1633,6 +1639,62 @@ fn the_veyran_ramp_is_on_the_dock_row_and_clear() {
                     "{state:?}: {:?} stands on the ramp",
                     t.v
                 );
+            }
+        }
+    }
+}
+
+/// WP11.14v4: the named points of the finished Veyran vehicle factory, by name and place (`structures_v6.md`), at the
+/// finest level; no other prefix on the working building.
+#[test]
+fn the_veyran_factory_names_its_points() {
+    use sf_model_gen::v6::structures::veyran_factory::VEYRAN_FACTORY;
+    let f = fixture();
+    let set = Setup {
+        k: &f.k,
+        c: &f.c,
+        pal: &f.pal,
+        s: &VEYRAN_FACTORY,
+    };
+    let (_, anchors) = level(&set, State::Finished, Lod(0));
+    let got: Vec<(String, [i32; 3])> = anchors.into_iter().collect();
+    let want: Vec<(String, [i32; 3])> = [
+        ("fx_chimney_0", [-4400, 6450, -6050]),
+        ("fx_chimney_1", [-3300, 6450, -6050]),
+        ("fx_steam_0", [1700, 5800, 600]),
+        ("light_door", [3850, 2840, 2000]),
+        ("light_flood_0", [4900, 2980, 4800]),
+        ("light_flood_1", [-4800, 2980, 7000]),
+    ]
+    .iter()
+    .map(|&(n, p)| (n.to_owned(), p))
+    .collect();
+    assert_eq!(got, want);
+}
+
+/// WP11.14v4: the lane out of the gate (the exit cell's row, model z +2000, `exit_side: PosX`) holds nothing that
+/// stands between the apron and the canopy, in the states a finished factory has.
+#[test]
+fn the_veyran_factory_lane_is_clear() {
+    use sf_model_gen::v6::structures::veyran_factory::VEYRAN_FACTORY;
+    let f = fixture();
+    let p = &f.c.veyran_factory;
+    let (gz0, gz1, gh) = p.gate_mm;
+    assert_eq!((gz0 + gz1) / 2, 2000);
+    let set = Setup {
+        k: &f.k,
+        c: &f.c,
+        pal: &f.pal,
+        s: &VEYRAN_FACTORY,
+    };
+    for state in [State::Finished, State::Damaged] {
+        let (body, _) = level(&set, state, Lod(0));
+        for t in &body.tris {
+            let middle: [i32; 3] =
+                std::array::from_fn(|i| t.v.iter().map(|v| v[i]).sum::<i32>() / 3);
+            for [x, y, z] in t.v.into_iter().chain([middle]) {
+                let over = x > p.hall_mm.2 + 200 && z > gz0 + 100 && z < gz1 - 100;
+                assert!(!(over && y > 300 && y < gh), "{state:?}: {:?}", t.v);
             }
         }
     }

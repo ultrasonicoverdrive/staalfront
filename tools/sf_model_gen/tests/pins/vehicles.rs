@@ -553,8 +553,7 @@ fn the_vehicle_roles_name_the_set_v6_files() {
     assert!(defs.contains("Glb(\"set_v6/meridian_construction_center.glb\")"));
     assert!(defs.contains("Glb(\"set_v6/meridian_vehicle_factory.glb\")"));
     assert!(defs.contains("Glb(\"set_v6/meridian_barracks.glb\")"));
-    // The other structures stay on set v5.
-    assert!(defs.contains("set_v5/veyran_vehicle_factory.glb"));
+    assert!(defs.contains("Glb(\"set_v6/veyran_vehicle_factory.glb\")"));
     assert!(defs.contains("Glb(\"set_v6/veyran_refinery.glb\")"));
     assert!(defs.contains("Glb(\"set_v6/veyran_barracks.glb\")"));
 }
@@ -597,6 +596,7 @@ fn is_no_vehicle(name: &str) -> bool {
         "veyran_power_plant",
         "veyran_barracks",
         "veyran_refinery",
+        "veyran_vehicle_factory",
     ]
     .iter()
     .any(|p| name.starts_with(p))
