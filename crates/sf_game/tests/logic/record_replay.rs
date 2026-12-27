@@ -446,7 +446,7 @@ fn a_record_of_the_unfair_level_replays_with_its_income_bonus() {
     let with = write("unfair.ron", Some("unfair"));
     assert_eq!(
         with.build_fresh_world().unwrap().income_bonus(PlayerId(1)),
-        250
+        350
     );
     assert!(mismatches(&with, &exit).is_empty());
     // The control: the same record without the level has a world without the bonus. The checksums differ.
