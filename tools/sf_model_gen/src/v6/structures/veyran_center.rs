@@ -501,13 +501,16 @@ pub fn build(cx: &Ctx) -> Built {
             (w, if broken { hh / 2 } else { hh })
         };
         let mut k = 0;
-        for x in [u0 + 1300, (u0 + u1) / 2, u1 - 1300] {
+        // Every window stands between the buttresses, which run past the keep's faces.
+        for x in [u0 + 1300, (u0 + u1) / 2] {
             k += 1;
             body.add(window([x, kh - 900, w1], (0, 1), size(k, 900, 450), glass));
         }
-        for z in [w0 + 1400, w1 - 1400] {
+        // The front's third place is behind a buttress: no window, but the count goes on.
+        k += 1;
+        for z in [w0 + 1925, w1 - 1825] {
             k += 1;
-            body.add(window([u1, kh - 900, z], (1, 0), size(k, 900, 450), glass));
+            body.add(window([u1, kh - 900, z], (1, 0), size(k, 700, 450), glass));
         }
         if cx.wear < 2 {
             let n = 4;
@@ -533,10 +536,6 @@ pub fn build(cx: &Ctx) -> Built {
                     glass,
                 ));
             }
-        }
-        for z in [z0 + 1500, z1 - 1500] {
-            k += 1;
-            body.add(window([x1, h - 1400, z], (1, 0), size(k, 900, 450), glass));
         }
     }
     // ---- The big sloped buttresses, each with a broad crimson band.
