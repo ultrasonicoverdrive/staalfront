@@ -145,13 +145,13 @@ Screenshots with the tick in the name: `docs/screenshots/wp6.3/` (`build_screens
 ## Not done (gaps)
 
 * **Money (WP7.4).** In a world with money rules a build is paid tick by tick and waits when the owner has no
-  credits (`economy.md`, "Money"); nothing is refunded. In a world without them `BuildStructure` is free. A build cannot be
-  cancelled or paused by the player, and there is no builder unit or queue: the player places it and it goes up by itself.
+  credits (`economy.md`, "Money"). In a world without them `BuildStructure` is free. A build can be cancelled with a full
+  refund (WP6.12, `repair_sell.md`, "Cancel") but not paused by the player, and there is no builder unit or queue: the player places it and it goes up by itself.
   Rate of build is the table's `build_ticks` at full speed; **since WP6.4 a power shortage slows it** (`power.md`): the structure
   advances on `speed` ticks of every thousand (`tick * speed / 1000` steps up), pays the same `C * (k + 1) / T - C * k / T` on a tick it
   advances and nothing on the others, so the price is still paid exactly. Without power rules (every world of the earlier phases) it
   is the table's `build_ticks` alone (scaled by the build speed in a world with production rules, WP6.11).
-* A structure under construction is not repaired or sold (WP6.6: both are refused, `UnderConstruction`; `repair_sell.md`), and it cannot be cancelled.
+* A structure under construction is not repaired or sold (WP6.6: both are refused, `UnderConstruction`; `repair_sell.md`); it can be cancelled (WP6.12).
 * Hit points do not rise with progress (above).
 * No sound or voice for "construction complete" (a hook: `World::completions()`).
 * The decoy (`F1-M05`): `decoy_emplacement` builds in 8 s (160 ticks), the fastest of the tree; its prerequisite

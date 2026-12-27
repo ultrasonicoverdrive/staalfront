@@ -1045,3 +1045,74 @@ Release, alternating runs on one machine (load average 1.2 to 3 from other work,
 * Queue spots are not checked for passability (a spot can land on rock or a building; the harvester
   then stands where its walk stopped), and the map-edge clamp in `queue_point` can put a spot back
   on the approach. Nobody gets stuck: the grant always sends the harvester to the dock point.
+
+## Economy probe (WP15.2b)
+
+A headless count of what two computer players (level `normal`) do with their economy on the seven skirmish maps,
+run before and after WP15.2a. The ore amount is decided from the two sets of tables.
+
+```text
+cargo run --release -p sf_headless --example economy_probe            # 12000 ticks (10 minutes)
+cargo run --release -p sf_headless --example economy_probe -- 24000   # another window
+```
+
+It plays `assets/matches/m1_duel.ron` to `m7_duel.ron` (the computer-against-computer files of the maps) with the
+file's factions and start sites, world and AI seed `seeds_for(458758, 0)` (the tournament's game 0 under the base
+seed 458758), and stops early when a match is decided (`ticks` shows it). The code is `sf_headless::probe`; it only
+reads the world. `tools/sf_headless/tests/economy_probe.rs` runs it for 4000 ticks on `m1_duel` and checks that
+the numbers are not zero; the values themselves are not pinned. One game per map is a sample, not a distribution.
+
+### Columns
+
+Map table: `ore cells` and `ore total` are the cells with ore and their sum at the start; `refinery storage`,
+`silo storage` and `defence cutoff` (thousandths) are read from the world that was played.
+
+Seat table (one row per map and player):
+
+| column | meaning |
+|---|---|
+| near ore | ore at the start on cells strictly nearer (straight line) to this seat's start building than to the other's |
+| start credits | credits after the first tick |
+| min, max (peak stored) | least and most credits held after any step; credits are the store, so `max` is the peak stored, starting credits included |
+| delivered | ore delivered to refineries (`World::ore_delivered`) |
+| spent | credits spent (`World::credits_spent`) |
+| at cap | ticks with a capacity above zero and the store at or above it (starting credits above the capacity count) |
+| short | ticks with less power made than used |
+| below700 | ticks with the power speed below 700 thousandths |
+| defences off | ticks on which `World::defences_powered` is false |
+| peak made, peak used | most power made and used |
+| refinery, factory, tank | tick of the first standing refinery, standing vehicle factory, and light or heavy tank; `-` for never |
+
+There is no "lost ore" column: a full store loses nothing (the harvester waits with its load, "When the store is full"
+above), so `at cap` is the measure of pressure on storage.
+
+### Shipped numbers at the time of writing (before WP15.2a)
+
+| file | value |
+|---|---|
+| `ore.ron` | `start` 120, `max` 160, `regrow_amount` 1, `regrow_period` 200 |
+| `harvest.ron` | `capacity` 200, `mine_amount` 4 per `mine_period` 8, `unload_amount` 10 per `unload_period` 4, `search_radius` 40 |
+| `money.ron` | `credits_per_ore` 1, `starting_credits` 1000 (the duel files give each seat 4000 instead) |
+| `power.ron` | `shortage_floor_permille` 250, `defence_cutoff_permille` 1000 |
+| `unit_defs.ron` storage | refinery 2000, ore silo 1500 |
+| `unit_defs.ron` cost / power | power plant 300 / +100, refinery 1200 / -30, ore silo 250 / -10 |
+
+### Before WP15.2a
+
+pending measurement
+
+| match | ticks | ore cells | ore total | refinery storage | silo storage | defence cutoff |
+|---|---|---|---|---|---|---|
+
+| match | seat | near ore | start credits | min | max (peak stored) | delivered | spent | at cap | short | below700 | defences off | peak made | peak used | refinery | factory | tank |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+
+### After WP15.2a
+
+pending measurement
+
+| match | ticks | ore cells | ore total | refinery storage | silo storage | defence cutoff |
+|---|---|---|---|---|---|---|
+
+| match | seat | near ore | start credits | min | max (peak stored) | delivered | spent | at cap | short | below700 | defences off | peak made | peak used | refinery | factory | tank |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|

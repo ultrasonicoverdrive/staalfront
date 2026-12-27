@@ -18,8 +18,8 @@
 //! for all, the lower slot is paid first: greedy and deterministic, not fair (with a trickle of
 //! income the lowest slot is served every tick it can pay; a higher slot gets what is left).
 //!
-//! Nothing is refunded: a structure that is destroyed or removed half built keeps what was paid
-//! for it. [`Command::PlaceStructure`](crate::Command::PlaceStructure) (mission objects) is not
+//! A structure that is destroyed or removed half built keeps what was paid for it; only its owner
+//! cancelling it ([`Command::CancelStructure`](crate::Command::CancelStructure)) gets it all back. [`Command::PlaceStructure`](crate::Command::PlaceStructure) (mission objects) is not
 //! built and costs nothing. A structure with no price, or with no build ticks (it is complete the
 //! moment it is placed), is free. Units will cost money when production exists (WP6.5): it is to
 //! call [`World::pay`], which takes the whole sum or nothing.
@@ -209,6 +209,26 @@ impl World {
         };
         let left = self.entities.build_left[i].min(total);
         tick_cost(cost, total, total - left)
+    }
+
+    /// What has been paid so far for the structure under construction in slot `i`: the sum of
+    /// its [`tick_cost`]s, `cost * done / total`. Zero without money rules, without a price or
+    /// without build ticks.
+    pub(crate) fn construction_paid(&self, i: usize) -> u64 {
+        if self.money.is_none() {
+            return 0;
+        }
+        let Some(b) = self.buildings.get(self.entities.kind[i]) else {
+            return 0;
+        };
+        let (Some(cost), total) = (b.cost, b.build_ticks) else {
+            return 0;
+        };
+        if total == 0 {
+            return 0;
+        }
+        let done = total - self.entities.build_left[i].min(total);
+        u64::from(cost) * u64::from(done) / u64::from(total)
     }
 
     /// Writes the money section (`M`) of the checksum.

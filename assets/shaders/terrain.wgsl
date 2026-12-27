@@ -194,6 +194,11 @@ struct TerrainParams {
     shore_line: vec4<f32>,
     // How much further out than `bed_hidden` for every metre the look goes aside while it goes a metre down (m), and that ratio where there is no eye.
     bed_view: vec4<f32>,
+    // Standing water in a ditch (terrain_look.ron `splat.standing`): the colours (linear) of its deep water, silt and
+    // scum; w of the first two: the slope of its ripples, and the share of a puddle's sky it mirrors.
+    standing_deep: vec4<f32>,
+    standing_silt: vec4<f32>,
+    standing_scum: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -743,15 +748,15 @@ fn eval_splat(
         // Brown silt and green scum in patches over the darker water, and small ripples that catch the light.
         let silt = value_noise(world_xz * 0.31 + vec2<f32>(5.0, 41.0));
         let scum = smoothstep(0.55, 0.80, value_noise(world_xz * 0.83 + vec2<f32>(77.0, 3.0)));
-        let water = mix(mix(STANDING_DEEP, STANDING_SILT, smoothstep(0.25, 0.75, silt)), STANDING_SCUM, 0.7 * scum);
+        let water = mix(mix(params.standing_deep.rgb, params.standing_silt.rgb, smoothstep(0.25, 0.75, silt)), params.standing_scum.rgb, 0.7 * scum);
         out.albedo = mix(out.albedo, water, 0.85 * stand);
         out.rough = mix(out.rough, params.wet_look.w, stand);
         let w = world_xz * 2.3;
         let ripple = vec2<f32>(
             value_noise(w + vec2<f32>(0.2, 0.0)) - value_noise(w - vec2<f32>(0.2, 0.0)),
             value_noise(w + vec2<f32>(0.0, 0.2)) - value_noise(w - vec2<f32>(0.0, 0.2)));
-        out.nxz = mix(out.nxz, ripple * STANDING_RIPPLE, stand);
-        out.wet = max(out.wet, STANDING_SHEEN * stand);
+        out.nxz = mix(out.nxz, ripple * params.standing_deep.w, stand);
+        out.wet = max(out.wet, params.standing_silt.w * stand);
     }
     return out;
 }
@@ -760,12 +765,6 @@ fn eval_splat(
 // that use leaves (decal_look.ron `wear.mud.cap` and `wear.ditch.mud`).
 const STANDING_FROM: f32 = 0.84;
 const STANDING_FULL: f32 = 0.92;
-// The colours of standing water (linear) over the mud under it, the slope of its ripples, and the share of a puddle's sky it mirrors.
-const STANDING_DEEP: vec3<f32> = vec3<f32>(0.022, 0.028, 0.012);
-const STANDING_SILT: vec3<f32> = vec3<f32>(0.095, 0.064, 0.020);
-const STANDING_SCUM: vec3<f32> = vec3<f32>(0.060, 0.085, 0.020);
-const STANDING_RIPPLE: f32 = 0.20;
-const STANDING_SHEEN: f32 = 0.35;
 
 // The numbers of the grounds that lie over the grass family: see `grounds` in TerrainParams.
 const GROUND_ROAD: u32 = 1u;
@@ -922,8 +921,10 @@ fn wear_lanes(road: GroundEval, p: vec2<f32>, way: vec4<f32>, slow: f32, ragged:
     // short noise in them reads as blocks.
     let stones = smoothstep(0.42, 0.60, road.height + 0.25 * (grain - 0.5));
     let rut = moist * band * (0.6 + 0.4 * lower) * (1.0 - 0.25 * stones) * (0.8 + 0.4 * pool);
-    // Where the road has no one direction there is no strip, and water stands wherever the ground is low.
-    let low = max(strip, 0.52 * (1.0 - runs)) * (1.25 - road.height);
+    // Where the road has no one direction there is no strip, and water stands wherever the ground is low. This goes over
+    // more of the road than `runs` does, with the same middle, so that the water at a crossing has no hard edge.
+    let open = 1.0 - smoothstep(0.0, LANE_WORN + 0.05, left);
+    let low = max(strip, 0.52 * open) * (1.25 - road.height);
     let under = 1.0 - params.splat_fray.w * stones;
     let wet = under * soaked * max(band * band * lower, smoothstep(params.lane_soak.z, params.lane_soak.w, low));
     let inside = (way.r - 0.5) * 2.0 * EDGE_M;
