@@ -380,7 +380,7 @@ fn an_attack_order_on_a_unit_is_dropped_by_the_demolition_team_only() {
 /// Only a kind used up by its charge drops the order: a sniper takes one onto a tank it cannot hurt.
 #[test]
 fn a_sniper_still_takes_an_attack_order_on_a_tank() {
-    let (mut w, defs) = world(&[("light_tank", 50, 30)], &[("sniper", 10, 30)]);
+    let (mut w, defs) = world(&[("sniper", 10, 30)], &[("light_tank", 50, 30)]);
     let sniper = all(&w, &defs, "sniper")[0];
     let tank = all(&w, &defs, "light_tank")[0];
     let order = Command::Order {
@@ -388,7 +388,7 @@ fn a_sniper_still_takes_an_attack_order_on_a_tank() {
         order: Order::Attack(tank),
         queued: false,
     };
-    w.schedule(w.tick(), PlayerId(1), order).unwrap();
+    w.schedule(w.tick(), ME, order).unwrap();
     w.step();
     assert_eq!(w.order_of(sniper), Some(Order::Attack(tank)));
 }
