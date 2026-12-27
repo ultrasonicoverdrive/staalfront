@@ -289,6 +289,29 @@ fn over_an_enemy_an_armed_selection_attacks() {
     }
 }
 
+/// No Attack over an enemy that no selected weapon can do anything to: the satchel charge is for
+/// structures. One other weapon in the selection is enough.
+#[test]
+fn a_demolition_team_shows_no_attack_over_a_unit() {
+    // With the weapons, as a match has them.
+    let Scene { world, defs } = Scene::new();
+    let world = playfield::with_combat(world, &defs);
+    let mut s = Scene { world, defs };
+    let team = s.unit("demolition_team", MERIDIAN, 10, 10);
+    let rifle = s.unit("rifleman", MERIDIAN, 11, 10);
+    let man = s.unit("rifleman", VEYRAN, 50, 10);
+    let barracks = s.structure("barracks", VEYRAN, 50, 30);
+    let at_man = Hover::over(man, Cell::new(50, 10));
+    let alone = s.drag(&[team]);
+    assert_eq!(s.cursor(&alone, &at_man), CursorKind::Move);
+    assert_eq!(
+        s.cursor(&s.drag(&[team, rifle]), &at_man),
+        CursorKind::Attack
+    );
+    let at_barracks = Hover::over(barracks, Cell::new(50, 30));
+    assert_eq!(s.cursor(&alone, &at_barracks), CursorKind::Attack);
+}
+
 #[test]
 fn an_enemy_in_the_water_is_still_attacked() {
     let mut s = Scene::new();

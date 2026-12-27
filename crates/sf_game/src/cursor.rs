@@ -329,8 +329,8 @@ pub fn scroll_cursor(edges: Edges) -> Option<CursorKind> {
 ///    structures): with a standing own factory selected, **RallyClear** over
 ///    it and **Rally** over the ground (WP6.9, [`crate::rally::cursor`]); else
 ///    over an enemy or neutral thing **Inspect**, else **Select**.
-/// 3. Over an enemy and at least one selected unit has a weapon: **Attack**; over a neutral thing
-///    only with force fire held.
+/// 3. Over an enemy and at least one selected unit has a weapon that can do something to it
+///    ([`SimSnapshot::can_harm`]): **Attack**; over a neutral thing only with force fire held.
 /// 4. Over one of ours that is not the only selected unit: **Guard**.
 /// 5. Over the ground (also under an entity the rules above did not take):
 ///    no mouse ground point: **Select**; off the map or ground that no
@@ -356,12 +356,21 @@ pub fn cursor_context(
 
     // What the orders would go to.
     let (mut mobile, mut armed, mut hovered_among_them) = (0_u32, false, false);
+    // Whether any of them can do something to what is under the mouse.
+    let mut harms = false;
+    let target = under.and_then(|(id, _)| world.get(id)).map(|v| v.kind);
     for id in selection.orderable_iter(world) {
         mobile += 1;
         hovered_among_them |= under.is_some_and(|(hovered, _)| hovered == id);
-        armed |= world
+        let has_weapon = world
             .stats_of(id)
             .is_some_and(|s| s.weapon_range > sf_math::Fx::ZERO);
+        armed |= has_weapon;
+        harms |= has_weapon
+            && world
+                .get(id)
+                .zip(target)
+                .is_some_and(|(own, target)| world.can_harm(own.kind, target));
     }
     if mobile == 0 {
         // Factories selected (WP6.9): a right-click rallies them.
@@ -375,10 +384,10 @@ pub fn cursor_context(
     }
 
     match under {
-        Some((_, Relation::Enemy)) if armed => return CursorKind::Attack,
+        Some((_, Relation::Enemy)) if harms => return CursorKind::Attack,
         // A neutral is attacked only on purpose: with force fire held (row 4a). A shot at the ground
         // under it would not hurt it with a weapon without a splash.
-        Some((_, Relation::Neutral)) if armed && modifiers.force_fire => return CursorKind::Attack,
+        Some((_, Relation::Neutral)) if harms && modifiers.force_fire => return CursorKind::Attack,
         // A unit cannot guard itself: the only selected unit under the mouse
         // is ground like any other.
         // (Not with force fire held: then an own unit is only a spot to shoot at, row 6a.)

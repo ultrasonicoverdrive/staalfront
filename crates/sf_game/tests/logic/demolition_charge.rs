@@ -353,6 +353,30 @@ fn a_demolition_team_whose_order_is_cancelled_stays() {
     assert!(w.get(radar).is_some());
 }
 
+/// An order onto a unit does not reach a demolition team: it keeps what it was doing. The others in the same
+/// selection take it.
+#[test]
+fn an_attack_order_on_a_unit_is_dropped_by_the_demolition_team_only() {
+    let (mut w, defs) = world(
+        &[("rifleman", 40, 30)],
+        &[("demolition_team", 20, 30), ("rifleman", 20, 32)],
+    );
+    let team = all(&w, &defs, "demolition_team")[0];
+    let men = all(&w, &defs, "rifleman");
+    let (mine, theirs): (Vec<_>, Vec<_>) = men
+        .into_iter()
+        .partition(|&id| w.get(id).unwrap().owner == ME);
+    let order = Command::Order {
+        ids: vec![team, theirs[0]],
+        order: Order::Attack(mine[0]),
+        queued: false,
+    };
+    w.schedule(w.tick(), PlayerId(1), order).unwrap();
+    w.step();
+    assert_eq!(w.order_of(team), Some(Order::Idle));
+    assert_eq!(w.order_of(theirs[0]), Some(Order::Attack(mine[0])));
+}
+
 /// The charge is for structures: a man or a tank beside the team is not hurt, by itself or by order.
 #[test]
 fn a_demolition_team_does_not_use_its_charge_on_a_unit() {

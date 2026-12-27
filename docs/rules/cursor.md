@@ -58,8 +58,8 @@ off the map the forbidden sign, with no command). The scroll cursor of row 1 win
 | R2 | the same selection, over the ground (or over anything of ours that is not a selected factory, or something unseen), on the map | **Rally** (a flag on a pole; the foot of the pole is the hotspot) | `SetRally { factory, cell: Some(cell) }` for **each** selected factory |
 | 2 | no selected unit can take an order (nothing, or only structures) and the mouse is over an enemy or neutral thing | **Inspect** | nothing (a left-click inspects) |
 | 3 | the same, over anything else (own thing, ground, sky) | **Select** | nothing |
-| 4 | over an **enemy** unit or structure and at least one selected unit has a weapon | **Attack** | `Attack(entity)` |
-| 4a | over a **neutral** unit or structure, **force fire** (ctrl) held, and at least one selected unit has a weapon | **Attack** | `Attack(entity)` |
+| 4 | over an **enemy** unit or structure and at least one selected unit has a weapon that does something to it | **Attack** | `Attack(entity)` |
+| 4a | over a **neutral** unit or structure, **force fire** (ctrl) held, and at least one selected unit has a weapon that does something to it | **Attack** | `Attack(entity)` |
 | 5 | over **one of ours** (unit or structure) and some selected unit other than it can take the order | **Guard** | `Guard(Entity(entity))` |
 | 6 | no ground point under the mouse (the sky) | **Select** | nothing |
 | 7 | the ground point is off the map, or no selected unit can enter that cell | **NoGo** | nothing |
@@ -77,6 +77,11 @@ Notes on the rows:
   never shows Attack: the enemy is only a place on the ground and rows 6 to 10 apply (a Move
   onto it). Structures never count as the armed unit: a selected defence tower does not turn a
   right-click into an attack, because structures take no orders.
+* **Row 4, nothing to do to it (WP4.5-orders).** A weapon does something to a target when the armor table gives its
+  damage type more than 0 percent there and, for a kind used up by its charge, the target is a structure
+  (`World::can_harm`). So a demolition team alone over an enemy man, or snipers alone over a tank, show the ground
+  cursor, and a right-click moves them there. One other selected weapon that can is enough for Attack; the order goes
+  to the whole selection (a demolition team drops it, `weapons.md`; a sniper takes it as before).
 * **Hidden things (WP8.3).** In a world with vision rules a unit or structure of someone else that the local player does not see
   (`selection::facts` answers `None` for it, `fog_look.md`) is not there for the cursor: rows 2 and 4 do not match over it (no Inspect,
   no Attack), the cursor over it is the one of the ground under it, and a right-click is a move order to that ground. A move order onto
