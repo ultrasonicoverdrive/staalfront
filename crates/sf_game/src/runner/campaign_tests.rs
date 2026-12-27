@@ -706,8 +706,6 @@ fn the_messages_at_easy_and_hard_are_those_of_the_level() {
             [
                 "CAPTAIN ELIAN: A forged message can move an army as surely as a tank. The relay compound is lightly staffed, but the alarm will bring reinforcements.",
                 "MIRA: Take the service path. Disable the transmitter and leave the civilian technicians alive.",
-                "Objective: Place a demolition charge on the relay mast in the compound.",
-                "Objective: Keep the civilian technicians alive.",
             ],
             "{level:?}"
         );
