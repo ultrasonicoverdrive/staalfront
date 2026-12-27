@@ -1430,6 +1430,75 @@ impl VeyranBarracks {
     }
 }
 
+/// The Veyran refinery (WP11.14v3, `veyran_refinery.rs`): x, z pairs and sizes in mm.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct VeyranRefinery {
+    /// x range and z range of the apron.
+    pub apron_mm: ((i32, i32), (i32, i32)),
+    /// The crusher hall (x0, z0, x1, z1) with the open bay on +x, its height, wall and lintel.
+    pub bay_mm: (i32, i32, i32, i32),
+    pub bay_h_mm: i32,
+    pub bay_wall_mm: i32,
+    pub lintel_mm: i32,
+    /// The ramp: its end on +x, its top at the sill, its width.
+    pub ramp_mm: (i32, i32, i32),
+    /// The ore heaps in the bay: x, z, radius, height.
+    pub ore_mm: Vec<(i32, i32, i32, i32)>,
+    /// The plant block, its wall height and door.
+    pub plant_mm: (i32, i32, i32, i32),
+    pub plant_h_mm: i32,
+    pub plant_gate_mm: (i32, i32),
+    /// The stack: x, z, radius, height over the plant roof.
+    pub stack_mm: (i32, i32, i32, i32),
+    /// The vent on the plant roof (x, z).
+    pub vent_mm: (i32, i32),
+    /// The service wing, its wall height and door.
+    pub wing_mm: (i32, i32, i32, i32),
+    pub wing_h_mm: i32,
+    pub wing_gate_mm: (i32, i32),
+    /// The two silos: centres; radius, cylinder, legs, cone; the share of the torn one that stands.
+    pub silos_mm: [(i32, i32); 2],
+    pub silo_mm: (i32, i32, i32, i32),
+    pub torn_permille: i32,
+    /// The conveyor from the low end to the high end.
+    pub conveyor_mm: ((i32, i32, i32), (i32, i32, i32)),
+    /// Lamp posts: x, z and the arm (dx, dz); their height.
+    pub lamps_mm: Vec<(i32, i32, i32, i32)>,
+    pub lamp_h_mm: i32,
+    /// The corner chamfer of the plant and the wing (sharper than the other Veyran halls: they read as long blocks).
+    pub chamfer_mm: i32,
+    /// The casing over the conveyor: width and height.
+    pub casing_mm: (i32, i32),
+    /// The team ring on each silo cone.
+    pub cone_band_mm: i32,
+}
+
+impl VeyranRefinery {
+    /// What is wrong (empty: nothing).
+    pub fn check(&self) -> Vec<String> {
+        [
+            ("bay_h_mm", self.lintel_mm > 0 && self.lintel_mm < self.bay_h_mm),
+            ("ramp_mm", self.ramp_mm.0 > self.bay_mm.2 && self.ramp_mm.1 > 0),
+            (
+                "ramp_mm.2",
+                self.ramp_mm.2 + 2 * self.bay_wall_mm <= self.bay_mm.3 - self.bay_mm.1,
+            ),
+            ("plant_h_mm", self.plant_h_mm > self.bay_h_mm),
+            ("wing_h_mm", self.wing_h_mm < self.plant_h_mm),
+            ("torn_permille", (1..1000).contains(&self.torn_permille)),
+            ("lamps_mm", self.lamps_mm.len() == 2),
+            ("chamfer_mm", (100..=1100).contains(&self.chamfer_mm)),
+            ("casing_mm", self.casing_mm.0 > 0 && self.casing_mm.1 > 0),
+            ("cone_band_mm", (1..=800).contains(&self.cone_band_mm)),
+        ]
+        .into_iter()
+        .filter(|(_, ok)| !ok)
+        .map(|(f, _)| format!("veyran_refinery.{f}: out of range"))
+        .collect()
+    }
+}
+
 /// The whole file.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -1447,6 +1516,7 @@ pub struct Config {
     pub veyran: VeyranShell,
     pub veyran_power: VeyranPower,
     pub veyran_barracks: VeyranBarracks,
+    pub veyran_refinery: VeyranRefinery,
     pub vehicle_factory: Factory,
     pub barracks: Barracks,
     pub refinery: Refinery,
@@ -1971,6 +2041,7 @@ impl Config {
         e.extend(c.veyran.check());
         e.extend(c.veyran_power.check());
         e.extend(c.veyran_barracks.check());
+        e.extend(c.veyran_refinery.check());
         e.extend(super::ruin::check(&c.ruin, c.cell_mm));
         e.extend(super::remains::check(&c.remains, |id| {
             // A Veyran yard `veyran_<record>` stands on the record's footprint.

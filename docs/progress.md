@@ -6225,6 +6225,12 @@ from the menu its briefing comes only once it has one (`--briefing F1-M02` plays
 mission cannot be played). Ambience, music and effect cues in the scenes name no files and are silent. The voices were
 not judged by ear in this package. The image budget test of the briefings is removed (decision of 15-12-2026).
 
+### WP11.14v3 note: the Veyran refinery (27-12-2026, `wp/11.14v3-veyran-refinery`)
+
+* The third Veyran structure in the set and the game, all states and a cold ruin: crusher hall with the dock bay on +x, plant block with a stack, two silos, a conveyor, a service wing. Recipe `v6/structures/veyran_refinery.rs`, numbers `veyran_refinery` of `structures_v6.ron`; rules in `docs/rules/structures_v6.md`.
+* A new material `st_ore` (warm orange), last in the palette so no index moves.
+* Gaps: window, ramp rail, team stencil and lamp offsets are literals in the recipe; no run of the game itself; four Veyran structures are still set v5.
+
 ### WP11.14v2 note: the Veyran barracks (26-12-2026, `wp/11.14v2-veyran-barracks`)
 
 * The second Veyran structure in the set and the game, all states and a cold ruin. Recipe `v6/structures/veyran_barracks.rs`, sizes `veyran_barracks` of `structures_v6.ron`; rules in `docs/rules/structures_v6.md`.
