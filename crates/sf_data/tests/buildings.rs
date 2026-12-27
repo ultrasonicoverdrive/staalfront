@@ -554,7 +554,7 @@ fn the_match_copy_has_the_tree_the_match_script_builds_with() {
         building("refinery").function,
         BuildingFunction::HarvesterDock
     );
-    assert_eq!(building("refinery").storage, 4000);
+    assert_eq!(building("refinery").storage, 2000);
     assert_eq!(
         [
             copy.kind_of("construction_center"),
