@@ -719,17 +719,19 @@ fn the_messages_at_easy_and_hard_are_those_of_the_level() {
         let file = dir.join(format!("{level:?}.sfsave"));
         save_now(&mut r, &file).unwrap();
         step_to(&mut r, patrol + 2);
-        // Four intro messages precede the two patrol lines; drain two 8 s panels to verify the queued pair.
-        r.mission.frame(&r.sim, commands::LOCAL_PLAYER, 8_001, 0);
-        let lines = r.mission.frame(&r.sim, commands::LOCAL_PLAYER, 16_002, 0).1;
+        // Five intro messages precede the two patrol lines; collect the frames as each 8 s window passes.
+        let mut lines = r.mission.frame(&r.sim, commands::LOCAL_PLAYER, 8_001, 0).1;
+        lines.extend(r.mission.frame(&r.sim, commands::LOCAL_PLAYER, 16_002, 0).1);
+        lines.extend(r.mission.frame(&r.sim, commands::LOCAL_PLAYER, 24_003, 0).1);
         assert!(
             lines.ends_with(&late.map(String::from)),
             "{level:?}: {lines:?}"
         );
         r.load(&file).unwrap();
         step_to(&mut r, patrol + 2);
-        r.mission.frame(&r.sim, commands::LOCAL_PLAYER, 8_001, 0);
-        let lines = r.mission.frame(&r.sim, commands::LOCAL_PLAYER, 16_002, 0).1;
+        let mut lines = r.mission.frame(&r.sim, commands::LOCAL_PLAYER, 8_001, 0).1;
+        lines.extend(r.mission.frame(&r.sim, commands::LOCAL_PLAYER, 16_002, 0).1);
+        lines.extend(r.mission.frame(&r.sim, commands::LOCAL_PLAYER, 24_003, 0).1);
         assert!(
             lines.ends_with(&late.map(String::from)),
             "{level:?}, loaded: {lines:?}"
