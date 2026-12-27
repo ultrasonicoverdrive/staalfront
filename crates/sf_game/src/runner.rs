@@ -7244,7 +7244,7 @@ mod tests {
             )
         };
         let unfair = bonus("--match m1_ai --ai unfair");
-        assert_eq!((unfair.0, unfair.1), (0, 250));
+        assert_eq!((unfair.0, unfair.1), (0, 350));
         let file = bonus("--match m1_ai");
         for line in [
             "--match m1_ai --ai easy",
@@ -7281,7 +7281,7 @@ mod tests {
             .unwrap()
             .join()
             .unwrap();
-        assert_eq!(built, (250, Tick(1)));
+        assert_eq!(built, (350, Tick(1)));
     }
 
     /// WP9.4c: the start menu's match against the computer is `m1_ai` at the level the menu showed; a

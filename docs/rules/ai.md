@@ -126,7 +126,7 @@ Every 40 ticks (manager 1 of the rotation), `base::turn`:
    `blocked_until[kind] = now + blocked_ticks`, and the next turn tries the next entry.
 
 Rebuilding has no rule of its own: a lost structure makes its goal entry unsatisfied again (tested by WP9.1b-2's `ai_rebuild`, "The
-economy"). The AI sells only in the one rescue per match (decision 7 as reworded 12-11-2026, "The rescue").
+economy"). The AI sells only in the rescue (decision 7 as reworded 12-11-2026, "The rescue").
 
 ### Placement
 
@@ -274,14 +274,15 @@ reverse fails it) and `every_new_part_of_the_state_moves_the_digest` (seventeen 
 
 ### The rescue (decision 7, reworded 12-11-2026)
 
-**Once per match the AI may rescue itself from a money deadlock, and in that one rescue it sells as many structures as it takes to cover the
+**Once per match, and again while it has no refinery, the AI may rescue itself from a money deadlock, and in that one rescue it sells as many structures as it takes to cover the
 shortfall** (Tijmen, 12-11-2026; it replaces "the AI never sells"; spec: design memo WP9.1c, "One sale per match", with several structures instead
 of one). The case it answers: an emergency build (the first refinery, a power plant while less is made than used) has started with no credits
 to pay it and nothing can bring credits in. The sim never refuses for lack of money (`economy.md`), so such a build waits for ever.
 
 * **Trigger** (economy turn; the observation and the budget only). `emergency_stalled` (above) on **two economy turns in a row**
-  (`stalled_turns >= 2`, 80 ticks: a harvester may be about to unload), the rescue not used, **no income possible** (no own harvester unit, or no
-  complete harvester dock), and the world has sale rules (`Lens::sale_refund` answers; `ai_base`'s world has none, so nothing is sold there).
+  (`stalled_turns >= 2`, 80 ticks: a harvester may be about to unload), **no income possible** (no own harvester unit, or no
+  complete harvester dock), the rescue not used **or** no complete harvester dock at all (WP R2: a lost refinery is rescued every time), the
+  tick not before `rescue_after`, and the world has sale rules (`Lens::sale_refund` answers; `ai_base`'s world has none, so nothing is sold there).
   `need` = what is still owed on the stalled structure, `cost * left / total` rounded up (the formula of `budget::committed`), less the credits;
   nothing is sold when it is 0.
 * **Eligible**: an own structure that is complete (standing, not going up, not already being sold) and has a price, **never** the anchor (selling it
@@ -294,8 +295,9 @@ to pay it and nothing can bring credits in. The sim never refuses for lack of mo
   refund order (the same ties) until the sum covers `need`. If all of them together fall short **nothing is sold** and the rescue stays unused (a
   sale that does not finish the build buys nothing). All the `Sell { structure }` of the rescue go out in the same economy turn.
 * **Latch.** `sales: Vec<(EntityId, Tick)>` holds them until the next economy turn: when any shows `selling` (`Own.selling`, from `World::sale_of`)
-  or is gone, the sale started and `rescue_used = true` (for ever: a second deadlock in the match is not rescued); when the simulation refused all of
-  them (not seen selling and not gone) `rescue_after = now + blocked_ticks` and the rescue stays unspent. A partly refused rescue counts as used.
+  or is gone, the sale started and `rescue_used = true` (with a dock standing there is then no second rescue); when the simulation refused all of
+  them (not seen selling and not gone) `rescue_after = now + blocked_ticks` and the rescue stays unspent. A partly refused rescue counts as used. After a started
+  rescue too `rescue_after = now + blocked_ticks`, so a repeat cannot sell turn after turn while the refund is on its way.
 * The construction turn does not count a structure that is being sold (`base::have` and the standing kinds skip `selling`), so a goal entry whose
   structure was sold is open again and is rebuilt normally, at full price, when the money comes.
 * New state, hashed after the economy state in this order: `stalled_turns`, `rescue_used`, `sales`, `rescue_after`.
@@ -312,8 +314,9 @@ removed (credits 2). Measured (`a_money_deadlock_is_rescued_once_by_selling_what
 economy turn sees it stalled at 3640 and 3680 and **sends the three `Sell` at tick 3680** (barracks, radar, vehicle factory, in that order:
 refunds 200, 450, 750); the refund pays the 1,200 and the **refinery stands again at tick 4314 (T = 713 ticks after the loss)**, with its free
 harvester; the ore delivered rises again (800 at tick 3601 to 2,000 at 8,600). At tick 8601 the rebuilt refinery and its harvester are removed again
-(1,002 credits): the refinery is ordered at 8610, paid as far as the credits go (to 0) and **stays unfinished to the end of the run**, with no
-`Sell`. Pins: checksum `0x368ee3baa5362c04`, AI digest `0x261396ec364c3dc4`.
+(1,002 credits): the refinery is ordered at 8610, the vehicle factory is sold at tick 8680 and the **refinery stands a third time at tick 9145**.
+Pins: checksum `0xe8974db746d4cc83`, AI digest `0x4e275ca2d34ad079` (with a used rescue blocking again, as before this change, the checksum is
+`0x368ee3baa5362c04` again).
 
 Unit tests (`tools/sf_headless/tests/ai_economy.rs`): the refunds at the current hit points (750, 450, 200; 75 for a factory at a tenth of its
 hit points; none in a world without sale rules); `pick_sales` (smallest sufficient, a sum only when none suffices, nothing when short, the
@@ -326,9 +329,9 @@ removed, a refused sale spending the rescue, the largest instead of the smallest
 refund ignoring hit points, the sale ticks left out of the digest.
 
 **Not covered.** A rescue for anything but a stalled emergency build (a harvester that cannot be paid, a goal entry that waits for ever) is not
-made. A sale that is refused for a reason the observation cannot show (the structure was hit to 0) simply looks like a refusal and is tried
+made; nor is a second one while a dock stands. Cancelling scaffolds for their refund is not done. A sale that is refused for a reason the observation cannot show (the structure was hit to 0) simply looks like a refusal and is tried
 again after `blocked_ticks`. The refund is counted at the hit points seen when the sale is sent; a structure that is hurt during the 100 ticks of
-the sale pays less, and the rescue may then fall short without noticing (the build stays stalled and no second rescue is made).
+the sale pays less, and the rescue may then fall short without noticing (the build stays stalled; a second rescue is made only without a dock).
 
 ### Scenarios
 
@@ -342,7 +345,7 @@ thousandths) and 12,000 ticks.
 |---|---|---|---|
 | `ai_economy` | tick 8001: the free harvester (id 4) removed | `0x432124f0b362c856` | `0xc79c0cbab7c6ddb7` |
 | `ai_rebuild` | 3001 the refinery removed, 6001 the barracks removed, 8001 two Veyran light tanks spawned west of the plant and ordered to shoot it, 8250 they are removed | `0x92e27c78699ea7dd` | `0x15afee5ac92be396` |
-| `ai_deadlock` | see "The rescue": tanks drain the credits at 3000, refinery and harvesters removed at 3601 and again (rebuilt) at 8601 | `0x368ee3baa5362c04` | `0x261396ec364c3dc4` |
+| `ai_deadlock` | see "The rescue": tanks drain the credits at 3000, refinery and harvesters removed at 3601 and again (rebuilt) at 8601 | `0xe8974db746d4cc83` | `0x4e275ca2d34ad079` |
 
 Measured (`tools/sf_headless/tests/ai_economy.rs`, release; every number is printed by its test):
 
@@ -1843,6 +1846,21 @@ Reading, with what is not explained:
 
 **Gaps.** Nobody has played the unfair level; whether 90 % feels unfair to a human (the AI is as slow to react as hard) is not measured. The income bonus is the only cheat, so the AI still sees nothing it should not. (Closed in the review of #210: `sf_game --replay RECORD` now takes the level from the record's `game.ai_level`, as it takes it from a save, and refuses an explicit `--ai` that names another level; tests `a_record_replays_at_the_level_it_was_played_at` and `the_runner_writes_the_ai_level_into_its_record`.) **A scenario's `ai: [(player, profile: "unfair.ron")]` entry gets no income bonus** (decision in the review of #210): such an entry names a profile *file* for a player of a hand-made scenario, not a computer seat of a match, and the bonus follows the profile name on a match seat (`sf_bridge::income_bonus(def, ..)`); the scenario `money` path (`scenario.rs`) therefore calls `with_money` only. A game that should have the bonus is a match (`--ai unfair`, `tournament --profiles`, or a record or scenario with `game:` and `ai_level`). The mirror of the unfair level (both seats unfair, both with the bonus) was not run. The seed-999 confirmation was run once, with the binary built from the shipped file (`sf_data` `the_shipped_table_is_pinned` holds the 250).
 
+### Unfair raised to 350 (27-12-2026)
+
+At 250 `unfair` did worse against `normal` than `hard` does, so the bonus is now **350** (`ai_bonus.ron`; the text above describes the tuning at 250).
+Measured with `sf_headless tournament` (release, seed 999, both profile orders, share of decided games; the rescue change of the same date is in every run):
+
+| map | pairing | 250 | 350 |
+|---|---|---|---|
+| `m1_duel`, 256 games | unfair v normal | 58 % (147 : 104) | **94 %** (239 : 15) |
+| `m2_duel`, 128 games | unfair v normal | 80 % (102 : 24) | **85 %** (108 : 19) |
+| `m3_duel`, 128 games | unfair v normal | 77 % (99 : 29) | **89 %** (114 : 14) |
+| `m1_duel`, 256 games | unfair v hard | not run again | 99 % (254 : 2) |
+
+On `m1_duel` 400 gives 98 % and 500 100 % against `normal`. The target band of 85 to 95 % **against hard** (12-12-2026) is given up: the level is now clearly above hard.
+`unfair` against `hard` was measured on `m1` only, and nobody has played the level at 350.
+
 ## Direction-free rules (WP9.6a, 26-11-2026)
 
 **What it is.** Three profile switches, **off by default and off in every shipped profile** (`normal`, `easy`, `hard` and every frozen profile read as before; no pin moved), each of which makes one AI rule that used the compass depend on where the enemy is. Built from the diagnosis of 23/24-11-2026 (read-only, `onderzoeker`): the north-east/south-west bias of `m1_duel` is not in the map data (ore, paths, first refinery tick and first delivery are equal for both sites) but in three rules that break ties by compass direction. Nothing is turned on: Tijmen decided on 27-11-2026 to accept the bias on `m1` (`exit_side` and the seat order stay, 9.6b is cancelled), so the switches stay off as a measuring instrument.
@@ -2112,12 +2130,11 @@ computer player on hard or unfair made before this change does not load any more
 * Not checked: whether a lane of one cell is wide enough for harvester traffic (bodies are 1.5 cells); whether `Despawn` of a structure
   leaves the same state as destruction by weapons: `ai_rebuild` removes the refinery and the barracks with `Despawn` and only damages the plant
   by fire, so a structure shot to pieces and rebuilt is not run.
-* **No income, no recovery after the rescue.** A refinery lost while the credits are zero is ordered unfunded and waits for money that cannot
-  come (no harvester can unload). The rescue ("The rescue") pays for it once per match; a second deadlock in the same match is not rescued
-  (`ai_deadlock`, the loss at tick 8601: the refinery is ordered, paid as far as the credits go and stands unfinished to the end of the run).
+* **No income after the rescue.** A lost refinery is rescued every time there is none left (the second loss of `ai_deadlock`, tick 8601,
+  is rescued too), but only while there is something left to sell that covers what is owed; else the refinery waits for ever.
   Found while building `ai_rebuild`, where 4,000 credits ran out this way; that scenario starts with 6,000. The silo is built when the store
   is full, never to rescue a store that cannot fill.
-* The silo rule counts the starting credits as ore (credits are the store): with more credits than 90 percent of the first refinery's 2,000
+* The silo rule counts the starting credits as ore (credits are the store): with more credits than 90 percent of the first refinery's 4,000
   the store is "full" at once, and the silo comes as soon as the goal list is closed.
 * The ore guard is the terrain of the whole map, not the reach of a harvester: ore ground that exists but is out of every harvester's
   search radius still gets harvesters (they are ordered, they idle). The amounts of ore are not known to the AI.
@@ -2199,7 +2216,7 @@ field `controller` of `sf_data::mission::MissionPlayer` (`docs/rules/match.md`, 
   `m1`'s static centre (72, 14) and **4000 credits, the human's own start**: the AI is not given more than the player it is watched against; the
   refinery its goal list builds brings the free harvester and the ore the rest. Start it with `sf_game --match m1_ai` (a bare name is looked up under
   `assets/matches`; `--match assets/matches/m1_ai.ron` is the same). `m1.ron` is unchanged and still the default.
-* **What the AI does there** is what its managers do (construction WP9.1b-1, economy WP9.1b-2: harvesters, silo, repair, the once-per-match rescue
+* **What the AI does there** is what its managers do (construction WP9.1b-1, economy WP9.1b-2: harvesters, silo, repair, the rescue
   sale). Since WP9.1c-1 it also buys units (a scout from tick 600, then the unit mix; WP9.1c-1: once its goal list is done), sets rally points and sends the scout
   and the gathering army `Move` orders (since WP9.1c-2 the units come first, below the army floor, not after the goal list); **since WP9.1c-2 it attacks** (the army floor gives it an army early; the first wave goes at `max_wait`), so
   an idle human loses to it (`m1_ai`: first wave of 12 at tick 6,037, the human's construction centre falls at 8,396; "The army in WP9.1c-2", "The

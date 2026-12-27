@@ -1365,7 +1365,7 @@ fn a_refused_sale_does_not_spend_the_rescue_and_a_started_one_does() {
     assert_eq!(sells(&out), []);
     assert!(state.rescue_used);
     assert!(state.sales.is_empty());
-    // Spent: a later deadlock sells nothing, however long.
+    // Inside the wait after a started sale nothing more is sold.
     for k in 2..8 {
         let t = 5080 + blocked + 40 * k;
         assert_eq!(
@@ -1376,6 +1376,32 @@ fn a_refused_sale_does_not_spend_the_rescue_and_a_started_one_does() {
             )),
             []
         );
+    }
+    // A second loss of the refinery: still no dock after the wait, so the rescue is made again.
+    let again = 5120 + 2 * blocked;
+    assert_eq!(state.rescue_after, Tick(again));
+    assert_eq!(
+        sells(&turn(
+            &world,
+            &mut state,
+            &observation(&world, again, 0, own.clone())
+        )),
+        [3]
+    );
+    // With a dock standing (a plant stalled, no harvester) a used rescue is not repeated.
+    let mut plant = own.clone();
+    plant[5] = structure(&world, 5, REFINERY);
+    plant.push(going_up(structure(&world, 6, PLANT)));
+    for (used, sold) in [(true, false), (false, true)] {
+        let mut state = rig_rebuild().1;
+        state.rescue_used = used;
+        let mut last = Vec::new();
+        for t in [5000, 5040] {
+            let mut obs = observation(&world, t, 0, plant.clone());
+            obs.power = Some(PowerTotals { made: 0, used: 50 });
+            last = sells(&turn(&world, &mut state, &obs));
+        }
+        assert_eq!(!last.is_empty(), sold, "used {used}");
     }
     // A structure that is gone counts as started too.
     let mut state = rig_rebuild().1;
@@ -1421,7 +1447,7 @@ fn a_structure_being_sold_is_not_counted_as_standing_by_the_construction_turn() 
 
 const DEADLOCK_EXPECTED: &str = include_str!("../../../assets/scenarios/ai_deadlock.expected");
 /// `Ai::digest` of player 0 at the end of `ai_deadlock`.
-const DEADLOCK_DIGEST: u64 = 0x9755_48de_e8c8_18a0;
+const DEADLOCK_DIGEST: u64 = 0x4e27_5ca2_d34a_d079;
 
 #[test]
 fn the_deadlock_scenario_is_pinned() {
@@ -1440,7 +1466,7 @@ fn the_deadlock_scenario_is_pinned() {
 const T_DEADLOCK: u64 = 860;
 
 #[test]
-fn a_money_deadlock_is_rescued_once_by_selling_what_covers_the_refinery() {
+fn a_money_deadlock_is_rescued_and_a_second_lost_refinery_rescued_again() {
     let s = load("ai_deadlock");
     let mut stood: BTreeMap<EntityId, (Kind, u64)> = BTreeMap::new();
     let mut delivered = BTreeMap::new();
@@ -1485,13 +1511,16 @@ fn a_money_deadlock_is_rescued_once_by_selling_what_covers_the_refinery() {
             (3680, EntityId::new(5, 0)),
             (3680, EntityId::new(8, 0)),
             (3680, EntityId::new(7, 0)),
+            // The second loss (8601): no dock again, so the rebuilt vehicle factory goes.
+            (8680, EntityId::new(7, 1)),
         ]
     );
     // The refinery stands again after T; ore is delivered afterwards.
     let again = stood
         .values()
-        .find(|&&(k, t)| k == REFINERY && t > 3601)
+        .filter(|&&(k, t)| k == REFINERY && t > 3601)
         .map(|&(_, t)| t)
+        .min()
         .unwrap();
     println!(
         "the refinery lost at 3601 is ordered at 3610, the sales are sent at 3680, it stands again at {again} (T = {})",
@@ -1503,21 +1532,14 @@ fn a_money_deadlock_is_rescued_once_by_selling_what_covers_the_refinery() {
         "{:?}",
         (delivered[&8600], delivered[&again])
     );
-    // The second deadlock (the loss at 8601) sells nothing and the refinery is not rebuilt: it was ordered
-    // again at 8610, paid what the credits held and stands still.
-    let late = f_cmds
-        .ai_commands
-        .iter()
-        .filter(|(t, ..)| *t > 8601)
-        .map(|(t, _, c)| {
-            (
-                *t,
-                matches!(c, Command::BuildStructure { kind, .. } if *kind == REFINERY),
-            )
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(late, [(8610, true)]);
-    assert!(!stood.values().any(|&(k, t)| k == REFINERY && t > 8601));
+    // The second deadlock (the loss at 8601) is rescued too: the refinery stands a third time.
+    let third = stood
+        .values()
+        .find(|&&(k, t)| k == REFINERY && t > 8601)
+        .map(|&(_, t)| t)
+        .unwrap();
+    println!("the second rescue: the refinery stands again at {third}");
+    assert!(third <= 8601 + T_DEADLOCK, "third at {third}");
     let state = f.ais[0].state();
     assert!(state.rescue_used);
     assert!(state.sales.is_empty());

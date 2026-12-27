@@ -420,7 +420,7 @@ fn a_record_of_the_unfair_level_replays_with_its_income_bonus() {
     let world = playfield::make_world(bench_scene::world_config(cells), &map).unwrap();
     let world = matchplay::configure(world, &played, &defs).unwrap();
     let mut world = matchplay::with_props(world, &played, &defs, &assets).unwrap();
-    assert_eq!(world.income_bonus(PlayerId(1)), 250);
+    assert_eq!(world.income_bonus(PlayerId(1)), 350);
     matchplay::schedule(&mut world, &played, &defs).unwrap();
     world.step();
     let mut sim = SimHandle::spawn(
@@ -446,7 +446,7 @@ fn a_record_of_the_unfair_level_replays_with_its_income_bonus() {
     let with = write("unfair.ron", Some("unfair"));
     assert_eq!(
         with.build_fresh_world().unwrap().income_bonus(PlayerId(1)),
-        250
+        350
     );
     assert!(mismatches(&with, &exit).is_empty());
     // The control: the same record without the level has a world without the bonus. The checksums differ.

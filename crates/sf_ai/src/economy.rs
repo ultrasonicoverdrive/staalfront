@@ -336,7 +336,8 @@ pub fn pick_sales(mut eligible: Vec<(u64, usize, EntityId)>, need: u64) -> Vec<E
     Vec::new()
 }
 
-/// The rescue (decision of 12-11-2026, replacing "the AI never sells"): once per match, when an emergency
+/// The rescue (decision of 12-11-2026, replacing "the AI never sells"): once per match, and again as often
+/// as it is needed while the AI has no complete dock (not within `blocked_ticks` of the last one), when an emergency
 /// build has been stalled for lack of money on two economy turns in a row and no income can arrive (no
 /// harvester, or no complete dock), the AI sells structures to pay what is still owed on it. See `ai.md`.
 fn rescue(
@@ -346,8 +347,9 @@ fn rescue(
     out: &mut Vec<Command>,
     later: Tick,
 ) {
-    // Verify the last sales: any that shows `selling` or is gone started, and the rescue is spent; when
-    // the simulation refused every one it is tried again after `blocked_ticks`.
+    // Verify the last sales: any that shows `selling` or is gone started, and the rescue is used. Either
+    // way the next one waits `blocked_ticks` (after a refusal: the retry; after a start: the refund has
+    // time to arrive, so a repeat rescue cannot sell turn after turn).
     if !state.sales.is_empty() {
         let sent = std::mem::take(&mut state.sales);
         let started = sent.iter().any(|(id, _)| {
@@ -356,11 +358,8 @@ fn rescue(
                 .find(|o| o.id == *id)
                 .is_none_or(|o| o.selling)
         });
-        if started {
-            state.rescue_used = true;
-        } else {
-            state.rescue_after = later;
-        }
+        state.rescue_used |= started;
+        state.rescue_after = later;
     }
     let stalled = stalled_structure(obs, lens);
     state.stalled_turns = if stalled.is_some() {
@@ -371,7 +370,7 @@ fn rescue(
     let Some(stalled) = stalled else {
         return;
     };
-    if state.rescue_used || state.stalled_turns < 2 || obs.tick < state.rescue_after {
+    if state.stalled_turns < 2 || obs.tick < state.rescue_after {
         return;
     }
     let kinds = lens.harvester_kinds();
@@ -383,7 +382,8 @@ fn rescue(
         .own
         .iter()
         .any(|o| complete(o) && function_of(lens, o) == Some(BuildingFunction::HarvesterDock));
-    if harvester && dock {
+    // With a dock standing the rescue is made once; without one there is no way back but another.
+    if dock && (harvester || state.rescue_used) {
         return;
     }
     // What is still owed on the stalled structure, as `budget::committed` counts it, less the credits.

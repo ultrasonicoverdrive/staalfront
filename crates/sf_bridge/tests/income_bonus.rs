@@ -71,10 +71,10 @@ fn the_shipped_table_gives_the_unfair_level_250_and_the_others_nothing() {
     }
     assert_eq!(
         income_bonus(&at(&def, ["unfair", "hard"]), table),
-        vec![(id(0), 250)]
+        vec![(id(0), 350)]
     );
     assert_eq!(
         income_bonus(&at(&def, ["unfair", "unfair"]), table),
-        vec![(id(0), 250), (id(1), 250)]
+        vec![(id(0), 350), (id(1), 350)]
     );
 }

@@ -171,12 +171,13 @@ pub struct AiState {
     /// WP9.1b-2, the rescue (decision of 12-11-2026): how many economy turns in a row an emergency build has
     /// been stalled for lack of money with no income possible.
     pub stalled_turns: u32,
-    /// Whether the one rescue of the match (selling structures to pay a stalled emergency build) is spent.
+    /// Whether a rescue (selling structures to pay a stalled emergency build) has started in this match; with
+    /// a dock standing there is no second one.
     pub rescue_used: bool,
     /// The sales sent at the last economy turn and the tick they were sent, until the next turn sees them
     /// start (or be refused).
     pub sales: Vec<(EntityId, Tick)>,
-    /// After a refused rescue: the tick from which it may be tried again.
+    /// After a rescue, started or refused: the tick from which it may be tried again.
     pub rescue_after: Tick,
     /// WP9.1c-1, the gather cell (`docs/rules/ai.md`, "The gather cell"): computed once, again only when
     /// it is `None`, its cell stops being open ground or it lies under a structure the AI knows.
