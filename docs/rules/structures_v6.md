@@ -624,3 +624,9 @@ probes themselves are in neither the set nor the game. Numbers: `veyran` of
 - Both are drydocks whose basin is open to +X. Meridian: sand concrete quays with a step, a gantry truss crane, floodlight masts, a workshop shed, rails, bollards, drums, crates, rope coils. Veyran: plate quays with sloped buttresses, a covered hall under a gantry portal, an armoured control tower with windows. Numbers `shipyard` and `veyran_shipyard` of `structures_v6.ron`.
 - Damaged: Meridian hangs its hook askew and loses part of the shed roof; Veyran holes its hall roof. Heavily damaged: the crane jib sags into the basin; the portal beam falls and the far half of the hall roof is gone.
 - Shipyard palette and far level (WP11.14s1): `st_sand` is the last entry of `ruin.materials`, so no palette index moves. The Veyran shipyard drops its posts, buttresses, lamp post meshes and the three struts under the front gable at LOD2; the Meridian one drops its floodlight masts there. The `light_flood_<i>` anchors stay at every level.
+
+## The Veyran fortified bunker (WP11.14b1)
+
+- Kind 10, 2 x 2 cells, garrison 5. `unit_defs.ron` names `set_v6/veyran_fortified_bunker.glb`; `wrecks.ron` `ruins` names its cold ruin (last entry).
+- A low pillbox of sloped concrete and plate on a slab apron: firing slits under blast shields, a steel door with an amber lamp (`light_door`), striped cheek plates, blast teeth, sandbags, roof hatch, periscope cupola, louvres, antenna, ladder, crates and a drum. Numbers are `veyran_bunker` of `structures_v6.ron`; triangle budget (8000, 2400, 500).
+- Damaged: a hole in the roof and torn blast shields. Heavily damaged: the front half of the roof and the cupola gone.

@@ -212,7 +212,7 @@
             cost: 600, build_seconds: 25, hp: 1200, armor: "structure",
             footprint: (width: 2, height: 2), sight: 7,
             flags: (garrison: 5),
-            model: Glb("set_v5/veyran_fortified_bunker.glb"), strategic_icon: Square,
+            model: Glb("set_v6/veyran_fortified_bunker.glb"), strategic_icon: Square,
             icon: "fortified_bunker",
             build_picture: (color: (120, 100, 80), label: "BNKR", order: 100),
             // placeholder: build_seconds, sight, model.

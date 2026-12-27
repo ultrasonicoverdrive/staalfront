@@ -65,6 +65,8 @@
         (kind: 43, id: "ore_silo", cells: (2, 2), team_aim_permille: 90, foundation: Earthwork, tris: (8000, 2400, 500)),
         // 11.14s1: the shipyards, drydocks open to +x (the exit side).
         (kind: 8, id: "shipyard", cells: (4, 5), team_aim_permille: 85, foundation: Slab, tris: (8000, 2400, 500)),
+        // 11.14b1: the Veyran fortified bunker.
+        (kind: 10, id: "fortified_bunker", cells: (2, 2), team_aim_permille: 90, foundation: Slab, tris: (8000, 2400, 500)),
     ],
     states: (
         // The foundation: a concrete slab or a graded earth pad this high, inset this far from the footprint edge.
@@ -1011,6 +1013,30 @@
         lamp_h_mm: 2800,
         vents_mm: [(3900, 6600), (4200, -6900)],
     ),
+    // The Veyran fortified bunker (11.14b1, src/v6/structures/veyran_bunker.rs): sloped pillbox, slits, door, cheek
+    // plates, blast teeth, sandbags and roof fittings. Millimetres, model space, door toward +z; footprint 8 x 8 m.
+    veyran_bunker: (
+        apron_mm: (3850, 150),
+        hull_mm: (2900, 2450, 850, 420, 800, 1750),
+        roof_mm: (320, 120),
+        slit_mm: (950, 200, 1000, 420),
+        slits_x_mm: [-1500, 1500],
+        slits_z_mm: [-850, 850],
+        door_mm: (1100, 1350),
+        cheek_mm: (1450, 950, 850, 1150),
+        stripe_mm: (280, 170, 520),
+        teeth_mm: [(-3450, -3200, 320, 750), (3450, -3200, 320, 750), (-3450, 3200, 320, 750), (3450, 3200, 320, 750),
+                   (-3450, -2500, 260, 550), (3450, -2500, 260, 550)],
+        sandbags_mm: [(-2500, 3450, 1500), (2500, 3450, 1500)],
+        sandbag_courses: 3,
+        crates_mm: (-3200, -600),
+        drum_mm: (3400, -1500),
+        cupola_mm: (-900, -500, 650, 520),
+        hatch_mm: (800, 600, 420),
+        vents_mm: [(1100, -900), (200, -1200)],
+        antenna_mm: (1900, -1200, 2200),
+        ladder_z_mm: -900,
+    ),
     ruin: (
         materials: [
             (name: "ruin_rubble", srgb: (112, 98, 82), surface: "rubble"),
@@ -1490,6 +1516,23 @@
                     (1, Drum(at: (4200, 6400), turn: 9, len: 1500, radius: 320)),
                     (1, Lumps(at: (-4200, 6200), reach: 1100, n: 6)),
                     (2, Ash(at: (-1500, 200), radius: 2000, height: 200)),
+                ],
+            ),
+            (
+                id: "veyran_fortified_bunker",
+                slab: Some(((-3850, 3850), (-3850, 3850), 150)),
+                tall: [(0, 0, 750)],
+                scorch: [(900, 600, 1800), (-1500, -800, 1500), (600, 2600, 1000)],
+                litter: [
+                    // The thrown roof plates, the cupola's ring and the antenna.
+                    (2, Sheet(at: (-600, 900), turn: 7, size: (1600, 1200))),
+                    (2, Sheet(at: (1200, -900), turn: 39, size: (1300, 900))),
+                    (2, Ring(at: (-900, -500), radius: 700, height: 500)),
+                    (1, Sheet(at: (1800, 2900), turn: 13, size: (900, 700))),
+                    (1, Lumps(at: (-2400, 1800), reach: 800, n: 6)),
+                    (1, Planks(at: (-3000, -900), reach: 500, n: 5)),
+                    (0, Beam(from: (1600, 140, -3100), to: (3000, 140, -2200), half: 100)),
+                    (2, Ash(at: (400, 300), radius: 1700, height: 200)),
                 ],
             ),
             (

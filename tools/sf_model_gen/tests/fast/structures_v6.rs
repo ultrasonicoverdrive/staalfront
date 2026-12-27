@@ -184,6 +184,14 @@ fn the_shipped_file_has_these_numbers() {
                 Foundation::Slab,
                 (8000, 2400, 500)
             ),
+            rec(
+                10,
+                "fortified_bunker",
+                (2, 2),
+                90,
+                Foundation::Slab,
+                (8000, 2400, 500)
+            ),
         ]
     );
     assert_eq!(
