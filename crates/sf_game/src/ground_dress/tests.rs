@@ -169,7 +169,7 @@ fn reeds_clear_a_bridge_in_row_z_plus_one() {
     let mut bridge_ids = grass_ids;
     bridge_ids[((cz + 1) * w + cx) as usize] = bridge;
     let bridge_layer = sf_data::terrain::TerrainLayer::new(w, h, bridge_ids).unwrap();
-    let bridge_map = base.with_terrain(bridge_layer, &types).unwrap();
+    let bridge_map = map("m2").with_terrain(bridge_layer, &types).unwrap();
     let mut bridge_book = DressBook::new(&bridge_map, Dress::embedded());
     bridge_book.set_reeds(&roster, &bridge_map, &[ditch]);
     bridge_book.update_with(&|_| Visibility::Visible);
