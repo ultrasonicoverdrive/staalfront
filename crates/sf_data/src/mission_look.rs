@@ -6,7 +6,7 @@
 //! use sf_data::mission_look::MissionLook;
 //!
 //! let look = MissionLook::embedded();
-//! assert_eq!(look.max_lines, 4);
+//! assert_eq!(look.max_lines, 2);
 //! ```
 
 use serde::Deserialize;
@@ -128,7 +128,7 @@ mod tests {
     #[test]
     fn the_shipped_look_is_pinned() {
         let look = MissionLook::embedded();
-        assert_eq!((look.show_ms, look.max_lines), (8000, 4));
+        assert_eq!((look.show_ms, look.max_lines), (8000, 2));
         let o = &look.objectives;
         assert_eq!((o.title.as_str(), o.max_lines), ("OBJECTIVES", 3));
         assert_eq!(
@@ -153,9 +153,9 @@ mod tests {
             assert!(e.contains(what), "{e:?} should mention {what:?}");
         };
         bad("show_ms: 8000", "show_ms: 0", "show_ms");
-        bad("max_lines: 4", "max_lines: 0", "max_lines");
-        bad("max_lines: 4", "max_lines: 17", "max_lines");
-        bad("max_lines: 4,", "max_lines: 4, extra: 1,", "extra");
+        bad("max_lines: 2", "max_lines: 0", "max_lines");
+        bad("max_lines: 2", "max_lines: 17", "max_lines");
+        bad("max_lines: 2,", "max_lines: 2, extra: 1,", "extra");
         bad("\"OBJECTIVES\"", "\" \"", "title");
         bad("max_lines: 3", "max_lines: 5", "objectives: max_lines");
         bad("emphasis_ms: 2600", "emphasis_ms: 10001", "emphasis_ms");

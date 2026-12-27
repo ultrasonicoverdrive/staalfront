@@ -248,6 +248,8 @@
         standing: (
             deep: (0.022, 0.028, 0.012), silt: (0.095, 0.064, 0.020), scum: (0.060, 0.085, 0.020),
             ripple: 0.20, sheen: 0.35,
+            // The share of light the wet floor of the ditch loses, so that it reads as lying low.
+            damp: 0.40,
         ),
         // Ruts in the open ground where vehicles really drove (WP11.18c4): the gauge of the roads, so that a track runs
         // on from one. How deep they are is in the wear map (decal_look.ron `wear.rut`).

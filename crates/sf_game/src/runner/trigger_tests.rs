@@ -212,8 +212,12 @@ fn the_actions_of_wp10_3a_play_save_load_and_replay_through_the_runner() {
     assert_eq!(camera, Some((266.0, 154.0)), "the middle of the ford");
     assert_eq!(
         lines,
-        vec!["Charges set.", "The plant is down.", "Take the ford."]
+        vec!["Charges set.", "The plant is down."],
+        "two at once"
     );
+    // Their time over, the one that waited comes on.
+    let (_, lines) = first.mission.frame(&first.sim, local, 9000, 0);
+    assert_eq!(lines, vec!["Take the ford."]);
     // The reveal of tick 10 reaches the picture with the vision pass of tick 11 (the version goes up there).
     step_to(&mut first, 12);
     assert_eq!(

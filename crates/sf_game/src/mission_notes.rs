@@ -62,6 +62,8 @@ impl MissionHost {
 #[derive(Clone, Debug, Default)]
 pub struct NoteBoard {
     lines: VecDeque<(String, u64)>,
+    /// Messages that wait for a place, oldest first: at most `max_lines` stand, none is lost.
+    waiting: VecDeque<String>,
     /// When [`NoteBoard::hold`] was last asked.
     last_ms: u64,
 }
@@ -72,9 +74,9 @@ impl NoteBoard {
         NoteBoard::default()
     }
 
-    /// Takes the notes in order: a message joins the panel until `now_ms + look.show_ms` (the oldest
-    /// goes when there are more than `look.max_lines`); a camera move for `local` is returned, the last
-    /// one wins. A message index without a text shows nothing.
+    /// Takes the notes in order: a message joins the panel until `now_ms + look.show_ms`; when
+    /// `look.max_lines` already stand it waits, and its time starts when it comes on. A camera move for
+    /// `local` is returned, the last one wins. A message index without a text shows nothing.
     pub fn apply(
         &mut self,
         notes: &[TriggerNote],
@@ -88,11 +90,7 @@ impl NoteBoard {
             match *n {
                 TriggerNote::Message { text, .. } => {
                     if let Some(t) = host.messages.get(usize::from(text)) {
-                        self.lines
-                            .push_back((t.clone(), now_ms + u64::from(look.show_ms)));
-                        while self.lines.len() > usize::from(look.max_lines) {
-                            self.lines.pop_front();
-                        }
+                        self.waiting.push_back(t.clone());
                     }
                 }
                 TriggerNote::Camera { zone, player, .. } => {
@@ -104,7 +102,19 @@ impl NoteBoard {
                 }
             }
         }
+        self.fill(now_ms, look);
         camera
+    }
+
+    /// Puts waiting messages on the panel while it has room.
+    fn fill(&mut self, now_ms: u64, look: &MissionLook) {
+        while self.lines.len() < usize::from(look.max_lines) {
+            let Some(text) = self.waiting.pop_front() else {
+                break;
+            };
+            self.lines
+                .push_back((text, now_ms + u64::from(look.show_ms)));
+        }
     }
 
     /// Stops the time of the lines the last frame could not show whole, since that frame: `cut` has bit `i` for
@@ -119,9 +129,11 @@ impl NoteBoard {
         }
     }
 
-    /// The lines that still stand at `now_ms`, oldest first; the ones that went are dropped.
-    pub fn lines(&mut self, now_ms: u64) -> Vec<String> {
+    /// The lines that stand at `now_ms`, oldest first; the ones that went are dropped and waiting ones
+    /// take their places.
+    pub fn lines(&mut self, now_ms: u64, look: &MissionLook) -> Vec<String> {
         self.lines.retain(|(_, until)| *until > now_ms);
+        self.fill(now_ms, look);
         self.lines.iter().map(|(t, _)| t.clone()).collect()
     }
 }
@@ -188,7 +200,7 @@ impl MissionView {
         let camera = self
             .board
             .apply(&self.scratch, &self.host, local, now_ms, shipped_look());
-        (camera, self.board.lines(now_ms))
+        (camera, self.board.lines(now_ms, shipped_look()))
     }
 }
 
@@ -415,24 +427,24 @@ mod tests {
         let mut b = NoteBoard::new();
         b.hold(0, 5000);
         b.apply(&[msg(0), msg(1)], &host(), PlayerId(0), 5000, &look);
-        assert_eq!(b.lines(5000), ["one", "two"]);
+        assert_eq!(b.lines(5000, &look), ["one", "two"]);
         // Two is covered from 5400 to 9400, one is whole.
         b.hold(0, 5400);
         for now in (5500..=9400).step_by(100) {
             b.hold(0b10, now);
-            assert_eq!(b.lines(now).last().unwrap(), "two", "at {now}");
+            assert_eq!(b.lines(now, &look).last().unwrap(), "two", "at {now}");
             // One has gone at 6000: two is the first line since then.
             if now >= 6000 {
                 break;
             }
         }
-        assert_eq!(b.lines(6000), ["two"]);
+        assert_eq!(b.lines(6000, &look), ["two"]);
         b.hold(0b1, 9400);
         // It had 600 ms left when it was covered.
         b.hold(0, 9900);
-        assert_eq!(b.lines(9900), ["two"]);
+        assert_eq!(b.lines(9900, &look), ["two"]);
         b.hold(0, 10_000);
-        assert!(b.lines(10_000).is_empty());
+        assert!(b.lines(10_000, &look).is_empty());
     }
 
     /// The oldest messages go as whole messages, a newest one still too tall loses its last rows, and no
@@ -498,11 +510,11 @@ mod tests {
             Some((266.0, 154.0)),
             "the last one wins"
         );
-        assert!(b.lines(0).is_empty(), "a camera note writes no line");
+        assert!(b.lines(0, look).is_empty(), "a camera note writes no line");
     }
 
     #[test]
-    fn messages_stand_for_their_time_and_the_oldest_goes_first() {
+    fn messages_stand_for_their_time_and_the_next_waits_its_turn() {
         let look = MissionLook {
             show_ms: 1000,
             max_lines: 2,
@@ -511,10 +523,13 @@ mod tests {
         let mut b = NoteBoard::new();
         b.apply(&[msg(0)], &host(), PlayerId(0), 0, &look);
         b.apply(&[msg(1), msg(9)], &host(), PlayerId(0), 500, &look);
-        assert_eq!(b.lines(999), vec!["one", "two"]);
+        assert_eq!(b.lines(999, &look), vec!["one", "two"]);
         b.apply(&[msg(2)], &host(), PlayerId(0), 600, &look);
-        assert_eq!(b.lines(601), vec!["two", "three"]);
-        assert_eq!(b.lines(1500), vec!["three"]);
-        assert!(b.lines(1600).is_empty());
+        assert_eq!(b.lines(601, &look), vec!["one", "two"], "three waits");
+        // One goes; three comes on and has its whole time from then.
+        assert_eq!(b.lines(1000, &look), vec!["two", "three"]);
+        assert_eq!(b.lines(1500, &look), vec!["three"]);
+        assert_eq!(b.lines(1999, &look), vec!["three"]);
+        assert!(b.lines(2000, &look).is_empty());
     }
 }
