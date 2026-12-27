@@ -298,7 +298,7 @@ fn a_vehicle_wreck_is_dim_by_its_stage_and_rubble_is_not() {
         assert_eq!(m.dim(), want, "age {age}");
         seen.push(m.dim());
     }
-    assert_eq!(seen, [0.5, 0.55, 0.75, 1.0]);
+    assert_eq!(seen, [0.55, 0.62, 0.80, 1.0]);
     // Rubble keeps its light, at every age after it is up.
     for age in [30, 300, 900] {
         let m = looks.wreck_motion(&rubble(0, 4, age), 5).expect("rubble");

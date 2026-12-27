@@ -64,7 +64,7 @@
         blast_to: 50,
         fierce_to: 300,
         smoulder_to: 650,
-        dim: (blast: 0.5, fierce: 0.55, smoulder: 0.75, cold: 1.0),
+        dim: (blast: 0.55, fierce: 0.62, smoulder: 0.80, cold: 1.0),
     ),
     // The rubble models by footprint (cells wide, cells deep): the broken buildings of set v6 (WP11.14l-1 up
     // to 2 x 3, WP11.14l-2 the large ones). A structure of another

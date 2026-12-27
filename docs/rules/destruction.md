@@ -230,9 +230,9 @@ A vehicle wreck goes through four stages, worked out in integers from its age (`
 
 | Stage | Age, ticks | Light shown | Fire (`flames.wreck.life`, `sprites.ron`) |
 |---|---|---|---|
-| blast | under 30 (50 permille) | 0.5 | full |
-| fierce fire | 30 to 179 | 0.55 | full (to `at: 0.3`) |
-| smoulder | 180 to 389 | 0.75 | dying; gone at `at: 0.65` |
+| blast | under 30 (50 permille) | 0.55 | full |
+| fierce fire | 30 to 179 | 0.62 | full (to `at: 0.3`) |
+| smoulder | 180 to 389 | 0.80 | dying; gone at `at: 0.65` |
 | cold | 390 and on | 1.0 | none |
 
 The light is the share of its light the model shows (`Motion::with_dim`, in `Looks::wreck_motion`); rubble has none of

@@ -822,7 +822,7 @@ mod tests {
         assert_eq!((s.blast_to, s.fierce_to, s.smoulder_to), (50, 300, 650));
         assert_eq!(
             (s.dim.blast, s.dim.fierce, s.dim.smoulder, s.dim.cold),
-            (0.5, 0.55, 0.75, 1.0)
+            (0.55, 0.62, 0.80, 1.0)
         );
         // 600 ticks: bounds at 30, 180 and 390.
         for (age, want) in [
@@ -872,7 +872,7 @@ mod tests {
             ("blast_to: 50", "blast_to: 0", "stages"),
             ("blast_to: 50", "blast_to: 300", "stages"),
             ("smoulder_to: 650", "smoulder_to: 1000", "stages"),
-            ("blast: 0.5", "blast: 0.1", "stages.dim.blast"),
+            ("blast: 0.55", "blast: 0.1", "stages.dim.blast"),
             ("cold: 1.0", "cold: 1.5", "stages.dim.cold"),
         ] {
             let text = EMBEDDED_WRECK_LOOKS.replacen(from, to, 1);
