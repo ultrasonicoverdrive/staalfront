@@ -554,7 +554,7 @@ fn the_match_copy_has_the_tree_the_match_script_builds_with() {
         building("refinery").function,
         BuildingFunction::HarvesterDock
     );
-    assert_eq!(building("refinery").storage, 2000);
+    assert_eq!(building("refinery").storage, 4000);
     assert_eq!(
         [
             copy.kind_of("construction_center"),
@@ -967,11 +967,11 @@ fn only_the_refinery_stores_ore_and_it_stores_the_shipped_amount() {
             (s > 0).then_some((u.id.as_str(), s))
         })
         .collect();
-    assert_eq!(storing, vec![("refinery", 2000), ("ore_silo", 1500)]);
+    assert_eq!(storing, vec![("refinery", 4000), ("ore_silo", 1500)]);
     // The conversion keeps it, and every other structure stores nothing.
     for b in defs.sim_buildings() {
         let want = if Some(b.kind) == defs.kind_of("refinery") {
-            2000
+            4000
         } else if Some(b.kind) == defs.kind_of("ore_silo") {
             1500
         } else {
@@ -983,7 +983,7 @@ fn only_the_refinery_stores_ore_and_it_stores_the_shipped_amount() {
 
 #[test]
 fn storage_is_a_whole_number_up_to_the_maximum() {
-    let refinery = "requires: [\"power_plant\"], storage: 2000)";
+    let refinery = "requires: [\"power_plant\"], storage: 4000)";
     let at_max = change(
         refinery,
         &format!("requires: [\"power_plant\"], storage: {MAX_STORAGE})"),

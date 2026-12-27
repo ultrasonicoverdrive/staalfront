@@ -96,7 +96,7 @@
         ),
         (
             kind: 2, id: "refinery", factions: [Meridian, Veyran], category: Structure,
-            building: (function: HarvesterDock, exit_side: PosX, requires: ["power_plant"], storage: 2000),
+            building: (function: HarvesterDock, exit_side: PosX, requires: ["power_plant"], storage: 4000),
             cost: 1200, build_seconds: 40, hp: 900, armor: "structure", power: -30,
             footprint: (width: 3, height: 4), sight: 5,
             flags: (comes_with: "harvester"),

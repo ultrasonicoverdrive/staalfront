@@ -9,7 +9,7 @@
     // that has lost every plant still builds at a quarter of the normal pace, so it can always build a
     // new one. (The simulation itself accepts 0, which stops everything; the shipped file does not.)
     shortage_floor_permille: 250,
-    // Defences (WP6.7) have power while the speed is at least this (0 to 1000). 1000 switches them off
-    // in any shortage at all; nothing reads it before WP6.7.
-    defence_cutoff_permille: 1000,
+    // Defences (WP6.7) have power while the speed is at least this (0 to 1000). 700 keeps them on down to 30 %
+    // missing power; 1000 would switch them off in any shortage at all.
+    defence_cutoff_permille: 700,
 )
