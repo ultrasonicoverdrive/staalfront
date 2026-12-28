@@ -789,7 +789,7 @@ fn in_the_band_the_more_visible_representation_is_picked() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn the_highlight_tints_the_model_and_flags_the_icon_of_the_picked_unit_only() {
+fn the_highlight_flags_the_model_and_the_icon_of_the_picked_unit_only() {
     let motions = [
         still(0, 0, 1, (100.0, 100.0)),
         still(0, 1, 2, (110.0, 100.0)),
@@ -821,15 +821,12 @@ fn the_highlight_tints_the_model_and_flags_the_icon_of_the_picked_unit_only() {
             .expect("the unit is in the list")
     };
     let (old, new) = (at_x(&before_models, 110.0), at_x(after_models, 110.0));
-    assert!(
-        new.color[..3]
-            .iter()
-            .zip(&old.color[..3])
-            .all(|(n, o)| n > o),
-        "brighter"
-    );
-    assert!(new.color[..3].iter().all(|&c| c <= 1.0));
-    assert_eq!(new.color[3], old.color[3], "the weight is not touched");
+    // The same colour on every vertex: hovering must not recolour the team paint alone, and the model
+    // matrix (its dim, which lights the windows) stays.
+    assert_eq!(new.color[..3], old.color[..3]);
+    assert_eq!(new.color[3], old.color[3] + HIGHLIGHT_FLAG);
+    let shader = include_str!("../../../../assets/shaders/scene.wgsl");
+    assert!(shader.contains(&format!("const HIGHLIGHT_FLAG: f32 = {HIGHLIGHT_FLAG:.1};")));
     assert_eq!(new.model, old.model);
     assert_eq!(
         at_x(after_models, 100.0),

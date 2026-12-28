@@ -2246,7 +2246,7 @@ impl Instancer {
     }
 
     /// Mark the picked unit in the instance lists of the last build (before
-    /// they are uploaded): its model is tinted towards white, its icon gets
+    /// they are uploaded): every part of its model is flagged ([`HIGHLIGHT_FLAG`]), its icon gets
     /// the highlight flag (a white outline). Does nothing if the pick is
     /// from another frame.
     pub fn highlight(&mut self, pick: &Pick) {
@@ -2267,8 +2267,9 @@ impl Instancer {
                 .get_mut(usize::from(mesh))
                 .and_then(|l| l.get_mut(index as usize))
             {
-                for c in &mut instance.color[..3] {
-                    *c += (1.0 - *c) * HIGHLIGHT_TINT;
+                // Not the colour: that is the team colour, and tints only the team paint.
+                if instance.color[3] < HIGHLIGHT_FLAG {
+                    instance.color[3] += HIGHLIGHT_FLAG;
                 }
             }
         }
@@ -2280,8 +2281,9 @@ impl Instancer {
     }
 }
 
-/// How far a highlighted model's colour moves towards white (linear light).
-const HIGHLIGHT_TINT: f32 = 0.55;
+/// Added to the weight (`color[3]`, 0..=1) of a highlighted model's instances; `scene.wgsl` has the same
+/// number and the brightening. An engine constant: the two belong to each other.
+pub const HIGHLIGHT_FLAG: f32 = 2.0;
 
 /// A unit that is under the cursor, with what decides between two of them.
 #[derive(Clone, Copy, Debug)]
