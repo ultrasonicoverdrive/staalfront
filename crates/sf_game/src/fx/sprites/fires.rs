@@ -166,6 +166,8 @@ pub(in crate::fx) struct Fires {
     lamp_pieces: Vec<Piece>,
     /// The share of a glow that hides what is behind it; the rest of it only adds light.
     glow_cover: f32,
+    /// How much nearer to the eye a glow is drawn and over how many metres it fades at a surface.
+    glow_depth: [f32; 2],
     lamp_lit: Vec<FxLight>,
     /// Of each lamp glow at the end of `out`: its place in `out` (before the dropped pieces go) and in `lamp_lit`.
     glow_ranks: Vec<(usize, usize)>,
@@ -274,6 +276,7 @@ impl Fires {
             lamp_scored: Vec::with_capacity(MOST_FIRES),
             lamp_pieces: Vec::with_capacity(LIVE_LIGHTS),
             glow_cover: w.glow_cover,
+            glow_depth: [w.glow_pull_m, w.glow_fade_m],
             lamp_lit: Vec::with_capacity(LIVE_LIGHTS),
             glow_ranks: Vec::with_capacity(LIVE_LIGHTS),
             fires: [
@@ -543,7 +546,7 @@ impl Fires {
                 age: 0.0,
                 life: f32::MAX,
                 scale: self.glow.1[which].0,
-                pull_m: 0.6,
+                pull_m: self.glow_depth[0],
                 source: ([at.x, at.z], 0),
                 tint: self.glow.1[which].1,
                 opacity: (self.glow.1[which].2 * self.lamp_gain).min(1.0),
@@ -631,6 +634,7 @@ impl Fires {
                 let glow = n.checked_sub(first_glow);
                 if glow.is_some() {
                     sprite.colour[3] *= self.glow_cover;
+                    sprite = sprite.fade_m(self.glow_depth[1]);
                 }
                 self.out.push(sprite);
                 self.of.push((p.worth, px));

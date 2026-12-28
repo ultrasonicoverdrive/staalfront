@@ -118,6 +118,34 @@ fn a_lamp_without_a_light_slot_has_no_glow() {
     }
 }
 
+/// The glow is drawn nearer to the eye than its lamp and fades softly, so walls and eaves do not slice it.
+#[test]
+fn a_glow_stands_clear_of_the_wall_at_its_lamp() {
+    let glows = |pull: f32| {
+        let mut t = roomy();
+        t.working.glow_pull_m = pull;
+        t.working.glow_fade_m = 0.7;
+        let mut p = player_of(&t);
+        p.frame_with(
+            &world("power_plant", 500),
+            &FlatGround::default(),
+            &TALL,
+            &now(),
+        );
+        of(&p, "dot")
+    };
+    let (on, pulled) = (glows(0.0), glows(0.9));
+    assert_eq!([on.len(), pulled.len()], [3, 3]);
+    for (a, b) in on.iter().zip(&pulled) {
+        assert_eq!(b.anim[3], 0.7);
+        let at = |s: &sf_render::sprite::SpriteInstance| {
+            Vec3::new(s.pos_scale[0], s.pos_scale[1], s.pos_scale[2])
+        };
+        let moved = at(a).distance(at(b));
+        assert!((moved - 0.9).abs() < 1e-3, "{moved}");
+    }
+}
+
 /// A glow is as much faded as the light of its lamp.
 #[test]
 fn a_glow_fades_with_its_lamp() {

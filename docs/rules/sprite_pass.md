@@ -105,3 +105,9 @@ take about 0.2 MB.
 * Sparks and embers under about 3 px change by up to 15 % in brightness from step to step of a slow zoom. The larger
   sprites stay under 3 %.
 * `fade_m` thins what lies flat on the ground most: a fountain of earth seen from above loses its lower part.
+
+## Lamp glow depth (window clipping fix)
+
+The glow at a lamp is a flat card facing the eye. It is drawn `working.glow_pull_m` nearer than its anchor and fades
+over `working.glow_fade_m` before what is behind it (`sprites.ron`), so a wall, window frame or eave at the lamp does
+not cut a hard line through it.
