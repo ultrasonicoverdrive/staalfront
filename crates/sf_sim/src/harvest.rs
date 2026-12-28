@@ -56,7 +56,6 @@ use crate::buildings::{BuildingFunction, Side};
 use crate::entities::NO_DEF;
 use crate::ids::{EntityId, Kind, PlayerId, Tick};
 use crate::orders::{self, Order};
-use crate::placement::exit_cell;
 use crate::terrain::{Cell, NO_CELL};
 use crate::world::World;
 
@@ -945,7 +944,15 @@ impl Harvest {
                 // The dock keeps its state while it stands; a new one starts free.
                 let kept = self.dock_index(id).map(|k| self.docks[k].clone());
                 let dock = match kept {
-                    Some(d) => d,
+                    Some(mut d) => {
+                        // A structure may have been built on the dock point, or sold off it.
+                        if let Some((exit, side)) = self.dock_place(w, i, id) {
+                            d.exit = exit;
+                            d.side = side;
+                            d.point = cell_point(exit);
+                        }
+                        d
+                    }
                     None => match self.new_dock(w, i, id) {
                         Some(d) => d,
                         None => continue,
@@ -962,23 +969,28 @@ impl Harvest {
     }
 
     fn new_dock(&self, w: &World, i: usize, id: EntityId) -> Option<Dock> {
-        let e = &w.entities;
-        let stats = w.buildings.get(e.kind[i])?;
-        let side = stats.exit_side?;
-        let anchor = w.cell_of(id)?;
-        let (x, y) = exit_cell(anchor, stats.footprint, side);
-        let x = x.clamp(0, i64::from(w.config.width) - 1);
-        let y = y.clamp(0, i64::from(w.config.height) - 1);
+        let (exit, side) = self.dock_place(w, i, id)?;
         Some(Dock {
             id,
-            owner: e.owner[i],
-            point: Vec2::new(Fx::from_i64(x) + Fx::HALF, Fx::from_i64(y) + Fx::HALF),
-            exit: (x, y),
+            owner: w.entities.owner[i],
+            point: cell_point(exit),
+            exit,
             side,
             bay: Bay::Free,
             queue: Vec::new(),
             inbox: Vec::new(),
         })
+    }
+
+    /// Where the dock of the refinery in slot `i` is now ([`World::dock_spot`]).
+    fn dock_place(&self, w: &World, i: usize, id: EntityId) -> Option<((i64, i64), Side)> {
+        let stats = w.buildings.get(w.entities.kind[i])?;
+        let class = self
+            .kinds
+            .first()
+            .and_then(|&k| w.units.get(k))
+            .and_then(|s| s.movement_class);
+        Some(w.dock_spot(w.cell_of(id)?, stats.footprint, stats.exit_side?, class))
     }
 
     // ---- the docks ------------------------------------------------------------------------
@@ -1849,6 +1861,11 @@ impl Harvest {
             }
         }
     }
+}
+
+/// The middle of the cell `(x, y)`.
+fn cell_point((x, y): (i64, i64)) -> Vec2 {
+    Vec2::new(Fx::from_i64(x) + Fx::HALF, Fx::from_i64(y) + Fx::HALF)
 }
 
 /// The unit vector out of a refinery's exit side.
