@@ -739,3 +739,42 @@ fn many_harvesters_keep_delivering() {
     assert!(d24 >= 8500, "24 harvesters {d24}");
     assert!(d48 >= 5500, "48 harvesters {d48}");
 }
+
+/// The playtest trap (docs/rules/economy.md "The dock point"): a power plant built on `tick`
+/// against the refinery's east side takes its exit cell (99, 88), with the construction yard
+/// against the plant. What player 0 had delivered at ticks 3000 and 8000.
+fn delivered_with_the_exit_built_over(tick: u64) -> (u64, u64) {
+    let mut w = scenario().build_world().unwrap();
+    for (kind, cell) in [(1, Cell::new(99, 87)), (0, Cell::new(101, 86))] {
+        w.schedule(
+            Tick(tick),
+            P0,
+            Command::PlaceStructure {
+                kind: Kind(kind),
+                cell,
+                owner: P0,
+            },
+        )
+        .unwrap();
+    }
+    for _ in 0..3000 {
+        w.step();
+    }
+    let early = w.ore_delivered(P0);
+    for _ in 0..5000 {
+        w.step();
+    }
+    (early, w.ore_delivered(P0))
+}
+
+#[test]
+fn a_refinery_with_its_exit_built_over_is_still_delivered_to() {
+    let (_, late) = delivered_with_the_exit_built_over(0);
+    assert!(late >= 1000, "delivered {late}");
+}
+
+#[test]
+fn a_dock_point_built_over_later_moves_and_deliveries_go_on() {
+    let (early, late) = delivered_with_the_exit_built_over(1500);
+    assert!(late >= early + 800, "{early} then {late}");
+}

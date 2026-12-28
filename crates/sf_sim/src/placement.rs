@@ -189,7 +189,71 @@ pub fn exit_cell(anchor: Cell, footprint: Footprint, side: Side) -> (i64, i64) {
     }
 }
 
+/// How far out from a dock point the ground has to be free for another side to count as room
+/// for a harvester. An engine constant: it follows the harvester body, not a tuning value.
+const DOCK_APRON: i64 = 3;
+
 impl World {
+    /// Where the dock point of a refinery is, and the side it faces. The exit cell of the data
+    /// ([`exit_cell`], clamped onto the map) while a unit of `class` can stand on it. When a
+    /// structure, a prop or terrain takes it, a harvester could never arrive there: then the
+    /// first cell round the footprint (the data side first, then south, north, west, east; each
+    /// side from the middle outwards) with 3 x [`DOCK_APRON`] free cells in front of it, else the
+    /// first free one, else the exit cell again.
+    pub(crate) fn dock_spot(
+        &self,
+        anchor: Cell,
+        footprint: Footprint,
+        side: Side,
+        class: Option<u16>,
+    ) -> ((i64, i64), Side) {
+        let (width, height) = (i64::from(self.config.width), i64::from(self.config.height));
+        let free = |x: i64, y: i64| {
+            if !(0..width).contains(&x) || !(0..height).contains(&y) {
+                return false;
+            }
+            let cell = Cell::new(x as u32, y as u32);
+            !self.is_occupied(cell)
+                && class.is_none_or(|c| self.passable(c, cell) && !self.prop_keeps_out(c, cell))
+        };
+        let (x, y) = exit_cell(anchor, footprint, side);
+        let preferred = (x.clamp(0, width - 1), y.clamp(0, height - 1));
+        if free(preferred.0, preferred.1) {
+            return (preferred, side);
+        }
+        let mut narrow = None;
+        for s in [side, Side::PosY, Side::NegY, Side::NegX, Side::PosX] {
+            let (mx, my) = exit_cell(anchor, footprint, s);
+            let (out, along, length, middle) = match s {
+                Side::PosX => ((1, 0), (0, 1), footprint.height, footprint.height / 2),
+                Side::NegX => ((-1, 0), (0, 1), footprint.height, footprint.height / 2),
+                Side::PosY => ((0, 1), (1, 0), footprint.width, footprint.width / 2),
+                Side::NegY => ((0, -1), (1, 0), footprint.width, footprint.width / 2),
+            };
+            let (length, middle) = (i64::from(length), i64::from(middle));
+            for n in 0..2 * length {
+                // 0, -1, 1, -2, 2, ...
+                let off = if n % 2 == 0 { n / 2 } else { -(n / 2) - 1 };
+                if !(0..length).contains(&(middle + off)) {
+                    continue;
+                }
+                let (cx, cy) = (mx + along.0 * off, my + along.1 * off);
+                if !free(cx, cy) {
+                    continue;
+                }
+                let open = (0..DOCK_APRON).all(|d| {
+                    (-1..=1)
+                        .all(|l| free(cx + out.0 * d + along.0 * l, cy + out.1 * d + along.1 * l))
+                });
+                if open {
+                    return ((cx, cy), s);
+                }
+                narrow = narrow.or(Some(((cx, cy), s)));
+            }
+        }
+        narrow.unwrap_or((preferred, side))
+    }
+
     /// The same world with the faction of each player (WP6.2): `(player, bit)`
     /// with the bit of the data's `Faction::bit` (1, 2 or 4; exactly one bit).
     /// [`Command::BuildStructure`] checks it against the structure's

@@ -230,7 +230,13 @@ and its loss `UnitLost`. The feedback column (WP0.105) was checked against the c
 
 **The dock point** is the middle of the exit cell of the refinery (`buildings.md`, "The exit":
 for `PosX` the cell next to the middle of the east side). The harvester drives to it and unloads
-there.
+there. When a structure, a prop or terrain takes that cell, the dock point moves (and
+the queue and parking spots with its side): the first cell round the footprint (the data side first,
+then south, north, west, east; each side from the middle outwards) with 3 x 3 free cells in front of
+it, else the first free one, else the exit cell. It is worked out every tick, so it goes back when
+the structure is sold. The refinery's free harvester still comes out near the exit cell. Not covered:
+an exit cell that is free but has a structure close in front of it, and a spot that is open but
+cannot be reached.
 
 **Choosing a refinery** (WP7.5, "Refinery choice and queues" below): among the **standing** refineries of the
 harvester's own player, the one with the lowest expected wait: the straight-line distance times `travel_cost`
@@ -485,8 +491,6 @@ These are relative numbers; the fps requirement is for the laptop benchmarks (PL
   behind a rock patch looks nearer than it is; and one small ore field cannot feed many harvesters (the
   delivery of 48 harvesters on the shipped field is still below that of 12; measured in "Throughput").
 * No alliances: a harvester uses only the refineries of its own player.
-* The refinery's exit cell is only checked when it is placed; one that is blocked later makes
-  harvesters give that refinery up after three short walks (that path has no test of its own).
 * Fields are not fitted to the mission totals (WP7.1's gap), and there is no fog (WP8.x): a
   harvester sees all ore within `search_radius`.
 
