@@ -2201,6 +2201,7 @@ impl Scenario {
                 }
             }
             world = then(world, |w| w.with_neutrals(&sf_bridge::neutral_players(def)))?;
+            world = then(world, |w| w.with_ally_alert(&sf_bridge::ally_alerts(def)))?;
             world = then(world, |w| w.with_match(rules))?;
             // Cover that hides (WP12.9-7).
             if let Some(cover) = &self.match_cover {

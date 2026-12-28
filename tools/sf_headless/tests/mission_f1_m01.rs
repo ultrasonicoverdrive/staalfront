@@ -1423,8 +1423,9 @@ fn the_ordinary_plan_without_a_refinery_wins() {
     assert_eq!(p.verdict(), Some(Verdict::Won(P0)));
 }
 
+/// Since the camp fights together (`alert_allies`) twenty rushed riflemen cost more than the economy gives back.
 #[test]
-fn twenty_early_with_a_refinery_win_after_the_group_of_ten_minutes() {
+fn twenty_early_with_a_refinery_now_lose() {
     let mut p = Play::shipped();
     let plan = Plan {
         patrol_first: false,
@@ -1432,8 +1433,8 @@ fn twenty_early_with_a_refinery_win_after_the_group_of_ten_minutes() {
     };
     let c = play(&mut p, plan, BOUND);
     println!("{}", report("twenty early, refinery", &p, &c));
-    assert_eq!(p.verdict(), Some(Verdict::Won(P0)));
-    assert!(c.raid_down.is_some() && p.g.world.tick().0 > RAID_COMES);
+    assert_eq!(p.verdict(), Some(Verdict::Won(P1)));
+    assert!(c.raid_down.is_none() && p.g.world.tick().0 > RAID_COMES);
 }
 
 /// The whole starting money in riflemen and all of them at the camp at once: the camp falls early, the patrol too.
@@ -1607,8 +1608,54 @@ fn a_standing_barracks_keeps_the_mission_going() {
 // --- The pinned game ----------------------------------------------------------------------------------------
 
 /// The tick `f1_m01_win` is won in, and the player's losses on the way.
-const WON: u64 = 12_594;
-const LOST: u32 = 14;
+/// A soldier of the camp that is shot calls the men beside him (`alert_allies`, `docs/rules/targeting.md`):
+/// they turn on the attacker although he is beyond their own reach. The far side of the camp stays.
+#[test]
+fn an_attack_on_one_camp_soldier_brings_his_neighbours() {
+    let mut p = Play::shipped();
+    assert_eq!(p.g.def.players[1].alert_allies, 5);
+    assert_eq!(p.g.world.ally_alerts(), &[(P1, 5)]);
+    let at = |p: &Play, owner: PlayerId, (x, y): At| {
+        let middle = Vec2::new(cell_middle(x), cell_middle(y));
+        p.g.world
+            .snapshot()
+            .iter()
+            .find(|v| v.owner == owner && v.pos == middle)
+            .map(|v| v.id)
+            .unwrap_or_else(|| panic!("nobody on ({x}, {y})"))
+    };
+    // camp_7 is the man nearest the player, camp_1 and camp_8 stand beside him, camp_6 across the camp.
+    let target = at(&p, P1, (27, 35));
+    let beside = [at(&p, P1, (28, 34)), at(&p, P1, (29, 33))];
+    let across = at(&p, P1, (36, 32));
+    let attacker = at(&p, P0, (12, 56));
+    p.step(&[Command::Order {
+        ids: vec![attacker],
+        order: Order::Attack(target),
+        queued: false,
+    }]);
+    let full = p.g.world.hp_of(target).unwrap();
+    while p.g.world.hp_of(target).is_some_and(|hp| hp == full) {
+        p.step(&[]);
+        assert!(p.g.world.tick().0 < 2000, "the attacker never fired");
+    }
+    for id in beside {
+        let e = p.g.world.engagement_of(id);
+        assert_eq!(
+            e.map(|e| e.target),
+            Some(attacker),
+            "a neighbour stands still"
+        );
+    }
+    assert_eq!(p.g.world.engagement_of(across), None);
+}
+
+fn cell_middle(c: i32) -> Fx {
+    Fx::from_raw(Fx::from_int(c).raw() + Fx::from_int(1).raw() / 2)
+}
+
+const WON: u64 = 12_934;
+const LOST: u32 = 18;
 /// The tick `f1_m01_idle` is lost in.
 const IDLE_LOST: u64 = 11_774;
 

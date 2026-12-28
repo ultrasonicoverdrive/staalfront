@@ -1954,6 +1954,15 @@ impl World {
                 h.write_u8(player.0);
             }
         }
+        // Ally alerts, likewise only when there are any.
+        if !self.targeting.alerts.is_empty() {
+            h.write_bytes(b"ally_alert");
+            h.write_u64(self.targeting.alerts.len() as u64);
+            for &(player, cells) in &self.targeting.alerts {
+                h.write_u8(player.0);
+                h.write_u8(cells);
+            }
+        }
         // Cover that hides (WP12.9-7), likewise only when the world has it.
         if let Some(c) = &self.cover {
             c.write_rules(&mut h);

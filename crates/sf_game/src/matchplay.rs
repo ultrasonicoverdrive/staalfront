@@ -398,11 +398,13 @@ mod tests {
 
     #[test]
     fn a_civilian_is_left_alone_until_told_to_shoot_and_its_death_is_counted() {
-        let def = MissionDef::from_ron(WITH_CIVILIAN).unwrap();
+        let mut def = MissionDef::from_ron(WITH_CIVILIAN).unwrap();
+        def.players[1].alert_allies = 4;
         let (_, defs, map) = m1();
         check(&def, &defs, map.size_in_cells(), PlayerId(0)).unwrap();
         let mut world = world(&def, &defs, &map);
         assert_eq!(world.neutral_players(), &[PlayerId(2)]);
+        assert_eq!(world.ally_alerts(), &[(PlayerId(1), 4)]);
         assert_eq!(world.match_players(), &[PlayerId(0), PlayerId(1)]);
         schedule(&mut world, &def, &defs).unwrap();
         for _ in 0..100 {

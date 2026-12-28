@@ -382,3 +382,12 @@ WP5.6.
   settings are done in WP5.5 ([`destruction.md`](destruction.md)).
 * The cost of a tick with many scanners is not benchmarked on its own (see "The cooldown"): every unit looks on
   the same tick of ten.
+
+## Ally alert
+
+A player of a mission or match file may have `alert_allies: N` (cells, 0 to 32; default 0). When one of its units is
+hurt, every other mobile unit of that player within N cells of it (centre to centre) reacts to the attacker as
+if it had been hurt itself: the return-fire rules (stance, weapon, pursuit leash, hidden and neutral attackers) apply
+unchanged. Only real hits spread, so the alert does not travel from unit to unit. A unit that is destroyed by
+the hit itself calls nobody. The setting is in the rules digest and the checksum only when some player has it.
+Mission F1-M01 gives the Veyran player 5 (camp, patrol and later groups).
