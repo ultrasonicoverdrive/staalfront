@@ -941,13 +941,15 @@ fn what_the_harvester_threat_costs_with_200_own_units_and_the_ledger_with_a_stri
     base.bounces = 2;
     base.bounce_value = 3000;
     base.bounce_tick = sf_sim::Tick(500);
+    base.profile.army.unit_threat = false;
     let best_of_five = |f: &mut dyn FnMut() -> Duration| (0..5).map(|_| f()).min().unwrap();
     let runs = 4_000u32;
     let lens = sf_ai::Lens::new(&world, player);
     let mut rows = Vec::new();
-    for on in [false, true] {
+    for (on, unit) in [(false, false), (true, false), (true, true)] {
         let mut st = base.clone();
         st.profile.army.harvester_threat = on;
+        st.profile.army.unit_threat = unit;
         // One watch first, so that the state holds the units seen as the second think on sees them.
         sf_ai::army::watch(&mut st, &obs, &lens);
         let (mut total, mut worst) = (Duration::ZERO, Duration::ZERO);
@@ -961,7 +963,9 @@ fn what_the_harvester_threat_costs_with_200_own_units_and_the_ledger_with_a_stri
             total += spent;
             worst = worst.max(spent);
         }
-        assert_eq!(st.harv_seen.len(), if on { 12 } else { 0 });
+        if !unit {
+            assert_eq!(st.harv_seen.len(), if on { 12 } else { 0 });
+        }
         rows.push((on, total / runs, worst));
     }
     let (mut dtotal, mut dworst) = (Duration::ZERO, Duration::ZERO);
@@ -977,11 +981,13 @@ fn what_the_harvester_threat_costs_with_200_own_units_and_the_ledger_with_a_stri
         dworst = dworst.max(spent);
     }
     println!(
-        "army::watch with 200 own units: switch off mean {:?} worst {:?}; switch on mean {:?} worst {:?}; attack_due with the ledger: mean {:?} worst {:?}",
+        "army::watch with 200 own units: switch off mean {:?} worst {:?}; switch on mean {:?} worst {:?}; with unit_threat mean {:?} worst {:?}; attack_due with the ledger: mean {:?} worst {:?}",
         rows[0].1,
         rows[0].2,
         rows[1].1,
         rows[1].2,
+        rows[2].1,
+        rows[2].2,
         dtotal / runs,
         dworst
     );

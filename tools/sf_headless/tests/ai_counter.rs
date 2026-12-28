@@ -719,6 +719,9 @@ fn the_frozen_duel_opponent_is_the_shipped_profile_with_the_counter_mix_off() {
     assert_eq!(new.army.patience_per_cell, 45);
     // WP9.7a: the march patience is another number that moved: 0 is the old rule (the frozen file leaves it out).
     new.army.patience_per_cell = 0;
+    // The hit rules on units ("Hits on units") came later; the frozen file has them off.
+    new.army.harvester_threat = false;
+    new.army.unit_threat = false;
     // The shipped mix is still the one of WP9.2a-2 (the measured static mixes were not shipped, fix round 1).
     assert_eq!(old, new);
     assert!(!old.army.counter_on());

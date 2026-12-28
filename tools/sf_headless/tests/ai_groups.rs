@@ -2097,6 +2097,42 @@ fn the_harvester_threat_calls_the_units_at_home_to_the_raider() {
 }
 
 #[test]
+fn a_hit_on_a_soldier_at_home_is_a_threat_and_calls_the_others_to_the_attacker() {
+    let (world, mut s) = army_state();
+    s.profile.army.unit_threat = true;
+    s.profile.army.attack_value = 1_000_000;
+    let mut own = base(&world);
+    own.extend(gathered_soldiers(6));
+    watch(&world, &mut s, &observation(&world, 3000, own.clone()));
+    let mut o = observation(&world, 3010, hurt(&own, 20, 40));
+    o.visible = vec![seen_raider(60, 22, 64, true)];
+    watch(&world, &mut s, &o);
+    assert_eq!(s.threat, Some((Cell::new(22, 64), Tick(3010))));
+    let moves = attack_moves(&army_turn(&world, &mut s, &o));
+    assert_eq!(moves.len(), 1, "{moves:?}");
+    assert_eq!(moves[0].1, middle(Cell::new(22, 64)));
+}
+
+#[test]
+fn a_soldier_that_dies_at_home_is_a_hit_and_one_far_from_home_is_not() {
+    let run = |cell: (u32, u32)| {
+        let (world, mut s) = army_state();
+        s.profile.army.unit_threat = true;
+        s.profile.army.attack_value = 1_000_000;
+        let mut own = base(&world);
+        own.extend(gathered_soldiers(6));
+        own.iter_mut().find(|o| o.id.index() == 20).unwrap().cell = Cell::new(cell.0, cell.1);
+        watch(&world, &mut s, &observation(&world, 3000, own.clone()));
+        own.retain(|o| o.id.index() != 20);
+        watch(&world, &mut s, &observation(&world, 3010, own));
+        s.threat.is_some()
+    };
+    let at = gathered_soldiers(1)[0].cell;
+    assert!(run((at.x, at.y)));
+    assert!(!run((90, 10)));
+}
+
+#[test]
 fn a_raider_that_is_not_seen_changes_nothing_until_it_is() {
     // The twin of the fence tests: two worlds that differ only by a raider of player 1 in the far corner, out of sight. The AI's
     // observations are equal; the same hit on a harvester gives the same state in both; the threat cell is beside the harvester, facing

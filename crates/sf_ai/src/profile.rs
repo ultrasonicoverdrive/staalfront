@@ -147,6 +147,9 @@ impl Profile {
         if a.harvester_threat {
             h.write_u8(0x96);
         }
+        if a.unit_threat {
+            h.write_u8(0x9a);
+        }
         // The numbers of WP9.3e-1, only when one is set (off keeps the digest).
         if a.cohesion_on() {
             h.write_u8(0x97);
@@ -188,7 +191,29 @@ mod tests {
     use super::*;
 
     fn resolved(faction: Faction) -> Profile {
-        Profile::resolve(&AiProfile::embedded(), faction, &UnitDefs::embedded()).unwrap()
+        let mut p =
+            Profile::resolve(&AiProfile::embedded(), faction, &UnitDefs::embedded()).unwrap();
+        // The pins below are those of the profile without the hit rules on units; `the_unit_hit_switches_are_pinned`
+        // pins the two tags.
+        p.army.harvester_threat = false;
+        p.army.unit_threat = false;
+        p
+    }
+
+    #[test]
+    fn the_unit_hit_switches_are_pinned() {
+        let off = resolved(Faction::Meridian);
+        let mut on = off.clone();
+        on.army.unit_threat = true;
+        assert_ne!(on.digest(), off.digest());
+        let shipped = Profile::resolve(
+            &AiProfile::embedded(),
+            Faction::Meridian,
+            &UnitDefs::embedded(),
+        )
+        .unwrap();
+        assert!(shipped.army.harvester_threat && shipped.army.unit_threat);
+        assert_eq!(shipped.digest(), 0xac3828db40ab6540, "shipped");
     }
 
     #[test]
@@ -537,6 +562,10 @@ mod tests {
                 ),
             ] {
                 let mut p = level(text, faction);
+                // Without the hit rules on units the literals of before come back.
+                assert!(p.army.harvester_threat && p.army.unit_threat);
+                p.army.harvester_threat = false;
+                p.army.unit_threat = false;
                 assert_eq!(p.army.patience_per_cell, 45, "{} {faction:?}", p.name);
                 assert_eq!(p.digest(), shipped, "{} {faction:?}", p.name);
                 p.army.patience_per_cell = 0;

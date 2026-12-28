@@ -67,5 +67,8 @@ fn the_frozen_opponent_is_the_shipped_profile_but_for_the_numbers_this_wp_moved(
     assert_eq!(shipped.army.patience_per_cell, 45);
     // WP9.7a: the march patience is another number that moved: 0 is the old rule (the frozen file leaves it out).
     shipped.army.patience_per_cell = 0;
+    // The hit rules on units ("Hits on units") came later; the frozen file has them off.
+    shipped.army.harvester_threat = false;
+    shipped.army.unit_threat = false;
     assert_eq!(frozen(), shipped);
 }

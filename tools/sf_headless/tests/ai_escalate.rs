@@ -264,6 +264,8 @@ fn the_frozen_duel_opponent_is_the_shipped_profile_after_wp9_2b_1_without_the_ne
     a.escalate_permille = 0;
     a.attack_value_max = 0;
     a.harvester_threat = false;
+    // The hit rules of the player report (docs/rules/ai.md "Hits on units"); the frozen file leaves `unit_threat` out.
+    a.unit_threat = false;
     // WP9.3c: the shipped goal lists now end at the second refinery; the frozen copy keeps the lists of before (pinned here
     // in full: Meridian ten entries, Veyran eleven with the bunker after the first tower).
     let list = |i: usize| -> Vec<(&str, u16)> {
