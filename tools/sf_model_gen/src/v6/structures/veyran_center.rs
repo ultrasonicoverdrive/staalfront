@@ -11,7 +11,9 @@ use crate::kit::{Mat, Mesh, P, PLAIN};
 use crate::v6::kit::props::{barrel_pile, crate_pile};
 use crate::v6::props::geo::{block, tube};
 
-use super::veyran::{Skin, chamfered, concrete_hall, flat_roof, prism, stencil, vent};
+use super::veyran::{
+    Skin, add_slits, chamfered, concrete_hall_slits, flat_roof, prism, stencil, vent,
+};
 use super::yard::{dirt, flat, stain};
 use super::{Built, Ctx, Faction, Structure};
 
@@ -392,7 +394,14 @@ pub fn build(cx: &Ctx) -> Built {
         ..s
     };
     if lod.0 < 2 {
-        body.add(concrete_hall(shell, hs, p.hall_mm, h, (1200, 2200)));
+        body.add(concrete_hall_slits(
+            shell,
+            hs,
+            p.hall_mm,
+            h,
+            (1200, 2200),
+            |_| None,
+        ));
     } else {
         body.add(prism(
             &chamfered(p.hall_mm, p.chamfer_mm),
@@ -931,6 +940,10 @@ pub fn build(cx: &Ctx) -> Built {
         for &(x, z) in &p.marks_mm {
             cands.push(stencil(lod.0, x, z, 1100, 900, APRON + 20, team));
         }
+    }
+    // Last: the windows go where nothing built above stands in front of them.
+    if lod.0 < 2 {
+        add_slits(&mut body, shell, hs, p.hall_mm, h);
     }
     Built {
         fixtures: Vec::new(),

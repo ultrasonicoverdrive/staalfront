@@ -14,7 +14,10 @@ use crate::kit::{Mat, Mesh, P, PLAIN};
 use crate::v6::kit::props::{barrel_pile, crate_pile};
 use crate::v6::props::geo::{block, tube};
 
-use super::veyran::{Skin, chamfered, concrete_hall, flat_roof, ladder, prism, stencil, vent};
+use super::veyran::{
+    Seat, Skin, add_slits, chamfered, concrete_hall_slits, flat_roof, ladder, prism, seat, stencil,
+    vent,
+};
 use super::yard::{Belt, SiloForm, conveyor, dirt, flat, pipe_run, silo, stain, torn_floor};
 use super::{Built, Ctx, Faction, Structure};
 
@@ -345,12 +348,13 @@ pub fn build(cx: &Ctx) -> Built {
     // Far off a standing hall is one closed block; its holes are dark patches on the top.
     let far = lod.0 >= 2 && !cx.bare;
     if lod.0 < 2 {
-        body.add(concrete_hall(
+        body.add(concrete_hall_slits(
             shell,
             hall_skin,
             p.plant_mm,
             ph,
             p.plant_gate_mm,
+            |_| None,
         ));
     } else if cx.bare {
         // Going up, far off: the block alone (the walls of the shell are over the far budget).
@@ -438,6 +442,7 @@ pub fn build(cx: &Ctx) -> Built {
     // Windows: two on the plant's front and two on its +x side, and a row in the wing.
     let (wx0, wz0, wx1, wz1) = p.wing_mm;
     let wh = p.wing_h_mm;
+    let mut windows = Vec::new();
     if !cx.bare && lod.0 < 2 {
         let size = |k: u32| {
             let broken = cx.wear > 0 && crate::stages::hash(k * 7) % 3 < u32::from(cx.wear);
@@ -446,19 +451,19 @@ pub fn build(cx: &Ctx) -> Built {
         let mut k = 0;
         for x in [px0 + 1200, px1 - 1200] {
             k += 1;
-            body.add(window([x, ph - 1500, pz0], (0, -1), size(k), glass));
+            windows.push(([x, ph - 1500, pz0], (0, -1), size(k)));
         }
         for z in [pz0 + 1200, pz1 - 1200] {
             k += 1;
-            body.add(window([px1, ph - 1500, z], (1, 0), size(k), glass));
+            windows.push(([px1, ph - 1500, z], (1, 0), size(k)));
         }
         for x in [wx0 + 1400, wx0 + 2300, wx0 + 3200] {
             k += 1;
-            body.add(window([x, 1000, wz0], (0, -1), size(k), glass));
+            windows.push(([x, 1000, wz0], (0, -1), size(k)));
         }
         for z in [wz0 + 1500, wz0 + 2800] {
             k += 1;
-            body.add(window([wx1, 1000, z], (1, 0), size(k), glass));
+            windows.push(([wx1, 1000, z], (1, 0), size(k)));
         }
     }
     // ---- The service wing in front on -x.
@@ -470,12 +475,13 @@ pub fn build(cx: &Ctx) -> Built {
     // Far off a standing hall is one closed block; its holes are dark patches on the top.
     let far = lod.0 >= 2 && !cx.bare;
     if lod.0 < 2 {
-        body.add(concrete_hall(
+        body.add(concrete_hall_slits(
             shell,
             hall_skin,
             p.wing_mm,
             wh,
             p.wing_gate_mm,
+            |_| None,
         ));
     } else if cx.bare {
         // Going up, far off: the block alone (the walls of the shell are over the far budget).
@@ -714,6 +720,22 @@ pub fn build(cx: &Ctx) -> Built {
     if cx.bare || cx.wear >= 2 {
         for &(x, z) in &p.marks_mm {
             cands.push(stencil(lod.0, x, z, 1100, 900, APRON + 20, team));
+        }
+    }
+    // Last: every window goes where nothing built above stands in front of it.
+    if lod.0 < 2 {
+        add_slits(&mut body, shell, hall_skin, p.plant_mm, ph);
+        add_slits(&mut body, shell, hall_skin, p.wing_mm, wh);
+    }
+    for ([x, y, z], out, size) in windows {
+        let wish = Seat {
+            at: [x, y, z],
+            out,
+            half: size.0 / 2,
+            height: size.1,
+        };
+        if let Some(at) = seat(&body, wish) {
+            body.add(window(at, out, size, glass));
         }
     }
     Built {
