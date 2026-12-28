@@ -112,8 +112,9 @@ fn the_shipped_profile_is_pinned() {
     // WP9.3a-1: escalation and the harvester threat (docs/rules/ai.md, "Escalation and the harvester threat (WP9.3a-1)").
     assert_eq!(
         (a.escalate_permille, a.attack_value_max, a.harvester_threat),
-        (0, 0, false)
+        (0, 0, true)
     );
+    assert!(a.unit_threat);
     assert_eq!(a.escalate_on(), a.escalate_permille != 0);
     assert_eq!(p.factions.len(), 2);
     let mix = roles(&[("rifleman", 4), ("rocket_trooper", 2), ("light_tank", 3)]);
@@ -798,7 +799,7 @@ fn easy_and_hard_load_and_change_only_the_numbers_the_level_names() {
         (2400, 11_500, 2000)
     );
     assert_eq!((a.escalate_permille, a.attack_value_max), (250, 8000));
-    assert!(!a.harvester_threat);
+    assert!(a.harvester_threat && a.unit_threat);
     assert_eq!(goals(&hard, 0), goals(&normal, 0));
     let mut expected = normal;
     expected.name = "hard".to_string();
@@ -922,14 +923,14 @@ fn the_direction_free_switches_are_off_when_left_out_and_read_as_written() {
     assert!(p.economy.placement_facing);
     assert!(!p.army.facing_on());
     let p = AiProfile::from_ron(&edited(
-        "harvester_threat: false,",
-        "harvester_threat: false, gather_facing: true,",
+        "harvester_threat: true,",
+        "harvester_threat: true, gather_facing: true,",
     ))
     .unwrap();
     assert!((p.army.gather_facing, p.army.scout_facing) == (true, false) && p.army.facing_on());
     let p = AiProfile::from_ron(&edited(
-        "harvester_threat: false,",
-        "harvester_threat: false, scout_facing: true,",
+        "harvester_threat: true,",
+        "harvester_threat: true, scout_facing: true,",
     ))
     .unwrap();
     assert!((p.army.gather_facing, p.army.scout_facing) == (false, true) && p.army.facing_on());

@@ -121,7 +121,10 @@
         // and a hit on an own harvester is a threat like a hit on a structure. Built and measured; the shipped values are in the document.
         escalate_permille: 0,
         attack_value_max: 0,
-        harvester_threat: false,
+        // On since the player report "the AI does not react when I attack" (docs/rules/ai.md "Hits on units"): a hit on an own
+        // harvester, or on an army unit at home, calls the units at home like a hit on a structure.
+        harvester_threat: true,
+        unit_threat: true,
     ),
     factions: [
         (

@@ -186,9 +186,9 @@ pub fn watch(state: &mut AiState, obs: &Observation, lens: &Lens<'_>) {
         .filter(|o| o.footprint.is_some() && !o.selling)
         .map(|o| (o.id, (o.kind, o.cell, o.hp)))
         .collect();
-    // WP9.3a-1: a hit on an own harvester is a threat too, when no structure was hit and no defence is running (so
-    // a harvester being shot raises one defence call per `defend_ticks`, not one per think).
-    if let Some(h) = harvester_hit(state, obs, lens)
+    // WP9.3a-1: a hit on an own harvester (or, with `unit_threat`, army unit at home) is a threat too, when no structure
+    // was hit and no defence is running (so one being shot raises one defence call per `defend_ticks`, not one per think).
+    if let Some(h) = unit_hit(state, obs, lens)
         && hit.is_none()
         && state.threat.is_none()
     {
@@ -241,16 +241,25 @@ pub fn watch(state: &mut AiState, obs: &Observation, lens: &Lens<'_>) {
     }
 }
 
-/// WP9.3a-1, the harvester threat: with `harvester_threat` on, the first own harvester (lowest id) whose hit points
-/// fell since the last think, or that is gone (a harvester leaves the observation only by dying), as `(kind, cell,
-/// hp)` with the cell where it was hit (the stale one for a dead harvester). Also refreshes `harv_seen`, from the
-/// AI's own `obs.own` only. With the switch off it reads nothing and keeps `harv_seen` empty.
-fn harvester_hit(state: &mut AiState, obs: &Observation, lens: &Lens<'_>) -> Option<HpSeen> {
-    if !state.profile.army.harvester_threat {
+/// The unit threat: the harvester rule (WP9.3a-1, `harvester_threat`) and the army rule (`unit_threat`). The first own
+/// unit watched (lowest id) whose hit points fell since the last think, or that is gone (a unit leaves the observation
+/// only by dying), as `(kind, cell, hp)` with the cell where it was hit (the stale one for a dead one). Watched:
+/// harvesters, and army units that are in no group out and stand [`at_home`]; a strike that is fighting its own fight
+/// calls nobody back. Also refreshes `harv_seen`, from the AI's own `obs.own` only. With both switches off it reads
+/// nothing and keeps `harv_seen` empty.
+fn unit_hit(state: &mut AiState, obs: &Observation, lens: &Lens<'_>) -> Option<HpSeen> {
+    let (harvesters, army) = (
+        state.profile.army.harvester_threat,
+        state.profile.army.unit_threat,
+    );
+    if !harvesters && !army {
         return None;
     }
     let mut hit: Option<HpSeen> = None;
     for (&id, &(kind, cell, hp)) in &state.harv_seen {
+        if state.in_field(id) {
+            continue;
+        }
         let was_hit = match obs.own.binary_search_by_key(&id, |o| o.id) {
             Ok(i) => (obs.own[i].hp < hp).then(|| (kind, obs.own[i].cell, hp)),
             Err(_) => Some((kind, cell, hp)),
@@ -260,13 +269,39 @@ fn harvester_hit(state: &mut AiState, obs: &Observation, lens: &Lens<'_>) -> Opt
         }
     }
     let kinds = lens.harvester_kinds();
-    state.harv_seen = obs
+    let watched = |o: &&Own| {
+        if o.footprint.is_some() {
+            false
+        } else if kinds.contains(&o.kind) {
+            harvesters
+        } else {
+            army && is_army(state.scout, lens, o)
+                && !state.in_field(o.id)
+                && at_home(state, obs, o.cell)
+        }
+    };
+    let seen = obs
         .own
         .iter()
-        .filter(|o| o.footprint.is_none() && kinds.contains(&o.kind))
+        .filter(watched)
         .map(|o| (o.id, (o.kind, o.cell, o.hp)))
         .collect();
+    state.harv_seen = seen;
     hit
+}
+
+/// Whether `cell` is within `gather_radius` (Chebyshev) of the gather cell or of the footprint of an own structure.
+fn at_home(state: &AiState, obs: &Observation, cell: Cell) -> bool {
+    let reach = u32::from(state.profile.army.gather_radius);
+    state.gather.is_some_and(|g| cheb(cell, g) <= reach)
+        || obs.own.iter().any(|o| {
+            o.footprint.is_some_and(|f| {
+                cell.x + reach >= o.cell.x
+                    && cell.x < o.cell.x + u32::from(f.width) + reach
+                    && cell.y + reach >= o.cell.y
+                    && cell.y < o.cell.y + u32::from(f.height) + reach
+            })
+        })
 }
 
 /// Where the defence goes for a structure hit at `(at, w, h)`: the cell of the nearest armed unit of another

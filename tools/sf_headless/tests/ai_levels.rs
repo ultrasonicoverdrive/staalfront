@@ -9,6 +9,7 @@ mod common;
 
 use common::scenario_path;
 use sf_ai::Ai;
+use sf_data::ai_profile::AiProfile;
 use sf_headless::cli::parse_checksum;
 use sf_headless::run::{Finished, RunOptions, run_full, run_observed};
 use sf_headless::scenario::Scenario;
@@ -92,7 +93,13 @@ fn the_scenarios_play_the_shipped_profile_files() {
             "ai_vs_passive_{name}_defs/{name}.ron"
         )))
         .unwrap();
-        assert_eq!(shipped, copy, "{name}");
+        let mut shipped = AiProfile::from_ron(&shipped).unwrap();
+        // The hit rules on units ("Hits on units") are on in the shipped file and off in the frozen copy, so that
+        // the scenario pins stand.
+        assert!(shipped.army.harvester_threat && shipped.army.unit_threat);
+        shipped.army.harvester_threat = false;
+        shipped.army.unit_threat = false;
+        assert_eq!(shipped, AiProfile::from_ron(&copy).unwrap(), "{name}");
         let s = load(&format!("ai_vs_passive_{name}"));
         assert_eq!(s.ais[0].state().profile.name, name);
     }

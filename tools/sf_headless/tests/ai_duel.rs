@@ -94,6 +94,9 @@ fn the_frozen_profile_is_the_shipped_one_with_the_numbers_of_wp9_2a_off() {
     a.timing_jitter_permille = 0;
     a.gather_refinery_gap = 0;
     a.gather_everyone = false;
+    // The hit rules on units ("Hits on units") came later; the frozen file has them off.
+    a.harvester_threat = false;
+    a.unit_threat = false;
     a.stage_permille = old.army.stage_permille;
     a.stage_patience = old.army.stage_patience;
     // WP9.3c: the shipped goal lists now end at the second refinery; the frozen copy keeps the lists of before (pinned here

@@ -279,6 +279,10 @@ pub struct ArmyRules {
     /// armed enemy seen). Left out: false, off.
     #[serde(default)]
     pub harvester_threat: bool,
+    /// A hit on an own army unit at home (no group out, near the gather cell or an own structure) is a threat like a hit on a
+    /// harvester. Left out: false, off.
+    #[serde(default)]
+    pub unit_threat: bool,
     /// WP9.3e-1, the formation march: with this above 0 the staging leg of a strike is sent as a `Move` (the simulation
     /// then keeps 3 to 19 units of one ground family together at the pace of the slowest) instead of an `AttackMove`, and
     /// the group breaks to the `AttackMove` on the goal when an enemy the AI sees stands within this many cells (Chebyshev)

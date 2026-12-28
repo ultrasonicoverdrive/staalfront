@@ -241,6 +241,7 @@ pub struct AiState {
     pub bounce_tick: Tick,
     /// WP9.3a-1, the harvester threat: every own harvester as the last think saw it, `(kind, cell, hp)`. Empty, and not
     /// hashed, while `harvester_threat` is off.
+    /// With `unit_threat` on it holds the army units at home too.
     pub harv_seen: BTreeMap<EntityId, HpSeen>,
 }
 
@@ -609,7 +610,7 @@ impl AiState {
             h.write_u64(self.bounce_value);
             h.write_u64(self.bounce_tick.0);
         }
-        if self.profile.army.harvester_threat {
+        if self.profile.army.harvester_threat || self.profile.army.unit_threat {
             h.write_u8(0x96);
             h.write_u32(self.harv_seen.len() as u32);
             for (id, (kind, cell, hp)) in &self.harv_seen {
@@ -712,12 +713,15 @@ mod tests {
     use sf_data::units::{Faction, UnitDefs};
 
     fn state() -> AiState {
-        let profile = Profile::resolve(
+        let mut profile = Profile::resolve(
             &AiProfile::embedded(),
             Faction::Meridian,
             &UnitDefs::embedded(),
         )
         .unwrap();
+        // The pins are those of the profile without the hit rules on units (profile tags 0x96 and 0x9a).
+        profile.army.harvester_threat = false;
+        profile.army.unit_threat = false;
         AiState::new(
             PlayerId(0),
             profile,

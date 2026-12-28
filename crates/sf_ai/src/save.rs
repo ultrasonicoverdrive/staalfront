@@ -773,7 +773,7 @@ impl Reader<'_, '_> {
         )?;
         s.harv_seen = self.hp_seen()?;
         check(
-            a.harvester_threat || s.harv_seen.is_empty(),
+            a.harvester_threat || a.unit_threat || s.harv_seen.is_empty(),
             "harvesters seen with the harvester threat off",
         )?;
         Ok(s)

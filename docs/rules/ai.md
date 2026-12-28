@@ -2395,3 +2395,13 @@ stretch without a new low: at rate 3 it is 39,549 to 39,829 ticks for 2 to 5 tan
 * Only two seats, and only one profile name per match file is read per seat; a profile that differs per seat works (each seat's controller is read) but no
   test plays two different profiles against each other yet (that is the tool 9.2a needs: "normal-new against normal-old").
 
+
+## Hits on units (player report: the AI did not react to an attack)
+
+**Cause.** `army::watch` raised a threat on structure hits only: `harvester_threat` was off in all four shipped profiles, and a hit on an army unit was never looked at.
+
+**Rule** (`army::unit_hit`). With `harvester_threat` a harvester, and with `unit_threat` an army unit that is in no group out and stands within `gather_radius` cells of the gather cell or of an own structure, whose hit points fell or that is gone, is a hit like a structure hit. It raises a threat only when no structure was hit in the same think and no defence is running. Both switches are on in the four shipped profiles. `unit_threat` is off when a profile leaves it out, so the frozen scenario copies keep their behaviour. The units seen are kept in `AiState::harv_seen`; profile tag `0x9a`.
+
+**Cost of turning `harvester_threat` on.** The WP9.3a-1 measurement above (computer against computer) found fewer decided mirror games with it (111 of 300 against 139). That was not measured again, and `unit_threat` was not measured in duels at all.
+
+**Not covered.** A scout or a unit far from home; a strike out (it fights for itself and is not called back, except by a hit on the construction centre); a structure hit while the whole army is out. The orders go out at the army turn (every fourth think), so up to 40 ticks later on normal and 160 on easy.

@@ -124,7 +124,10 @@
         // hard: 250 / 8000 (normal off, WP9.3a-1): a wave after a failed strike is a quarter larger, at most 8000.
         escalate_permille: 250,
         attack_value_max: 8000,
-        harvester_threat: false,
+        // On since the player report "the AI does not react when I attack" (docs/rules/ai.md "Hits on units"): a hit on an own
+        // harvester, or on an army unit at home, calls the units at home like a hit on a structure.
+        harvester_threat: true,
+        unit_threat: true,
     ),
     factions: [
         (

@@ -43,6 +43,8 @@ fn duel(game: u32, rules_off: bool) -> (Box<World>, Vec<Ai>) {
             let mut profile = old.profile.clone();
             profile.army.gather_refinery_gap = 0;
             profile.army.gather_everyone = false;
+            profile.army.harvester_threat = false;
+            profile.army.unit_threat = false;
             *ai = Ai::new(old.player, profile, ai_seed, old.start_sites);
         }
     }
