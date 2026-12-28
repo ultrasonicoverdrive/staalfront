@@ -11,7 +11,7 @@ use crate::kit::{Mat, Mesh, P, PLAIN};
 use crate::v6::kit::props::{barrel_pile, crate_pile};
 use crate::v6::props::geo::{block, tri, tube};
 
-use super::veyran::{Skin, concrete_hall_slits, flat_roof, ladder, stencil, vent};
+use super::veyran::{Skin, add_slits, concrete_hall_slits, flat_roof, ladder, stencil, vent};
 use super::yard::{dirt, flat, pipe_run, stain, wire};
 use super::{Built, Ctx, Faction, Structure};
 
@@ -323,9 +323,8 @@ pub fn build(cx: &Ctx) -> Built {
         }
     }
     // The turbine hall.
-    // The side slits stand between the buttresses.
     body.add(concrete_hall_slits(cx, s, p.hall_mm, h, p.gate_mm, |_| {
-        Some(0)
+        None
     }));
     // The clerestory over the gate, to the south.
     if !cx.bare && lod.0 < 2 {
@@ -742,6 +741,8 @@ pub fn build(cx: &Ctx) -> Built {
         ));
     }
     cands.push(stencil(lod.0, -300, -5450, 700, 700, APRON + 20, team));
+    // Last: the slit windows go between the buttresses and clear of everything built above.
+    add_slits(&mut body, cx, s, p.hall_mm, h);
     Built {
         fixtures: Vec::new(),
         body,

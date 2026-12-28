@@ -356,6 +356,10 @@
         glow: "dot",
         // A glow adds light and hides nothing: with cover it lay as an orange disc on the awning over its lamp.
         glow_cover: 0.0,
+        // The glow is a flat card facing the eye. Drawn this much nearer than its lamp and faded this softly, no wall,
+        // window frame or eave cuts a hard line through it.
+        glow_pull_m: 0.9,
+        glow_fade_m: 0.6,
         chimney: (anchor: "fx_chimney", emitter: (entry: "wisp", per_s: 6.0, size: 0.6, time_ms: 3600, tint: GreySmoke, grow: 3.2, motion: (spread_mps: 0.3, rise_mps: 1.7, gravity_mps2: 0.0, drag_per_s: 0.15, drift: 1.0))),
         steam: (anchor: "fx_steam", emitter: (entry: "wisp", per_s: 6.0, size: 0.6, time_ms: 3200, tint: WhiteSteam, grow: 3.0, motion: (spread_mps: 0.45, rise_mps: 2.6, gravity_mps2: 0.0, drag_per_s: 0.3, drift: 0.8))),
         // A steam anchor lower than `tall_from_m` above the ground is a vent and gives `vent`, a thin wisp.

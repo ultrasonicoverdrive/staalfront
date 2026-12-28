@@ -179,8 +179,144 @@ pub fn concrete_hall(
     h: i32,
     gate: (i32, i32),
 ) -> Mesh {
-    concrete_hall_slits(cx, s, rect, h, gate, |_| Some(650))
+    concrete_hall_slits(cx, s, rect, h, gate, |_| Some(SLIT_OFFSET))
 }
+
+/// A window to be seated on a wall once the building stands: `at` its foot centre on the wall face, `out` the face's
+/// outward normal, `half` half its width, `height` from foot to the top of the glass or hood.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Seat {
+    pub at: P,
+    pub out: (i32, i32),
+    pub half: i32,
+    pub height: i32,
+}
+
+/// How far a window slides along its wall, at most, and in what steps (mm).
+const SEAT_REACH: i32 = 1800;
+const SEAT_STEP: i32 = 50;
+
+/// Where the window of `seat` goes: the nearest place along its wall at which nothing of `body` stands in front of it
+/// and the wall is still behind both its sides. `None`: there is no such place, the window is left out. A window
+/// that a buttress, pier or neighbouring wall ran through showed them cutting across its lit pane.
+pub(super) fn seat(body: &Mesh, seat: Seat) -> Option<P> {
+    let Seat {
+        at: [x, y, z],
+        out: (ox, oz),
+        half,
+        height,
+    } = seat;
+    let (ax, az) = (oz.abs(), ox.abs());
+    // The box from `u0` to `u1` along the wall and `d0` to `d1` out of it.
+    let zone = |shift: i32, (u0, u1): (i32, i32), (d0, d1): (i32, i32), (y0, y1): (i32, i32)| {
+        let p = |u: i32, d: i32, v: i32| {
+            [
+                x + ax * (shift + u) + ox * d,
+                v,
+                z + az * (shift + u) + oz * d,
+            ]
+        };
+        let (a, b) = (p(u0, d0, y0), p(u1, d1, y1));
+        (
+            std::array::from_fn(|i| a[i].min(b[i])),
+            std::array::from_fn(|i| a[i].max(b[i])),
+        )
+    };
+    let hit = |(lo, hi): (P, P)| body.tris.iter().any(|t| crosses(t.v, lo, hi));
+    (0..=SEAT_REACH / SEAT_STEP)
+        .flat_map(|k| [k * SEAT_STEP, -k * SEAT_STEP])
+        .find(|&s| {
+            !hit(zone(s, (-half, half), (30, 400), (y + 20, y + height)))
+                && [-half, half - 40]
+                    .iter()
+                    .all(|&u| hit(zone(s, (u, u + 40), (-60, 5), (y + 20, y + height))))
+        })
+        .map(|s| [x + ax * s, y, z + az * s])
+}
+
+/// Whether the triangle has area inside the box (clipped against its six faces).
+fn crosses(tri: [P; 3], lo: P, hi: P) -> bool {
+    if (0..3).any(|a| tri.iter().all(|v| v[a] <= lo[a]) || tri.iter().all(|v| v[a] >= hi[a])) {
+        return false;
+    }
+    let mut poly: Vec<[f64; 3]> = tri.iter().map(|v| v.map(f64::from)).collect();
+    for a in 0..3 {
+        for (bound, sign) in [(f64::from(lo[a]), 1.0), (f64::from(hi[a]), -1.0)] {
+            let inside = |p: &[f64; 3]| (p[a] - bound) * sign;
+            let mut next = Vec::new();
+            for i in 0..poly.len() {
+                let (p, q) = (poly[i], poly[(i + 1) % poly.len()]);
+                let (dp, dq) = (inside(&p), inside(&q));
+                if dp >= 0.0 {
+                    next.push(p);
+                }
+                if dp * dq < 0.0 {
+                    let t = dp / (dp - dq);
+                    next.push(std::array::from_fn(|k| p[k] + (q[k] - p[k]) * t));
+                }
+            }
+            poly = next;
+            if poly.len() < 3 {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// The slit windows of a [`concrete_hall_slits`] wall set with `|_| None`, added after everything that could stand in
+/// front of them, each in a free place of its wall ([`seat`]).
+pub(super) fn add_slits(body: &mut Mesh, cx: &Ctx, s: Skin, rect: (i32, i32, i32, i32), h: i32) {
+    if cx.lod.0 > 1 {
+        return;
+    }
+    let pts = chamfered(rect, cx.c.veyran.chamfer_mm);
+    let mid = ((rect.0 + rect.2) / 2, (rect.1 + rect.3) / 2);
+    for i in [0, 2, 6] {
+        let r = Run::new(pts[i], pts[(i + 1) % 8], mid);
+        let n = (r.len / 2600).max(1);
+        for j in 0..n {
+            let u = r.len * (2 * j + 1) / (2 * n) + SLIT_OFFSET;
+            if u + 500 > r.len {
+                continue;
+            }
+            let y = h - 1700;
+            let p = r.at(u, 0);
+            let wish = Seat {
+                at: [p.0, y, p.1],
+                out: (r.out.0.signum() as i32, r.out.1.signum() as i32),
+                half: 500,
+                height: 520,
+            };
+            let Some([x, _, z]) = seat(body, wish) else {
+                continue;
+            };
+            // Back to the distance along the wall.
+            let start = r.at(0, 0);
+            let u = if wish.out.0 == 0 {
+                (x - start.0).abs()
+            } else {
+                (z - start.1).abs()
+            };
+            slit_window(body, s, &r, u, y);
+        }
+    }
+}
+
+/// One slit window at `u` along the wall with its steel hood.
+fn slit_window(m: &mut Mesh, s: Skin, r: &Run, u: i32, y: i32) {
+    m.add(r.mark((u - 420, u + 420), 25, (y, y + 420), s.glass, PLAIN));
+    m.add(r.slab(
+        (u - 500, u + 500),
+        (0, 160),
+        (y + 440, y + 520),
+        s.dark,
+        PLAIN,
+    ));
+}
+
+/// Where a slit window wants to be, past the middle of its share of the wall.
+const SLIT_OFFSET: i32 = 650;
 
 /// [`concrete_hall`] with its own slit windows: `slit` gives, for a wall of the chamfered outline (0, 2 and 6), how far
 /// from the wall's middle its window stands, or nothing for a blind wall.
@@ -317,14 +453,7 @@ pub fn concrete_hall_slits(
                     continue;
                 }
                 let y = h - 1700;
-                m.add(r.mark((u - 420, u + 420), 25, (y, y + 420), s.glass, PLAIN));
-                m.add(r.slab(
-                    (u - 500, u + 500),
-                    (0, 160),
-                    (y + 440, y + 520),
-                    s.dark,
-                    PLAIN,
-                ));
+                slit_window(&mut m, s, &r, u, y);
             }
         }
         if front {

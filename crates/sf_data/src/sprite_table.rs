@@ -345,6 +345,11 @@ pub struct Working {
     pub max_anchors: u32,
     /// The entry of the small glow at a lamp's head (the light on the ground alone is hard to see).
     pub glow: String,
+    /// The glow is drawn this much nearer to the eye than its anchor, `0.0..=3.0` metres, so that the wall, frame or
+    /// eave at the lamp does not slice it.
+    pub glow_pull_m: f32,
+    /// The glow fades out over this many metres before what is behind it, `0.05..=3.0`.
+    pub glow_fade_m: f32,
     /// How much of what is behind it a glow hides, `0..=1`: 0 only adds light, 1 paints over it like a disc.
     pub glow_cover: f32,
     pub chimney: IdleSmoke,
@@ -674,6 +679,8 @@ impl SpriteTable {
             range_f(&format!("{at} glow_size"), l.glow_size, 0.05, 8.0)?;
             range_f(&format!("{at} glow_opacity"), l.glow_opacity, 0.05, 1.0)?;
         }
+        range_f("working.glow_pull_m", w.glow_pull_m, 0.0, 3.0)?;
+        range_f("working.glow_fade_m", w.glow_fade_m, 0.05, 3.0)?;
         range_f("working.glow_cover", w.glow_cover, 0.0, 1.0)?;
         range_u("working.max_lamps", w.max_lamps, 0, MAX_LIGHTS)?;
         range_f("working.max_lamp_screens", w.max_lamp_screens, 0.05, 4.0)?;
@@ -2036,6 +2043,7 @@ mod working_pins {
         assert_eq!((w.max_anchors, w.glow.as_str()), (4, "dot"));
         assert_eq!((w.max_lamps, w.max_lamp_screens), (24, 1.8));
         assert_eq!(w.glow_cover, 0.0);
+        assert_eq!((w.glow_pull_m, w.glow_fade_m), (0.9, 0.6));
         let v = &w.vent;
         assert_eq!(
             (

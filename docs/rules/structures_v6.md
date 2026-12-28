@@ -647,3 +647,11 @@ probes themselves are in neither the set nor the game. Numbers: `veyran` of
 - The defence tower's shape on a 2 x 2 footprint, with a door, a bigger turret, a roof hatch and muzzle brakes. Node tree, turret rule and damaged states as for the towers. Numbers are `advanced_defences` of `structures_v6.ron`.
 - With advanced defences now a set-v6 ruin, the roster test's "no own ruin" example is `fuel_depot`.
 - Pictures on map `m2`, software adapter: `docs/screenshots/wp11.14t2/`.
+
+## Windows stand clear (Veyran refinery, construction center, power plant)
+
+The slit windows of these three concrete halls, and the refinery's flat windows, are placed after everything else of the
+building is built (`veyran::seat`): a window slides along its wall, at most 1.8 m, to the nearest place where nothing
+stands in front of it and the wall is still behind it; without such a place it is left out. Before, buttresses, piers
+and neighbouring walls ran through lit panes. Gaps: the other buildings place their windows by their recipes and are not
+checked this way; things added as team marks after the body are not looked at.
