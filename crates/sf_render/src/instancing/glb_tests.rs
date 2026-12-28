@@ -176,7 +176,9 @@ fn turrets_turn_towards_the_aim_point_and_highlight_tints_every_part() {
     inst.highlight(&pick);
     for (p, old) in parts.iter().zip(before) {
         let new = inst.mesh_instances(p.mesh)[0].color;
-        assert!(new[0] > old[0] && new[3] == old[3], "{old:?} -> {new:?}");
+        // The team colour is left alone (it would recolour the team paint only); the weight carries the flag.
+        assert_eq!(new[..3], old[..3]);
+        assert_eq!(new[3], old[3] + super::HIGHLIGHT_FLAG);
     }
 }
 

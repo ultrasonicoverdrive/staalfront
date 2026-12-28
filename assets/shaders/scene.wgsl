@@ -382,6 +382,20 @@ fn fs_main(in: VertexOut) -> SceneOut {
     return SceneOut(embers(vec4<f32>(c.rgb + in.glow * barred, c.a), in.burn), 1.0);
 }
 
+// The hover highlight (`sf_render::instancing::Instancer::highlight`): the hovered model's weight comes in
+// HIGHLIGHT_FLAG above its value, and every surface of it (team paint, texture, windows' walls) is lifted alike.
+const HIGHLIGHT_FLAG: f32 = 2.0;
+const HIGHLIGHT_GAIN: f32 = 1.3;
+const HIGHLIGHT_LIFT: f32 = 0.04;
+
+fn model_weight(weight: f32) -> f32 {
+    return weight - select(0.0, HIGHLIGHT_FLAG, weight >= HIGHLIGHT_FLAG);
+}
+
+fn highlighted(albedo: vec3<f32>, weight: f32) -> vec3<f32> {
+    return select(albedo, albedo * HIGHLIGHT_GAIN + vec3<f32>(HIGHLIGHT_LIFT), weight >= HIGHLIGHT_FLAG);
+}
+
 // The colour of `fs_main`.
 fn scene_colour(in: VertexOut) -> vec4<f32> {
     // Sampled before the discard below, in uniform control flow (implicit
@@ -399,12 +413,16 @@ fn scene_colour(in: VertexOut) -> vec4<f32> {
     // keeps the full player colour, a darker texel a darker one.
     let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
     let shade = dot(texel, luma) * dot(in.color, luma);
-    let albedo = charred(
-        select(in.color * base, mix(in.color * texel, in.player * shade, mask), mask > 0.0),
-        in.burn,
+    let albedo = highlighted(
+        charred(
+            select(in.color * base, mix(in.color * texel, in.player * shade, mask), mask > 0.0),
+            in.burn,
+        ),
+        in.weight,
     );
+    let weight = model_weight(in.weight);
     // Weight 1 keeps every pixel (the thresholds are all below 1): skip the test.
-    if (in.weight < 1.0 && dither_threshold(in.clip.xy) >= in.weight) {
+    if (weight < 1.0 && dither_threshold(in.clip.xy) >= weight) {
         discard;
     }
     let n = normalize(in.normal);
@@ -749,11 +767,12 @@ fn towards_viewer(n: vec3<f32>, v: vec3<f32>) -> vec3<f32> {
 fn cutout_colour(in: CutoutOut, sample: vec4<f32>) -> vec4<f32> {
     let texel = sample.rgb;
     let base = select(texel, vec3<f32>(1.0), in.team > 0.5);
-    let albedo = charred(in.color * base, in.burn);
+    let albedo = highlighted(charred(in.color * base, in.burn), in.weight);
+    let weight = model_weight(in.weight);
     if (in.keep < 0.985 && cell_hash(in.clump) >= in.keep) {
         discard;
     }
-    if (in.weight < 1.0 && dither_threshold(in.clip.xy) >= in.weight) {
+    if (weight < 1.0 && dither_threshold(in.clip.xy) >= weight) {
         discard;
     }
     let n = towards_viewer(normalize(in.normal), normalize(globals.eye.xyz - in.world));
