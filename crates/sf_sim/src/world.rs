@@ -1033,6 +1033,26 @@ impl World {
         Ok(self)
     }
 
+    /// The same world in which the units of a player call their allies (`docs/rules/targeting.md`): when
+    /// one is hurt, the units of that player within the given number of cells of it turn on the
+    /// attacker as if he had hurt them. A player with 0 cells, or not named, calls nobody, and a world
+    /// without any hashes as before. Works only with targeting. Before the world starts.
+    pub fn with_ally_alert(mut self, players: &[(PlayerId, u8)]) -> Result<World, ConfigError> {
+        if self.tick != Tick::ZERO || self.entities.len() != 0 || !self.queue.is_empty() {
+            return Err(ConfigError::PlayersAfterStart);
+        }
+        let mut list: Vec<(PlayerId, u8)> = players.iter().copied().filter(|p| p.1 > 0).collect();
+        list.sort_unstable();
+        list.dedup_by_key(|p| p.0);
+        self.targeting.alerts = list;
+        Ok(self)
+    }
+
+    /// The players that call their allies, with the radius in cells, ascending.
+    pub fn ally_alerts(&self) -> &[(PlayerId, u8)] {
+        &self.targeting.alerts
+    }
+
     /// The neutral players, ascending.
     pub fn neutral_players(&self) -> &[PlayerId] {
         &self.targeting.neutrals

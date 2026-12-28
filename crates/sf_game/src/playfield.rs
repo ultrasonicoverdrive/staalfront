@@ -239,6 +239,8 @@ pub fn with_match(
     let world = world
         .with_neutrals(&sf_bridge::neutral_players(def))
         .map_err(|e| format!("neutral players refused: {e}"))?
+        .with_ally_alert(&sf_bridge::ally_alerts(def))
+        .map_err(|e| format!("ally alerts refused: {e}"))?
         .with_match(rules)
         .map_err(|e| format!("match rules refused: {e}"))?;
     // Cover that hides (WP12.9-7), only for a mission that names some.

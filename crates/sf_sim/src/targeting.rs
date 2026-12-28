@@ -277,6 +277,10 @@ pub(crate) struct Targeting {
     /// The neutral players ([`World::with_neutrals`](crate::World::with_neutrals)), ascending. Rules,
     /// set up before the world starts; empty by default.
     pub neutrals: Vec<PlayerId>,
+    /// The players whose units call their allies when hurt, with how far in cells
+    /// ([`World::with_ally_alert`](crate::World::with_ally_alert)), ascending, no zeroes. Rules, set up
+    /// before the world starts; empty by default.
+    pub alerts: Vec<(PlayerId, u8)>,
     scratch: Scratch,
 }
 
@@ -288,6 +292,7 @@ impl Targeting {
             // Rules: in the rules digest.
             config: _,
             neutrals: _,
+            alerts: _,
             // Scratch within a tick.
             scratch: _,
         } = self;
@@ -598,6 +603,42 @@ impl Targeting {
         }
     }
 
+    /// Adds, for every hurt unit of a player with an ally alert, its attacker to the idle units of that
+    /// player near it: they turn on him under the same rules as if he had hurt them. Only real hits
+    /// spread, so an alert does not travel on from unit to unit.
+    fn alert_allies(
+        &self,
+        e: &Entities,
+        cx: &Context<'_>,
+        attacks: &mut Vec<(EntityId, EntityId)>,
+    ) {
+        if self.alerts.is_empty() {
+            return;
+        }
+        for n in 0..attacks.len() {
+            let (victim, attacker) = attacks[n];
+            let Some(i) = live_slot(e, victim) else {
+                continue;
+            };
+            let Ok(a) = self.alerts.binary_search_by_key(&e.owner[i], |&(p, _)| p) else {
+                continue;
+            };
+            let radius = Fx::from_int(i32::from(self.alerts[a].1));
+            for k in 0..e.len() {
+                if k != i
+                    && e.alive[k]
+                    && e.def[k] != NO_DEF
+                    && e.owner[k] == e.owner[i]
+                    && stance_of(e, k) == Some(Stance::Idle)
+                    && cx.units.at(e.def[k] as usize).class() == UnitClass::Mobile
+                    && (e.pos[k] - e.pos[i]).length_squared() <= radius.square()
+                {
+                    attacks.push((EntityId::new(k as u32, e.generation[k]), attacker));
+                }
+            }
+        }
+    }
+
     /// Turns the units that were hurt this tick on their attackers (`attacks` is who hurt whom,
     /// from the weapon stage). Runs after the weapons.
     pub(crate) fn return_fire(
@@ -608,6 +649,7 @@ impl Targeting {
     ) {
         // By slot, as before the generation was kept: the victims all lived at the same moment, so one slot
         // is one victim.
+        self.alert_allies(e, cx, attacks);
         attacks.sort_unstable_by_key(|&(v, a)| (v.index(), a.index(), a.generation()));
         attacks.dedup();
         let mut from = 0;

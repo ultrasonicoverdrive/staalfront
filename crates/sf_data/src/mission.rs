@@ -252,7 +252,14 @@ pub struct MissionPlayer {
     /// have the faction `Neutral`.
     #[serde(default)]
     pub neutral: bool,
+    /// How far in cells a unit of this player calls its allies when it is hurt
+    /// (`docs/rules/targeting.md`), at most [`MAX_ALERT_ALLIES`]; 0, the default, calls nobody.
+    #[serde(default)]
+    pub alert_allies: u8,
 }
+
+/// The most cells [`MissionPlayer::alert_allies`] may be.
+pub const MAX_ALERT_ALLIES: u8 = 32;
 
 /// A named rectangle of cells, both corners included.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -800,6 +807,12 @@ impl MissionDef {
             let at = format!("player {}", p.id);
             if !names.players.insert(p.id) {
                 return err(format!("{at}: player {} is listed twice", p.id));
+            }
+            if p.alert_allies > MAX_ALERT_ALLIES {
+                return err(format!(
+                    "{at}: alert_allies {} is over {MAX_ALERT_ALLIES}",
+                    p.alert_allies
+                ));
             }
             if p.faction == Faction::Neutral && !p.neutral {
                 return err(format!(

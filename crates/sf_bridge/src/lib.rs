@@ -654,6 +654,14 @@ pub fn neutral_players(def: &MissionDef) -> Vec<sf_sim::PlayerId> {
         .collect()
 }
 
+/// The ally alerts of a mission, for [`sf_sim::World::with_ally_alert`], as [`neutral_players`].
+pub fn ally_alerts(def: &MissionDef) -> Vec<(sf_sim::PlayerId, u8)> {
+    def.players
+        .iter()
+        .map(|p| (sf_sim::PlayerId(p.id), p.alert_allies))
+        .collect()
+}
+
 /// The cover rules of a mission (WP12.9-7), for [`sf_sim::World::with_cover`]: the rectangles of the zones the
 /// mission names as cover and the kinds of `defs` with the flag `stealth_in_cover`, ascending. `None` when the
 /// mission names no cover or no kind has the flag: such a world is what it was, rules digest included.

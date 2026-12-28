@@ -39,6 +39,8 @@
             id: 1,
             faction: Veyran,
             credits: 800,
+            // A man who is shot calls those within 5 cells; the far side of the camp stays where it is.
+            alert_allies: 5,
             objects: [
                 (role: "rifleman", cell: (28, 34), name: Some("camp_1")),
                 (role: "rifleman", cell: (30, 35), name: Some("camp_2")),

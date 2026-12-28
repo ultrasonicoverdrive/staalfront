@@ -54,7 +54,7 @@ The player has 3000 credits, a construction centre and five riflemen.
 
 | enemy | what | when |
 |---|---|---|
-| camp | 14 riflemen, 2 light tanks | from the start; a static opponent (`match.md`): holds its ground and fires back |
+| camp | 14 riflemen, 2 light tanks | from the start; a static opponent (`match.md`): holds its ground and fires back; a man who is shot calls those within 5 cells (`alert_allies`, `targeting.md`) |
 | patrol (team `patrol`) | 4 riflemen, 1 light tank | 5:00, from the east edge |
 | later groups (team `raid`) | 5 riflemen, 1 light tank | 10:00, then every 5:00 unless the last one still lives |
 
@@ -151,15 +151,17 @@ five seconds, so a human is slower and loses more.
 
 | player | what he does | end | his losses |
 |---|---|---|---|
-| ordinary (`f1_m01_win`) | plant, barracks, refinery; up to 40 riflemen; holds the base against the patrol (down at 7:42), takes the camp (down at 9:01), beats the group of 10:00 | wins at tick 12594, 10:29 | 14 |
-| no refinery | the same without income | wins at 10:36 | 12 |
-| one early group | 20 or 27 riflemen, all at once at the camp (down before 3:00), then the patrol, then the group of 10:00 | wins at 10:24 and 10:21 | 14 and 10 |
-| twenty early, with a refinery | attacks before the patrol comes (camp down at 5:02) | wins at 13:07 | 31 |
-| careless | everybody runs to the camp alone, nobody at home | loses at 10:24 | all 30 |
+| ordinary (`f1_m01_win`) | plant, barracks, refinery; up to 40 riflemen; holds the base against the patrol, takes the camp, beats the group of 10:00 | wins at tick 12934, 10:46 | 18 |
+| no refinery | the same without income | wins at 10:36 | 17 |
+| one early group | 20 or 27 riflemen, all at once at the camp (down before 3:00), then the patrol, then the group of 10:00 | wins (27 riflemen: 10:23) | 13 (27) |
+| twenty early, with a refinery | attacks before the patrol comes | **loses** at 13:11 | 36 |
+| careless | everybody runs to the camp alone, nobody at home | loses at 10:20 | all 30 |
 | nobody (`f1_m01_idle`) | nothing | loses at tick 11774, 9:48 | all 5 |
 
 The ticks of the first and the last row are pinned. Of the other rows the tests hold **who wins**, that the early groups
-do not win before the group of 10:00 has fallen, and nothing else; their times and losses were measured on 24-12-2026.
+do not win before the group of 10:00 has fallen, and nothing else; their times and losses were measured on 28-12-2026,
+with the camp calling its neighbours (`alert_allies: 5`). Before that the twenty early riflemen with a refinery won.
+
 Against the patrol alone five riflemen kept at the base, with the fallen replaced, are enough (15 losses); twelve lose
 four (measured once, no test).
 
@@ -174,5 +176,5 @@ result screen. No trigger condition says "the mission is being lost", and WP12.8
 | patrol | 6:30, 4 riflemen | 5:00, 4 riflemen and a tank | 4:00, 6 riflemen and a tank |
 | extra group | none | none | 8:00, 4 riflemen (the win does not wait for it) |
 
-The ordinary scripted player wins on all three (Easy at 10:37 losing 8, Hard at 10:31 losing 16); doing nothing loses
+The ordinary scripted player wins on all three (Easy at 10:40 losing 9, Hard at 11:16 losing 27); doing nothing loses
 on all three. Scripts, not players: how hard each level feels is not measured.

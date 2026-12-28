@@ -224,6 +224,7 @@ const SECTION_VISION: u8 = b'v';
 const SECTION_TRIGGERS: u8 = b't';
 const SECTION_PROPS: u8 = b'p';
 const SECTION_NEUTRALS: u8 = b'n';
+const SECTION_ALERTS: u8 = b'a';
 
 pub(crate) fn len64(n: usize) -> u64 {
     u64::try_from(n).unwrap_or(u64::MAX)
@@ -738,6 +739,16 @@ impl World {
             h.write_u64(len64(self.targeting.neutrals.len()));
             for player in &self.targeting.neutrals {
                 h.write_u8(player.0);
+            }
+        }
+
+        // Ally alerts (`a`): likewise only in a world that has one.
+        if !self.targeting.alerts.is_empty() {
+            h.write_u8(SECTION_ALERTS);
+            h.write_u64(len64(self.targeting.alerts.len()));
+            for &(player, cells) in &self.targeting.alerts {
+                h.write_u8(player.0);
+                h.write_u8(cells);
             }
         }
 
